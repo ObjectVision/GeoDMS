@@ -98,6 +98,17 @@ auto GetAffineTransformationFromGridDataItem(const AbstrDataItem* grid_adi, bool
 	return affine_transformation;
 }
 
+void CheckRasterHasCells(const TreeItem* writtenItem, const AbstrUnit* gridDomain, CharPtr fileName)
+{
+	assert(writtenItem);
+	assert(gridDomain);
+	if (gridDomain->GetCount() != 0)
+		return;
+	writtenItem->throwItemErrorF("Cannot write a grid without cells to the raster file:\n'{}'\n"
+		"Its domain {} has no elements, and a raster file needs at least one row and one column."
+	,	fileName, gridDomain->GetFullName().c_str());
+}
+
 FileResult WriteGeoRefFile(const AbstrDataItem* grid_adi, WeakStr geoRefFileName)
 {
 	dms_assert(grid_adi);

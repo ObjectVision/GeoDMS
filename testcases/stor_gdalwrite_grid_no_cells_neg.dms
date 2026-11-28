@@ -1,0 +1,21 @@
+// EXPECT-FAILURE: Cannot write a grid without cells to the raster file:
+// EXPECT-FAILURE: stor_gdalwrite_grid_no_cells.tif
+// EXPECT-FAILURE: has no elements, and a raster file needs at least one row and one column.
+// #1387: a grid attribute whose domain has no elements, written to a tif through GDAL. The domain is a range
+// that lies outside the range of the unit it is taken from, rows and columns 10 to 12 of a unit of 4 by 4,
+// and gets an inverted range, with its lower bound above its upper one. A raster file needs at least one row
+// and one column, so the write is refused before GDAL makes the file, with a message that names it.
+// stor_tif_no_cells_neg.dms has the background. Expected: exit nonzero on /checks.
+container stor_gdalwrite_grid_no_cells_neg
+{
+	unit<spoint> dom := range(range(spoint, point_yx(0s, 0s), point_yx(4s, 4s)), point_yx(10s, 10s), point_yx(12s, 12s));
+
+	attribute<uint8> img (dom) := const(1b, dom)
+	,	StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_gdalwrite_grid_no_cells.tif"
+	,	StorageType = "gdalwrite.grid";
+
+	container checks
+	{
+		parameter<uint32> n := sum_uint32(img), IntegrityCheck = "n == 0";
+	}
+}

@@ -1,0 +1,28 @@
+// EXPECT-FAILURE: Cannot write a grid without cells to the raster file:
+// EXPECT-FAILURE: stor_tif_no_cells.tif
+// EXPECT-FAILURE: has no elements, and a raster file needs at least one row and one column.
+// #1387: a grid attribute whose domain has no elements, written to a tif. The domain is a range of a gridset
+// over a base unit that has a range of its own, the rows and columns asked for lie outside it, and the domain
+// gets an inverted range, with its lower bound above its upper one: the domain of the tst unit test
+// Unit/grid/cfg/spoint_ZeroElements.dms. The writer takes such a range as the empty range, whose width and
+// height do not fit in an Int32, and made a tif of 2 by 2 pixels with an infinite origin in its .tfw; the
+// writer through GDAL did the same. A raster file needs at least one row
+// and one column, so the write is refused before the tif or its .tfw is made, with a message that names the
+// file. stor_gdalwrite_grid_no_cells_neg.dms and stor_bmp_no_cells_neg.dms do the same for the other raster
+// writers. Expected: exit nonzero on /checks.
+container stor_tif_no_cells_neg
+{
+	unit<fpoint> rdc       : SpatialReference = "EPSG:28992";
+	unit<fpoint> rdc_range := range(rdc, point_yx(300000f, 0f), point_yx(625000f, 280000f));
+
+	unit<spoint> dom := range(gridset(rdc_range, point_yx(10f, -10f, rdc_range), point_yx(89849.8f, 466895f, rdc_range), spoint), point_yx(0s, 0s), point_yx(632s, 778s));
+
+	attribute<uint8> img (dom) := const(1b, dom)
+	,	StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_tif_no_cells.tif"
+	,	StorageType = "tif";
+
+	container checks
+	{
+		parameter<uint32> n := sum_uint32(img), IntegrityCheck = "n == 0";
+	}
+}

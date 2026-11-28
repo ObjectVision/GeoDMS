@@ -618,6 +618,7 @@ namespace Grid {
 
 		auto trd = adi->GetCurrRefObj()->GetTiledRangeData();
 		IRect entireRect = ThrowingConvert<IRect>(trd->GetRangeAsI64Rect());
+		MG_CHECK(!entireRect.empty()); // CheckRasterHasCells refused a grid without cells before its file was made
 		UInt32
 			width = Width(entireRect),
 			height = Height(entireRect);

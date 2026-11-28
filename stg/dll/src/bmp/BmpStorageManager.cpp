@@ -185,6 +185,9 @@ namespace Bmp
 		if (!gridUnit || gridUnit->GetNrDimensions() != 2)
 			self->throwItemErrorF("{} has no grid domain ", gridData->GetFullName().c_str() );
 
+		// before the bmp and its .bmpw are made
+		CheckRasterHasCells(gridData, gridUnit, self->GetNameStr().c_str());
+
 		auto geoRefFileResult = WriteGeoRefFile(gridData, replaceFileExtension(self->GetNameStr().c_str(), "bmpw") );
 		if (!geoRefFileResult)
 			geoRefFileResult.Throw("WriteGeoRefFile");

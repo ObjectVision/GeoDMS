@@ -276,6 +276,9 @@ FileResult TiffSM::WriteDataItem(StorageMetaInfoPtr&& smiHolder)
 	if (number_of_dims != 2)
 		return {};
 
+	// before the tif and its .tfw are made
+	CheckRasterHasCells(current_writable_dataitem, current_writable_dataitem->GetAbstrDomainUnit(), GetNameStr().c_str());
+
 	if (pd)
 	{
 		pd->UpdateMetaInfo();

@@ -1853,6 +1853,7 @@ GDALDatasetHandle Gdal_DoOpenStorage(const StorageMetaInfo& smi, dms_rw_mode rwM
 
 		if (domainUnit->GetNrDimensions() == 2)
 		{
+			CheckRasterHasCells(smi.CurrRI().get(), domainUnit, data_source_name.c_str());
 			auto range = domainUnit->GetRangeAsIRect();
 			auto size = Size(range);
 			nXSize = size.Col();
