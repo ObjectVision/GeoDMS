@@ -271,8 +271,8 @@ def metadata(flavour, version, python_requirement, conda, licence_files=("licens
 # tools/__pycache__ into the working copy.
 sys.dont_write_bytecode = True
 from setup_licences import (GEODMS_DLLS, GEODMS_OTHER, INSIDE_GEODMS, MSVC_RUNTIME,  # noqa: E402
-                            SHARED_LIBRARY, CondaEnv, DebianSystem, Problems, VcpkgTree, sha256, vcpkg_ports,
-                            write_table)
+                            SHARED_LIBRARY, CondaEnv, DebianSystem, Problems, VcpkgTree, sha256, source_note,
+                            vcpkg_ports, wrap, write_table)
 
 DELVEWHEEL_SUFFIX = re.compile(r"-[0-9a-f]{32}(?=\.dll$)", re.IGNORECASE)  # the hash delvewheel adds
 THIRD_PARTY = "third-party"  # the folder in .dist-info/licenses with the texts of the vcpkg ports
@@ -312,7 +312,7 @@ def write_inside(out, libs_name, rows):
     write_table(out, (f"library in {libs_name}", "contains", "licence", "licence text"), rows)
 
 
-def add_licences(libs_dir, licences_dir, vcpkg_installed, bin_dir, conda=None):
+def add_licences(libs_dir, licences_dir, vcpkg_installed, bin_dir, geodms_version, conda=None):
     """Copy the licence texts of the vcpkg ports and conda packages in the wheel into
     licences_dir/third-party, write a table of them there, and return the new files as paths
     relative to licences_dir, for License-File. The ports are those that a DLL in libs_dir comes
@@ -336,12 +336,12 @@ def add_licences(libs_dir, licences_dir, vcpkg_installed, bin_dir, conda=None):
             if src is None:
                 return rel
             dst = os.path.join(licences_dir, THIRD_PARTY, "conda", package)
-            if isinstance(src, list):
-                os.makedirs(dst)
-                for f in src:
+            os.makedirs(dst)
+            for f in src:
+                if os.path.isdir(f):
+                    shutil.copytree(f, dst, dirs_exist_ok=True)
+                else:
                     shutil.copyfile(f, os.path.join(dst, os.path.basename(f)))
-            else:
-                shutil.copytree(src, dst)
             for dirpath, _, files in os.walk(dst):
                 for f in files:
                     conda_texts.append(os.path.relpath(os.path.join(dirpath, f), licences_dir).replace(os.sep, "/"))
@@ -402,6 +402,7 @@ def add_licences(libs_dir, licences_dir, vcpkg_installed, bin_dir, conda=None):
     inside_rows, inside_texts = add_inside(licences_dir, [r[0] for r in dll_rows if r[1] == "GeoDMS"])
 
     with open(os.path.join(licences_dir, THIRD_PARTY, "README.txt"), "w", encoding="utf-8", newline="\n") as out:
+        out.write(wrap(source_note(geodms_version)) + "\n")
         if conda is None:
             out.write(f"The DLLs in {libs_name}, with the vcpkg port each was built from and the file in this\n"
                       "licenses folder that holds its licence text. delvewheel added a hash to each name.\n\n")
@@ -488,7 +489,7 @@ def build_one(flavour, bin_dir, out_dir, work_dir, vcpkg_installed, conda, versi
     #    writes a new RECORD)
     info_dir = os.path.join(root, f"{dist}-{version}.dist-info")
     licence_files = ["license.txt"] + add_licences(libs_dir, os.path.join(info_dir, "licenses"), vcpkg_installed,
-                                                   bin_dir, conda)
+                                                   bin_dir, version, conda)
     with open(os.path.join(info_dir, "METADATA"), "w", encoding="utf-8", newline="\n") as f:
         f.write(metadata(flavour, version, python_requirement, conda, licence_files))
 
@@ -550,7 +551,7 @@ def copy_elf(src, dst, rpath):
         run([tool("patchelf"), "--set-rpath", rpath, dst])
 
 
-def add_licences_linux(libs_dir, licences_dir, vcpkg_installed):
+def add_licences_linux(libs_dir, licences_dir, vcpkg_installed, geodms_version):
     """Copy the licence texts of the libraries in a Linux wheel into licences_dir/third-party: those
     of the Debian packages that the system libraries added by auditwheel come from, and those of
     the vcpkg ports, which the static triplet x64-linux compiles into the libDm*.so. Write a table
@@ -591,6 +592,7 @@ def add_licences_linux(libs_dir, licences_dir, vcpkg_installed):
     inside_rows, inside_texts = add_inside(licences_dir, [r[0] for r in lib_rows if r[1] == "GeoDMS"])
 
     with open(os.path.join(third, "README.txt"), "w", encoding="utf-8", newline="\n") as out:
+        out.write(wrap(source_note(geodms_version)) + "\n")
         out.write(f"The shared libraries in {libs_name}, with where each comes from and the file in this\n"
                   "licenses folder that holds its licence text. auditwheel added a hash to the names of\n"
                   "the system libraries it bundled.\n\n")
@@ -658,7 +660,7 @@ def build_one_linux(flavour, bin_dir, out_dir, work_dir, vcpkg_installed, versio
     root = os.path.join(unpack_dir, f"{dist}-{version}")
     info_dir = os.path.join(root, f"{dist}-{version}.dist-info")
     licence_files = ["license.txt"] + add_licences_linux(os.path.join(root, libs_name), os.path.join(info_dir, "licenses"),
-                                                         vcpkg_installed)
+                                                         vcpkg_installed, version)
     with open(os.path.join(info_dir, "METADATA"), "w", encoding="utf-8", newline="\n") as f:
         f.write(metadata(flavour, version, python_requirement, None, licence_files))
     os.makedirs(out_dir, exist_ok=True)

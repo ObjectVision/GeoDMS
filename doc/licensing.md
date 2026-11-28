@@ -93,6 +93,11 @@ The Python wheels carry the licence texts of what they bundle in the folder `lic
 They hold no fonts and no GUI, so of the material above only the text of the code from GDAL goes
 with them, as `licenses/third-party/geodms/Poly2GridOper-GDAL-MIT.txt`.
 
+Each `README.txt`, and the Debian copyright file of the Linux setup, says that the source code of
+GeoDMS is the release tag `v<version>` of this repository, and that the source of each bundled
+library is available from its own project at the version its table gives (#1405). Every GitHub
+release also carries the source archives of its tag.
+
 ## Documentation
 
 The [wiki](https://github.com/ObjectVision/GeoDMS/wiki), published as [geodms.nl](https://geodms.nl),

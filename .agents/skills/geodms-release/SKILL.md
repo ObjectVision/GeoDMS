@@ -178,11 +178,12 @@ pass:
   `CMAKE_PREFIX_PATH` in `batch\BuildSignAndCreateSetupCmake.bat`. That installation needs
   its `sbom` folder and the Sources component of the Qt installer (`C:\Qt\<ver>\Src`), which
   holds the `LICENSES` folder of each module.
-- `the conda package <name> <version> has no licence text of its own, and the text kept ...
-  is for another version`: `vcpkg-globio\environment.yml` moved `libcurl`, `libpq` or
-  `libsqlite`, whose conda packages carry no text. Take the licence of that version from the
-  upstream source, keep it as `vcpkg-globio\licenses\<package>-<version>.txt`, commit it and
-  run the setup again.
+- `the text kept in ... for the conda package <name> is for another version`:
+  `vcpkg-globio\environment.yml` moved `libcurl`, `libpq` or `libsqlite`, whose conda packages
+  carry no text, or `libiconv`, whose package holds the GPL of the iconv program but not the
+  LGPL of the library. Take the licence of that version from the upstream source (for
+  `libiconv`, its `COPYING.LIB`), keep it as `vcpkg-globio\licenses\<package>-<version>.txt`,
+  commit it and run the setup again.
 - `the font <file> is installed, but no licence text is known for it`: a new font. Put its
   licence text, with the copyright lines of the font, beside it in the repository and add an
   item for it to `INSIDE_GEODMS`; a font that is part of GeoDMS and comes under its licence goes

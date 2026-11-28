@@ -97,7 +97,8 @@ QT_ROOT = r"C:\Qt\6.11.1\msvc2022_64"
 NSIS_ROOT = r"C:\Program Files (x86)\NSIS"
 
 # Licence texts kept in the repository for the conda packages of the GLOBIO environment that carry
-# none of their own: <package>-<version>.txt, taken from the upstream source of that version. When
+# none of their own, or not the licence of the library (libiconv): <package>-<version>.txt, taken
+# from the upstream source of that version. When
 # environment.yml moves such a package to another version, the script stops until the text of the
 # new version is checked and stored here as <package>-<new version>.txt.
 CONDA_KEPT_TEXTS = os.path.join(REPO, "vcpkg-globio", "licenses")
@@ -169,6 +170,13 @@ README = "README.txt"        # the table in that folder
 TITLE = "Licence texts of the libraries bundled with GeoDMS"  # its first line; marks a folder this script wrote
 INSIDE_HEADER = "file of GeoDMS"  # the first column of its table of INSIDE_GEODMS
 TEXT_WIDTH = 92              # line width of the prose in README.txt and the Debian copyright file
+SOURCE_REPO = "https://github.com/ObjectVision/GeoDMS"  # its release tags hold the source of each version
+
+
+def source_note(version, tables="the tables below"):
+    """Where the source is, for the README of a setup and of a wheel and the Debian copyright file (#1405)."""
+    return (f"The source code of GeoDMS {version} is the tag v{version} of {SOURCE_REPO}. The source code "
+            f"of each bundled library is available from its own project, at the version that {tables} give.")
 
 # ---------------------------------------------------------------------------------------------
 # The mapping that tools/make-wheels.py shares
@@ -672,29 +680,30 @@ class CondaEnv:
                     self.dlls[os.path.basename(p).lower()] = (d["name"], os.path.join(root, *p.split("/")))
 
     def licence_source(self, name, problems):
-        """The folder or file with the licence text of a package: info/licenses in the package cache,
-        else the licence files the package installs (libgdal: Library/share/gdal/LICENSE.TXT), else the
-        text kept in the repository for this version."""
+        """The folders and files with the licence text of a package, as a list: info/licenses in the
+        package cache, else the licence files the package installs (libgdal: Library/share/gdal/LICENSE.TXT),
+        and beside them the text kept in the repository for this version, if there is one. A kept text
+        stands in for a package without texts of its own, or completes one whose texts lack the licence
+        of the library: libiconv's hold only the GPL of the iconv program, not the LGPL of the library."""
         version, cache, files = self.packages[name]
         if cache and os.path.isdir(os.path.join(cache, "info", "licenses")) and os.listdir(os.path.join(cache, "info", "licenses")):
-            return os.path.join(cache, "info", "licenses")
-        installed = [os.path.join(self.root, *p.replace("\\", "/").split("/")) for p in files
-                     if LICENCE_FILE_NAME.fullmatch(os.path.basename(p))]
-        installed = [p for p in installed if os.path.isfile(p)]
-        if installed:
-            return installed
+            own = [os.path.join(cache, "info", "licenses")]
+        else:
+            own = [os.path.join(self.root, *p.replace("\\", "/").split("/")) for p in files
+                   if LICENCE_FILE_NAME.fullmatch(os.path.basename(p))]
+            own = [p for p in own if os.path.isfile(p)]
         kept = os.path.join(CONDA_KEPT_TEXTS, f"{name}-{version}.txt")
         if os.path.isfile(kept):
-            return [kept]
+            return own + [kept]
         others = glob.glob(os.path.join(CONDA_KEPT_TEXTS, f"{name}-*.txt"))
         if others:
-            problems.append(f"the conda package {name} {version} has no licence text of its own, and the text kept "
-                            f"in {CONDA_KEPT_TEXTS} is for another version ({', '.join(map(os.path.basename, others))}); "
-                            f"check the licence of {version} and keep it as {os.path.basename(kept)}")
-        else:
+            problems.append(f"the text kept in {CONDA_KEPT_TEXTS} for the conda package {name} is for another "
+                            f"version ({', '.join(map(os.path.basename, others))}) than {version}; check the "
+                            f"licence of {version} and keep it as {os.path.basename(kept)}")
+        elif not own:
             problems.append(f"the conda package {name} {version} has no licence text: no info/licenses in "
                             f"{cache}, no licence file among its files, and no {kept}")
-        return None
+        return own or None
 
     def candidate(self, rel):
         hit = self.dlls.get(os.path.basename(rel).lower())
@@ -923,7 +932,7 @@ def stage(args):
                  vcpkg_root, qt.version if args.flavour != "l" else None)
     if args.deb_copyright:
         write_deb_copyright(args.deb_copyright, args.install_prefix or "/opt/ObjectVision/GeoDms" + version + ".l",
-                            inside_rows)
+                            inside_rows, version)
     n_texts = sum(len(fs) for _, _, fs in os.walk(out)) - 1
     summary = ", ".join(f"{n} {k}" for k, n in sorted(counts.items()))
     print(f"setup_licences: {args.flavour}: {origin}, {len(installed)} installed files, "
@@ -941,6 +950,8 @@ def write_readme(out, flavour, version, rows, inside_rows, static, qt_data, vcpk
                      "and/or modify it under the terms of the GNU General Public License as published by the Free "
                      "Software Foundation, either version 3 of the License, or (at your option) any later version. "
                      f"The text of that licence is {GPL_FILE} in the installation folder."))
+        f.write("\n")
+        f.write(wrap(source_note(version)))
         f.write("\n")
         f.write(wrap("The binaries that this installation holds, each with where it comes from and the file or "
                      "folder, relative to this folder, with its licence text:"))
@@ -975,7 +986,7 @@ def write_readme(out, flavour, version, rows, inside_rows, static, qt_data, vcpk
         write_table(f, ("vcpkg port", "version", "licence text"), static)
 
 
-def write_deb_copyright(path, prefix, inside_rows):
+def write_deb_copyright(path, prefix, inside_rows, version):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(wrap("GeoDMS is copyright Object Vision B.V. It is free software: you can redistribute it and/or "
@@ -989,6 +1000,8 @@ def write_deb_copyright(path, prefix, inside_rows):
                      "the Debian packages of the build machine, and the vcpkg ports that are linked into the "
                      f"libDm*.so libraries. {prefix}/{LICENCES_DIR}/{README} lists every binary of the package, "
                      "where it comes from and which file in that folder holds its licence text."))
+        f.write("\n")
+        f.write(wrap(source_note(version, f"the tables of {prefix}/{LICENCES_DIR}/{README}")))
         f.write("\n")
         parts = []
         for item in INSIDE_GEODMS:
