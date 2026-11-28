@@ -154,6 +154,48 @@ try:
           "load_config closes a configuration that only loose items hold, and those items raise")
     config.close()
 
+    # #1373: a domain sized by set_count or set_range keeps that range when it is first used, here by
+    # count() and by writing values over it.
+    with engine.create_config_root('in_memory') as config:
+        root = config.root()
+        counted = root.create_unit('counted', 'uint32')
+        counted.set_count(3)
+        check(counted.count() == 3 and counted.get_range() == (0.0, 3.0),
+              f"set_count(3) gives 3 elements (got {counted.count()}, {counted.get_range()})")
+        ranged = root.create_unit('ranged', 'uint32')
+        ranged.set_range(2, 5)
+        check(ranged.count() == 3 and ranged.get_range() == (2.0, 5.0),
+              f"set_range(2, 5) gives [2, 5) (got {ranged.count()}, {ranged.get_range()})")
+        domain = root.create_unit('domain', 'uint32')
+        domain.set_count(3)
+        attr = root.add_attribute('attr', domain.asConst(), 'float64')
+        attr.set_values_from_float_list([1.0, 2.5, -3.0])
+        check(attr.size() == 3, "three values are written over a domain whose count was never asked")
+
+        # #1372: the item that a builder returns and the one that asDataItem() gives on the mutable tree
+        # are MutableDataItems, which read as a DataItem does; get_value_as_str reads any value type.
+        check(attr.get_values_as_float_list() == [1.0, 2.5, -3.0], "a MutableDataItem reads all its values")
+        check(attr.get_value_as_float(1) == 2.5, "a MutableDataItem reads one value")
+        check(attr.get_values_as_int_list()[2] == -3 and attr.get_value_as_int(0) == 1, "a MutableDataItem reads ints")
+        found = root.find('/attr').asDataItem()
+        check(type(found).__name__ == 'MutableDataItem' and found.get_value_as_float(1) == 2.5,
+              "asDataItem() on the mutable tree gives an item that reads")
+        text = attr.get_value_as_str(1)
+        check(text == '2.5', f"get_value_as_str of a float64 attribute (got {text!r})")
+        check(config.const_root().find('/attr').asDataItem().get_value_as_str(2) == '-3',
+              "get_value_as_str through the const tree")
+        ints = root.add_attribute('ints', domain.asConst(), 'int32')
+        ints.set_values_from_int_list([7, -100, 25000])
+        text = ints.get_value_as_str(2)
+        check(text == '25000', f"get_value_as_str of an int32 attribute, without a thousand separator (got {text!r})")
+        param = root.add_param('param', 'float64')
+        param.set_param_float(2.5)
+        check(param.get_value_as_str(0) == '2.5' and param.get_value_as_float(0) == 2.5, "a float64 parameter reads as text")
+        label = root.add_param('label', 'string')
+        label.set_param_str('hello')
+        check(label.get_value_as_str(0) == 'hello' and label.asDataItem().LockAndGetStringValue(0) == 'hello',
+              "a string parameter reads as before")
+
     print("UnitTests.py: PASS")
     sys.exit(0)
 

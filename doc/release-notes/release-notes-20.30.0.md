@@ -72,6 +72,8 @@
 - *(new in 20.30)* The Linux setup also installs the module, for Python 3.12, 3.13 and 3.14. Adding its installation folder, `/opt/ObjectVision/GeoDms20.30.0.l`, to `sys.path` is enough to import it (#1355).
 - The Python module of a GeoDMS setup can now be imported when its folder is only on `sys.path`; before, the folder also had to be on PATH (#1355).
 - An item keeps its configuration loaded as long as Python holds it, which fixes a crash on the first read. `Config` has `close()` and works in a `with` block (#1370).
+- *(new in 20.30)* A `MutableDataItem`, which `asDataItem()` gives on the tree of `config.root()` and which `add_attribute`, `add_param` and `add_data_item` return, reads its values with the same functions as a `DataItem`. `get_value_as_str` gives the value of an attribute of any value type as text; it used to raise an internal error for anything but a string attribute (#1372, [Python bindings](https://github.com/ObjectVision/GeoDMS/wiki/Python-bindings)).
+- *(new in 20.30)* A unit sized with `set_count` or `set_range` keeps that range when it is used. It used to get the full range of its value type at its first use, 4294967294 elements for a uint32 unit, so that writing a list of values over it failed (#1373).
 
 ## Stability, examples and setups
 

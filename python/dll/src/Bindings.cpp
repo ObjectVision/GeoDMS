@@ -405,13 +405,6 @@ namespace py_geodms
 			auto adi = Get();
 			return UnitItem(Owner(), adi->GetAbstrValuesUnit());
 		}
-
-		auto LockAndGetStringValue(SizeT i) const -> std::string
-		{
-			auto adi = Get();
-			SharedTreeItemInterestPtr ip(adi.get()); // hold interest so calculated items compute
-			return adi->LockAndGetValue<SharedStr>(i).c_str();
-		}
 	};
 
 	struct MutableDataItem : ItemRef<AbstrDataItem>
@@ -808,11 +801,16 @@ void treeitem_set_storage_manager(const MutableTreeItem& self, const std::string
 // DataItem primary data access free functions
 //----------------------------------------------------------------------
 
+// The readers below are templates over the wrapper, so that a DataItem and a MutableDataItem read
+// a data item in the same way: the item that asDataItem() gives on the mutable tree, and the one
+// that add_attribute, add_param or add_data_item returns, is a MutableDataItem (#1372).
+
 // Bulk-read all values of an attribute. We address tiles through the data object's own
 // GetTiledLocation, as the DMS_NumericAttr_Get*Array C functions do since #1311; the domain
 // unit's GetTiledRangeData() is null for a domain whose range is defined by an expression
 // (the range then lives in the unit it refers to).
-auto dataitem_get_values_as_float_list(const DataItem& self) -> std::vector<Float64> {
+template <typename Wrapper>
+auto dataitem_get_values_as_float_list(const Wrapper& self) -> std::vector<Float64> {
 	auto adiHolder = self.Get();
 	const AbstrDataItem* adi = adiHolder.get();
 	SharedTreeItemInterestPtr ip(adi); // hold interest so a calculated item is computed and kept alive
@@ -831,7 +829,8 @@ auto dataitem_get_values_as_float_list(const DataItem& self) -> std::vector<Floa
 	return result;
 }
 
-auto dataitem_get_values_as_int_list(const DataItem& self) -> std::vector<Int32> {
+template <typename Wrapper>
+auto dataitem_get_values_as_int_list(const Wrapper& self) -> std::vector<Int32> {
 	auto adiHolder = self.Get();
 	const AbstrDataItem* adi = adiHolder.get();
 	SharedTreeItemInterestPtr ip(adi); // hold interest so a calculated item is computed and kept alive
@@ -851,19 +850,34 @@ auto dataitem_get_values_as_int_list(const DataItem& self) -> std::vector<Int32>
 }
 
 // Read a single value, holding interest so calculated items compute. Used by the scalar
-// get_value_as_* and parameter accessors.
-auto dataitem_get_value_as_float(const AbstrDataItem* adi, SizeT i) -> Float64 {
-	MG_USERCHECK2(adi, "invalid dereference of a null data item");
-	SharedTreeItemInterestPtr ip(adi);
-	PreparedDataReadLock dlr(adi, "geodms::get_value_as_float");
+// get_value_as_* and parameter accessors. Get() raises for a null item.
+template <typename Wrapper>
+auto dataitem_get_value_as_float(const Wrapper& self, SizeT i) -> Float64 {
+	auto adi = self.Get();
+	SharedTreeItemInterestPtr ip(adi.get());
+	PreparedDataReadLock dlr(adi.get(), "geodms::get_value_as_float");
 	return adi->GetRefObj()->GetValueAsFloat64(i);
 }
 
-auto dataitem_get_value_as_int(const AbstrDataItem* adi, SizeT i) -> Int32 {
-	MG_USERCHECK2(adi, "invalid dereference of a null data item");
-	SharedTreeItemInterestPtr ip(adi);
-	PreparedDataReadLock dlr(adi, "geodms::get_value_as_int");
+template <typename Wrapper>
+auto dataitem_get_value_as_int(const Wrapper& self, SizeT i) -> Int32 {
+	auto adi = self.Get();
+	SharedTreeItemInterestPtr ip(adi.get());
+	PreparedDataReadLock dlr(adi.get(), "geodms::get_value_as_int");
 	return adi->GetRefObj()->GetValueAsInt32(i);
+}
+
+// The value as text, for an attribute of any value type, formatted by AbstrDataObject::AsString
+// without thousand separators, as DataItemColumn::GetOrgText of the GUI does. LockAndGetValue<SharedStr>
+// would not do: it casts the data object to one of strings, which fails for any other value type (#1372).
+template <typename Wrapper>
+auto dataitem_get_value_as_str(const Wrapper& self, SizeT i) -> std::string {
+	auto adi = self.Get();
+	SharedTreeItemInterestPtr ip(adi.get());
+	PreparedDataReadLock dlr(adi.get(), "geodms::get_value_as_str");
+	GuiReadLock tileLock;
+	SharedStr text = adi->GetRefObj()->AsString(i, tileLock, FormattingFlags::None);
+	return std::string(text.c_str(), text.ssize());
 }
 
 // Write primary data into a fresh in-memory attribute. We open the DataWriteLock in
@@ -954,6 +968,27 @@ template <typename Wrapper>
 auto unit_count(const Wrapper& self) -> SizeT {
 	auto au = self.Get();
 	return DMS_Unit_GetCount(au.get());
+}
+
+// set_count and set_range give a unit a range of its own, as nrofrows and the range property of a
+// configuration do (ConfigProd::DoNrOfRowsProp, RangeProp::SetValue), and so they set the flag
+// USF_HasConfigRange next to it. A unit without an expression or a calculator of its own counts as
+// calculated only with that flag (TreeItem::HasCalculatorImpl); without it, the first preparation of
+// the unit gives it the maximal range of its value type instead (#1373). The range is set first, so
+// that a value type without a range raises before the flag is set; set_range calls the member, not
+// DMS_NumericUnit_SetRangeAsFloat64, which reports an error to the message callback and returns as if
+// it had succeeded.
+void unit_set_count(const MutableUnitItem& self, SizeT count) {
+	auto au = self.Get();
+	au->SetCount(count);
+	au->SetTSF(USF_HasConfigRange | TSF_Categorical);
+}
+
+void unit_set_range(const MutableUnitItem& self, Float64 begin, Float64 end) {
+	auto au = self.Get();
+	au->SetRangeAsFloat64(begin, end);
+	au->SetTSF(USF_HasConfigRange);
+	au->ClearTSF(TSF_Categorical);
 }
 
 PYBIND11_MODULE(geodms, m) {
@@ -1114,8 +1149,8 @@ PYBIND11_MODULE(geodms, m) {
 		.def("asConst", &MutableUnitItem::asConst)
 		.def("count", &unit_count<MutableUnitItem>)
 		.def("set_expr", [](const MutableUnitItem& self, const std::string& str) { self.Get()->SetExpr(SharedStr(str)); }, "Define this (domain) unit by an expression, e.g. 'range(uint32, 0, n)'")
-		.def("set_count", [](const MutableUnitItem& self, SizeT count) { self.Get()->SetCount(count); }, "Set the entity count of an ordinal domain unit")
-		.def("set_range", [](const MutableUnitItem& self, Float64 begin, Float64 end) { auto au = self.Get(); DMS_NumericUnit_SetRangeAsFloat64(au.get(), begin, end); }, "Set the numeric range [begin, end) of this unit")
+		.def("set_count", &unit_set_count, "Set the entity count of an ordinal domain unit, giving it the range [0, count) as nrofrows does")
+		.def("set_range", &unit_set_range, "Set the numeric range [begin, end) of this unit, as the range property does")
 		.def("get_range", &unit_get_range<MutableUnitItem>)
 		;
 
@@ -1132,13 +1167,13 @@ PYBIND11_MODULE(geodms, m) {
 		.def("size", &dataitem_size<DataItem>, "Number of values (= domain unit count)")
 		.def("update", &treeitem_update<DataItem>, "Force (re)calculation before reading values")
 		// Primary Data Access (scalar)
-		.def("get_value_as_float", [](const DataItem& self, SizeT i) -> Float64 { auto adi = self.Get(); return dataitem_get_value_as_float(adi.get(), i); })
-		.def("get_value_as_int", [](const DataItem& self, SizeT i) -> Int32 { auto adi = self.Get(); return dataitem_get_value_as_int(adi.get(), i); })
-		.def("get_value_as_str", &DataItem::LockAndGetStringValue)
-		.def("LockAndGetStringValue", &DataItem::LockAndGetStringValue) // backward-compatible alias
+		.def("get_value_as_float", &dataitem_get_value_as_float<DataItem>, "Read value i of this attribute as a float")
+		.def("get_value_as_int", &dataitem_get_value_as_int<DataItem>, "Read value i of this attribute as an int")
+		.def("get_value_as_str", &dataitem_get_value_as_str<DataItem>, "Read value i of this attribute as text, for any value type")
+		.def("LockAndGetStringValue", &dataitem_get_value_as_str<DataItem>) // backward-compatible alias
 		// Primary Data Access (bulk)
-		.def("get_values_as_float_list", &dataitem_get_values_as_float_list, "Read all values of this attribute as a list of floats")
-		.def("get_values_as_int_list", &dataitem_get_values_as_int_list, "Read all values of this attribute as a list of ints")
+		.def("get_values_as_float_list", &dataitem_get_values_as_float_list<DataItem>, "Read all values of this attribute as a list of floats")
+		.def("get_values_as_int_list", &dataitem_get_values_as_int_list<DataItem>, "Read all values of this attribute as a list of ints")
 		;
 
 	// mutable data item
@@ -1153,6 +1188,12 @@ PYBIND11_MODULE(geodms, m) {
 		.def("size", &dataitem_size<MutableDataItem>)
 		.def("update", &treeitem_update<MutableDataItem>)
 		.def("set_expr", [](const MutableDataItem& self, const std::string& str) { self.Get()->SetExpr(SharedStr(str)); }, "Set the calculation expression of this data item")
+		// Primary Data Access, the same readers as a DataItem has (#1372)
+		.def("get_value_as_float", &dataitem_get_value_as_float<MutableDataItem>, "Read value i of this attribute as a float")
+		.def("get_value_as_int", &dataitem_get_value_as_int<MutableDataItem>, "Read value i of this attribute as an int")
+		.def("get_value_as_str", &dataitem_get_value_as_str<MutableDataItem>, "Read value i of this attribute as text, for any value type")
+		.def("get_values_as_float_list", &dataitem_get_values_as_float_list<MutableDataItem>, "Read all values of this attribute as a list of floats")
+		.def("get_values_as_int_list", &dataitem_get_values_as_int_list<MutableDataItem>, "Read all values of this attribute as a list of ints")
 		// Primary Data Modification (bulk; fresh in-memory allocation via write_only_all)
 		.def("set_values_from_float_list", &dataitem_set_values_from_float_list, "Write all values of this attribute from a list of floats")
 		.def("set_values_from_int_list", &dataitem_set_values_from_int_list, "Write all values of this attribute from a list of ints")
@@ -1160,6 +1201,6 @@ PYBIND11_MODULE(geodms, m) {
 		.def("set_param_float", [](const MutableDataItem& self, Float64 v) { auto adi = self.Get(); DMS_NumericParam_SetValueAsFloat64(adi.get(), v); }, "Set the value of a numeric parameter")
 		.def("set_param_int", [](const MutableDataItem& self, Int32 v) { auto adi = self.Get(); DMS_NumericParam_SetValueAsFloat64(adi.get(), Float64(v)); }, "Set the value of an integer parameter")
 		.def("set_param_str", [](const MutableDataItem& self, const std::string& v) { auto adi = self.Get(); DMS_StringParam_SetValue(adi.get(), v.c_str()); }, "Set the value of a string parameter")
-		.def("get_param_float", [](const MutableDataItem& self) -> Float64 { auto adi = self.Get(); return dataitem_get_value_as_float(adi.get(), 0); }, "Read the value of a numeric parameter")
+		.def("get_param_float", [](const MutableDataItem& self) -> Float64 { return dataitem_get_value_as_float(self, 0); }, "Read the value of a numeric parameter")
 		;
 }
