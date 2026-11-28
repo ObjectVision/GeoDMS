@@ -1610,7 +1610,8 @@ SizeT ProcessDijkstra(TreeItemDualRef& resultHolder
 	auto itemRefStr = resultHolder.GetProgressPrefix(); // #795: names the config item, also for an intermediate result
 	CharPtr itemRef = itemRefStr.c_str();
 
-	assert(altLinkWeights || !(sink && sink->altImp.IsActive()));
+	// The alternative impedances arrive as begin() of their link attribute, which is null for an empty link set (#1395).
+	assert(altLinkWeights || ni.nrE == 0 || !(sink && sink->altImp.IsActive()));
 	assert(res.od_LinkSet == (sink && sink->linkSet.IsActive()));
 
 	bool tgBetaDecayIsZero = (tgBetaDecay == 0.0);
@@ -2042,7 +2043,7 @@ SizeT ProcessBiDijkstra(TreeItemDualRef& resultHolder
 	CharPtr itemRef = itemRefStr.c_str();
 
 	assert(orgMaxImpedances); // CheckFlags: pareto requires cut(OrgZone_max_imp)
-	assert(linkImp2Data);     // CheckFlags: pareto requires alternative(link_imp)
+	assert(linkImp2Data || ni.nrE == 0); // CheckFlags: pareto requires alternative(link_imp); its begin() is null without links (#1395)
 	assert(TraceLabels == res.od_LinkSet); // the call site instantiates the tracing driver for od:LinkSet only
 	assert(res.od_LinkSet == (sink && sink->linkSet.IsActive()));
 
