@@ -31,6 +31,7 @@
 #include "AbstrDataItem.h"
 #include "AbstrDataObject.h"
 #include "AbstrUnit.h"
+#include "DataItemClass.h" // CreateDataItem
 #include "DataLocks.h"
 #include "DbgInterface.h"     // DMS_RegisterMsgCallback, MsgData
 #include "OperationContext.h" // tg_maintainer: manages the global operation-context task group
@@ -757,10 +758,15 @@ auto treeitem_is_template(const Wrapper& self) -> bool {
 	return self.Get()->IsTemplate();
 }
 
+// Calculate the item and say whether that succeeded: false for an item that failed, whose reason
+// fail_reason() then gives, as update_metainfo() does. A failed item is an outcome of the configuration
+// and not a mistake in the call, so it does not raise; update() used to return None for it, and the
+// script could not tell (#1404).
 template <typename Wrapper>
-void treeitem_update(const Wrapper& self) {
+auto treeitem_update(const Wrapper& self) -> bool {
 	auto item = self.Get();
 	DMS_TreeItem_Update(item.get());
+	return !item->WasFailed();
 }
 
 template <typename Wrapper>
@@ -779,43 +785,49 @@ auto treeitem_is_unit_item(const Wrapper& self) -> bool {
 // TreeItem building free functions (mutable only)
 //----------------------------------------------------------------------
 
+// The builders call the members that DMS_CreateTreeItem, DMS_CreateUnit and DMS_CreateDataItem call,
+// so that an error, such as a name with a character that an item name cannot have, or a name that the
+// parent already gives to an item of another kind, raises a Python exception. Those C functions report
+// it to the message callback and return null, and the null item that the builder then returned raised
+// only when the script next used it, with a message that no longer named the call that failed (#1404).
 auto treeitem_add_container(const MutableTreeItem& self, const std::string& name) -> MutableTreeItem {
 	auto parent = self.Get();
-	TreeItem* ti = DMS_CreateTreeItem(parent.get(), name.c_str());
-	return MutableTreeItem(self.Owner(), ti);
+	auto ti = parent->CreateItemFromPath(name.c_str());
+	return MutableTreeItem(self.Owner(), ti.get()); // owned by its parent
 }
 
 auto treeitem_create_unit(const MutableTreeItem& self, const std::string& name, const std::string& valueType) -> MutableUnitItem {
 	auto parent = self.Get();
 	const UnitClass* uc = py_geodms::UnitClassFromValueTypeName(valueType.c_str());
-	AbstrUnit* au = DMS_CreateUnit(parent.get(), name.c_str(), uc);
-	return MutableUnitItem(self.Owner(), au);
+	auto au = uc->CreateUnit(parent.get(), GetTokenID_mt(name.c_str()));
+	return MutableUnitItem(self.Owner(), au.get()); // owned by its parent
+}
+
+auto add_data_item_to(const MutableTreeItem& self, const std::string& name,
+	const AbstrUnit* domainUnit, const AbstrUnit* valuesUnit, ValueComposition vc) -> MutableDataItem {
+	auto parent = self.Get();
+	auto adi = CreateDataItem(parent.get(), GetTokenID_mt(name.c_str()), domainUnit, valuesUnit, vc);
+	return MutableDataItem(self.Owner(), adi.get()); // owned by its parent
 }
 
 auto treeitem_add_data_item(const MutableTreeItem& self, const std::string& name,
 	const UnitItem& domain, const UnitItem& values, ValueComposition vc) -> MutableDataItem {
-	auto parent = self.Get();
 	auto domainUnit = domain.Get();
 	auto valuesUnit = values.Get();
-	AbstrDataItem* adi = DMS_CreateDataItem(parent.get(), name.c_str(), domainUnit.get(), valuesUnit.get(), vc);
-	return MutableDataItem(self.Owner(), adi);
+	return add_data_item_to(self, name, domainUnit.get(), valuesUnit.get(), vc);
 }
 
 auto treeitem_add_attribute(const MutableTreeItem& self, const std::string& name,
 	const UnitItem& domain, const std::string& valuesValueType) -> MutableDataItem {
-	auto parent = self.Get();
 	auto domainUnit = domain.Get();
 	const AbstrUnit* values = DMS_GetDefaultUnit(py_geodms::UnitClassFromValueTypeName(valuesValueType.c_str()));
-	AbstrDataItem* adi = DMS_CreateDataItem(parent.get(), name.c_str(), domainUnit.get(), values, ValueComposition::Single);
-	return MutableDataItem(self.Owner(), adi);
+	return add_data_item_to(self, name, domainUnit.get(), values, ValueComposition::Single);
 }
 
 auto treeitem_add_param(const MutableTreeItem& self, const std::string& name, const std::string& valuesValueType) -> MutableDataItem {
-	auto parent = self.Get();
 	const AbstrUnit* voidUnit = DMS_GetDefaultUnit(DMS_VoidUnit_GetStaticClass());
 	const AbstrUnit* values = DMS_GetDefaultUnit(py_geodms::UnitClassFromValueTypeName(valuesValueType.c_str()));
-	AbstrDataItem* adi = DMS_CreateDataItem(parent.get(), name.c_str(), voidUnit, values, ValueComposition::Single);
-	return MutableDataItem(self.Owner(), adi);
+	return add_data_item_to(self, name, voidUnit, values, ValueComposition::Single);
 }
 
 void treeitem_set_storage_manager(const MutableTreeItem& self, const std::string& storageName, const std::string& storageType, bool readOnly) {
@@ -1114,11 +1126,74 @@ void unit_set_range(const MutableUnitItem& self, Float64 begin, Float64 end) {
 	au->ClearTSF(TSF_Categorical);
 }
 
+//----------------------------------------------------------------------
+// Parameter values
+//----------------------------------------------------------------------
+
+// set_param_float, set_param_int and set_param_str write the one value of a parameter. They used to call
+// DMS_NumericParam_SetValueAsFloat64 and DMS_StringParam_SetValue, whose DMS_CALL_END reports an error to
+// the message callback and returns: on a parameter of another value type the call left the parameter
+// without a value and returned None, set_param_str on a numeric one reported a failed cast, and the
+// numeric setter on a point parameter wrote a meaningless point, and on an attribute of more than one
+// element wrote the first value and left the others undefined. So, like the unit setters above, they
+// first check the value type of the item and that it has one element, and raise a TypeError that names
+// the item otherwise; the numeric setters accept the value types that AbstrDataObject::SetValueAsFloat64
+// converts a number to. The value is then written into a fresh data object, as the list setters do, so
+// that any other error raises as well (#1404).
+bool is_string(ValueClassID vid)
+{
+	return vid == ValueClassID::VT_SharedStr;
+}
+
+void check_param(const AbstrDataItem* adi, bool (*fits)(ValueClassID), CharPtr funcName, CharPtr whatFits)
+{
+	const AbstrUnit* values = adi->GetAbstrValuesUnit();
+	if (!fits(values->GetValueType()->GetValueClassID()))
+		throw py::type_error(mgFormat2string("{}: {} has value type {}; {} {}"
+			, funcName, adi->GetFullName().c_str(), unit_value_type_name(values).c_str(), funcName, whatFits));
+	SizeT n = unit_prepared_count(adi->GetAbstrDomainUnit());
+	if (n != 1)
+		throw py::type_error(mgFormat2string("{}: {} has {} elements; {} sets the value of a parameter, which has one"
+			, funcName, adi->GetFullName().c_str(), n, funcName));
+}
+
+template <typename Setter>
+void param_set_value(const MutableDataItem& self, bool (*fits)(ValueClassID), CharPtr funcName, CharPtr whatFits, Setter&& setValue)
+{
+	auto adi = self.Get();
+	check_param(adi.get(), fits, funcName, whatFits);
+	adi->SetTSF(TSF_HasConfigData); // primary data of its own, as DMS_StringParam_SetValue and the list setters mark it
+	DataWriteLock lock(adi.get(), dms_rw_mode::write_only_all);
+	setValue(lock.get());
+	lock.Commit();
+}
+
+void param_set_float(const MutableDataItem& self, Float64 v) {
+	param_set_value(self, has_numeric_range, "set_param_float", "sets the value of a parameter of an integer, float or bit value type"
+		, [v](AbstrDataObject* ado) { ado->SetValueAsFloat64(0, v); });
+}
+
+void param_set_int(const MutableDataItem& self, Int32 v) {
+	param_set_value(self, has_numeric_range, "set_param_int", "sets the value of a parameter of an integer, float or bit value type"
+		, [v](AbstrDataObject* ado) { ado->SetValueAsFloat64(0, Float64(v)); });
+}
+
+void param_set_str(const MutableDataItem& self, const std::string& v) {
+	param_set_value(self, is_string, "set_param_str", "sets the value of a parameter of value type string"
+		, [&v](AbstrDataObject* ado) { ado->SetValue<SharedStr>(0, SharedStr(v)); });
+}
+
 PYBIND11_MODULE(geodms, m) {
 	py_geodms::CheckBundledGdalIsActive();
 
 	// Each method delivers the messages that it caused before it returns (#1403).
 	const auto deliver = py::call_guard<py_geodms::MessageDeliveryGuard>();
+
+	// Every kind of item can say why it failed and can be updated, a unit and a data item as well (#1404).
+	const char* failReasonDoc = "Failure reason string, or empty when the item is valid";
+	const char* updateMetaInfoDoc = "Determine the meta info of this item without calculating it, as the GUI does before it colours an item red; "
+		"returns False when the item failed, whose reason is then given by fail_reason()";
+	const char* updateDoc = "Calculate this item and its suppliers; returns False when the item failed, whose reason is then given by fail_reason()";
 
 	m.doc() = "Python bindings for the GeoDMS Data & Model Server: read/query a configuration, "
 	          "set parameter values, build an in-memory configuration without a model script, "
@@ -1199,15 +1274,13 @@ PYBIND11_MODULE(geodms, m) {
 		.def("next", &treeitem_GetNextItem, deliver)
 		.def("sub_items", &treeitem_subitems_const, "Return a list of all direct sub-items", deliver)
 		.def("parent", &treeitem_parent_const, deliver)
-		.def("fail_reason", &treeitem_fail_reason<ConstTreeItem>, "Failure reason string, or empty when the item is valid", deliver)
-		.def("update_metainfo", &treeitem_update_metainfo<ConstTreeItem>,
-			"Determine the meta info of this item without calculating it, as the GUI does before it colours an item red; "
-			"returns False when the item failed, whose reason is then given by fail_reason()", deliver)
+		.def("fail_reason", &treeitem_fail_reason<ConstTreeItem>, failReasonDoc, deliver)
+		.def("update_metainfo", &treeitem_update_metainfo<ConstTreeItem>, updateMetaInfoDoc, deliver)
 		.def("in_template", &treeitem_in_template<ConstTreeItem>,
 			"True for a template and for every item inside one; such a body is inert and is not meant to be updated", deliver)
 		.def("is_template", &treeitem_is_template<ConstTreeItem>,
 			"True for the template item itself", deliver)
-		.def("update", &treeitem_update<ConstTreeItem>, "Force (re)calculation of this item and its suppliers", deliver)
+		.def("update", &treeitem_update<ConstTreeItem>, updateDoc, deliver)
 		.def("isDataItem", &treeitem_is_data_item<ConstTreeItem>, deliver)
 		.def("asDataItem", &treeitem_AsDataItem_const, deliver)
 		.def("isUnitItem", &treeitem_is_unit_item<ConstTreeItem>, deliver)
@@ -1224,14 +1297,13 @@ PYBIND11_MODULE(geodms, m) {
 		.def("asConst", &MutableTreeItem::asConst, deliver)
 		.def("sub_items", &treeitem_subitems_mutable, "Return a list of all direct sub-items", deliver)
 		.def("parent", &treeitem_parent_mutable, deliver)
-		.def("fail_reason", &treeitem_fail_reason<MutableTreeItem>, "Failure reason string, or empty when the item is valid", deliver)
-		.def("update_metainfo", &treeitem_update_metainfo<MutableTreeItem>,
-			"Determine the meta info of this item without calculating it; returns False when the item failed", deliver)
+		.def("fail_reason", &treeitem_fail_reason<MutableTreeItem>, failReasonDoc, deliver)
+		.def("update_metainfo", &treeitem_update_metainfo<MutableTreeItem>, updateMetaInfoDoc, deliver)
 		.def("in_template", &treeitem_in_template<MutableTreeItem>,
 			"True for a template and for every item inside one", deliver)
 		.def("is_template", &treeitem_is_template<MutableTreeItem>,
 			"True for the template item itself", deliver)
-		.def("update", &treeitem_update<MutableTreeItem>, "Force (re)calculation of this item and its suppliers", deliver)
+		.def("update", &treeitem_update<MutableTreeItem>, updateDoc, deliver)
 		.def("set_expr", [](const MutableTreeItem& self, const std::string& str) { self.Get()->SetExpr(SharedStr(str)); }, "Set the calculation expression of this item", deliver)
 		.def("set_descr", [](const MutableTreeItem& self, const std::string& str) { self.Get()->SetDescr(SharedStr(str)); }, "Set the description property of this item", deliver)
 		// configuration building
@@ -1264,6 +1336,9 @@ PYBIND11_MODULE(geodms, m) {
 		.def("value_type_id", &unit_value_type_id<UnitItem>, "The value type of this unit, as a ValueTypeId enumeration value", deliver)
 		.def("count", &unit_count<UnitItem>, "Number of elements (entity count) of this domain unit", deliver)
 		.def("get_range", &unit_get_range<UnitItem>, deliver)
+		.def("fail_reason", &treeitem_fail_reason<UnitItem>, failReasonDoc, deliver)
+		.def("update_metainfo", &treeitem_update_metainfo<UnitItem>, updateMetaInfoDoc, deliver)
+		.def("update", &treeitem_update<UnitItem>, updateDoc, deliver)
 		;
 
 	// mutable unit
@@ -1278,6 +1353,9 @@ PYBIND11_MODULE(geodms, m) {
 		.def("set_count", &unit_set_count, "Set the entity count of an ordinal domain unit, giving it the range [0, count) as nrofrows does", deliver)
 		.def("set_range", &unit_set_range, "Set the numeric range [begin, end) of this unit, as the range property does", deliver)
 		.def("get_range", &unit_get_range<MutableUnitItem>, deliver)
+		.def("fail_reason", &treeitem_fail_reason<MutableUnitItem>, failReasonDoc, deliver)
+		.def("update_metainfo", &treeitem_update_metainfo<MutableUnitItem>, updateMetaInfoDoc, deliver)
+		.def("update", &treeitem_update<MutableUnitItem>, updateDoc, deliver)
 		;
 
 	py::implicitly_convertible<MutableUnitItem, UnitItem>();
@@ -1291,7 +1369,9 @@ PYBIND11_MODULE(geodms, m) {
 		.def("values_unit", &DataItem::GetAbstrValuesUnit, deliver)
 		.def("value_composition", &dataitem_value_composition<DataItem>, deliver)
 		.def("size", &dataitem_size<DataItem>, "Number of values (= domain unit count)", deliver)
-		.def("update", &treeitem_update<DataItem>, "Force (re)calculation before reading values", deliver)
+		.def("update", &treeitem_update<DataItem>, updateDoc, deliver)
+		.def("fail_reason", &treeitem_fail_reason<DataItem>, failReasonDoc, deliver)
+		.def("update_metainfo", &treeitem_update_metainfo<DataItem>, updateMetaInfoDoc, deliver)
 		// Primary Data Access (scalar)
 		.def("get_value_as_float", &dataitem_get_value_as_float<DataItem>, "Read value i of this attribute as a float", deliver)
 		.def("get_value_as_int", &dataitem_get_value_as_int<DataItem>, "Read value i of this attribute as an int", deliver)
@@ -1312,7 +1392,9 @@ PYBIND11_MODULE(geodms, m) {
 		.def("values_unit", &dataitem_values_unit<MutableDataItem>, deliver)
 		.def("value_composition", &dataitem_value_composition<MutableDataItem>, deliver)
 		.def("size", &dataitem_size<MutableDataItem>, deliver)
-		.def("update", &treeitem_update<MutableDataItem>, deliver)
+		.def("update", &treeitem_update<MutableDataItem>, updateDoc, deliver)
+		.def("fail_reason", &treeitem_fail_reason<MutableDataItem>, failReasonDoc, deliver)
+		.def("update_metainfo", &treeitem_update_metainfo<MutableDataItem>, updateMetaInfoDoc, deliver)
 		.def("set_expr", [](const MutableDataItem& self, const std::string& str) { self.Get()->SetExpr(SharedStr(str)); }, "Set the calculation expression of this data item", deliver)
 		// Primary Data Access, the same readers as a DataItem has (#1372)
 		.def("get_value_as_float", &dataitem_get_value_as_float<MutableDataItem>, "Read value i of this attribute as a float", deliver)
@@ -1324,9 +1406,9 @@ PYBIND11_MODULE(geodms, m) {
 		.def("set_values_from_float_list", &dataitem_set_values_from_float_list, "Write all values of this attribute from a list of floats", deliver)
 		.def("set_values_from_int_list", &dataitem_set_values_from_int_list, "Write all values of this attribute from a list of ints", deliver)
 		// Parameter (Void domain) convenience accessors
-		.def("set_param_float", [](const MutableDataItem& self, Float64 v) { auto adi = self.Get(); DMS_NumericParam_SetValueAsFloat64(adi.get(), v); }, "Set the value of a numeric parameter", deliver)
-		.def("set_param_int", [](const MutableDataItem& self, Int32 v) { auto adi = self.Get(); DMS_NumericParam_SetValueAsFloat64(adi.get(), Float64(v)); }, "Set the value of an integer parameter", deliver)
-		.def("set_param_str", [](const MutableDataItem& self, const std::string& v) { auto adi = self.Get(); DMS_StringParam_SetValue(adi.get(), v.c_str()); }, "Set the value of a string parameter", deliver)
+		.def("set_param_float", &param_set_float, "Set the value of a parameter of an integer, float or bit value type", deliver)
+		.def("set_param_int", &param_set_int, "Set the value of a parameter of an integer, float or bit value type", deliver)
+		.def("set_param_str", &param_set_str, "Set the value of a parameter of value type string", deliver)
 		.def("get_param_float", [](const MutableDataItem& self) -> Float64 { return dataitem_get_value_as_float(self, 0); }, "Read the value of a numeric parameter", deliver)
 		;
 }

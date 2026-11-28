@@ -240,8 +240,68 @@ try:
                       f"{reader}(7) of {item.name()}, which has 3 elements, raises an IndexError")
         check(flags.get_value_as_int(2) == 1, "a bool attribute reads true within its domain")
 
+        # #1404: a parameter setter on an item that is not a parameter of a value type it fits raises a
+        # TypeError that names the item; a builder raises with the engine's message instead of returning a
+        # null item; update() returns False for an item that fails, and every kind of item has fail_reason(),
+        # update_metainfo() and update().
+        text_param = root.add_param('text_param', 'string')
+        number_param = root.add_param('number_param', 'float64')
+        point_param = root.add_param('point_param', 'spoint')
+        check(raises_as(lambda: text_param.set_param_float(1.5), TypeError, ['set_param_float', 'text_param', 'string']),
+              "set_param_float on a string parameter raises a TypeError that names the parameter and its value type")
+        check(raises_as(lambda: text_param.set_param_int(3), TypeError, ['set_param_int', 'text_param', 'string']),
+              "set_param_int on a string parameter raises a TypeError")
+        check(raises_as(lambda: number_param.set_param_str('abc'), TypeError, ['set_param_str', 'number_param', 'float64']),
+              "set_param_str on a float64 parameter raises a TypeError")
+        check(raises_as(lambda: point_param.set_param_float(1.0), TypeError, ['set_param_float', 'point_param', 'spoint']),
+              "set_param_float on an spoint parameter raises a TypeError")
+        check(raises_as(lambda: attr.set_param_float(2.0), TypeError, ['set_param_float', 'attr', '3 elements']),
+              "set_param_float on an attribute of 3 elements raises a TypeError")
+        check(attr.get_values_as_float_list() == [1.0, 2.5, -3.0], "a refused set_param_float leaves the attribute as it was")
+        flag_param = root.add_param('flag_param', 'bool')
+        flag_param.set_param_int(1)
+        check(flag_param.get_value_as_int(0) == 1, "set_param_int sets a bool parameter")
+        count_param = root.add_param('count_param', 'int32')
+        count_param.set_param_int(-7)
+        check(count_param.get_value_as_int(0) == -7, "set_param_int sets an int32 parameter")
+        number_param.set_param_float(0.25)
+        number_param.set_param_float(0.5)
+        check(number_param.get_value_as_float(0) == 0.5, "set_param_float sets a float64 parameter again")
+
+        check(raises_as(lambda: root.add_container('a b'), RuntimeError, ['Illegal character', 'a b']),
+              "add_container with a space in the name raises")
+        check(raises_as(lambda: root.create_unit('x y', 'uint32'), RuntimeError, ['Illegal character', 'x y']),
+              "create_unit with a space in the name raises")
+        check(raises_as(lambda: root.add_attribute('p q', domain.asConst(), 'float64'), RuntimeError, ['Illegal character', 'p q']),
+              "add_attribute with a space in the name raises")
+        check(raises_as(lambda: root.add_data_item('r s', domain.asConst(), engine.default_unit('float64')), RuntimeError,
+                        ['Illegal character', 'r s']),
+              "add_data_item with a space in the name raises")
+        check(raises_as(lambda: root.create_unit('domain', 'float64'), RuntimeError, ['already created', 'uint32']),
+              "create_unit with the name of a unit of another value type raises")
+        check(raises_as(lambda: root.add_param('domain', 'float64'), RuntimeError, ['already created', 'uint32']),
+              "add_param with the name of a unit raises")
+        sub = root.add_container('sub')
+        check(not sub.is_null() and sub.full_name() == '/sub', "add_container still gives the container")
+
+        bad = root.add_param('bad', 'float64')
+        bad.set_expr('no_such_item + 1')
+        check(bad.update() is False, "update() of an item that fails returns False")
+        check(bad.update() is False, "a second update() of an item that failed returns False as well")
+        check('no_such_item' in bad.fail_reason(), f"fail_reason() of a data item (got {bad.fail_reason()!r})")
+        check(bad.update_metainfo() is False and bad.asDataItem().fail_reason() == bad.fail_reason(),
+              "update_metainfo() and fail_reason() of a data item, mutable and read-only")
+        check(number_param.update() is True and number_param.fail_reason() == '', "update() of an item that succeeds returns True")
+        check(domain.update() is True and domain.update_metainfo() is True and domain.fail_reason() == ''
+              and domain.asConst().fail_reason() == '' and domain.asConst().update() is True,
+              "a unit, mutable and read-only, has update(), update_metainfo() and fail_reason()")
+        check(sub.update() is True, "update() of a container returns True")
+
     # #1403: a message reaches the callback during the call that caused it. The callback writes to the
-    # stderr of the process, so a child process runs the call, with its stdout and stderr in one pipe.
+    # stderr of the process, so a child process runs the call, with its stdout and stderr in one pipe. The
+    # call is update_metainfo() of a broken item, which reports the error without raising, and whose C
+    # function, unlike that of update(), does not process the message queue itself, so that only the call
+    # guard of the binding can print the message in time.
     child = (
         "import os, sys\n"
         f"pydir = {None if installed else geodms_path!r}\n"
@@ -253,9 +313,10 @@ try:
         "from geodms import *\n"
         "engine = Engine()\n"
         "with engine.create_config_root('messages') as config:\n"
-        "    text = config.root().add_param('text', 'string')\n"
+        "    config.root().add_param('bad', 'float64').set_expr('no_such_item + 1')\n"
+        "    bad = config.root().find('bad')\n"
         "    print('before the call', flush=True)\n"
-        "    text.set_param_float(1.5)\n"
+        "    bad.update_metainfo()\n"
         "    print('after the call', flush=True)\n"
     )
     import subprocess
@@ -264,7 +325,7 @@ try:
     lines = run.stdout.splitlines()
     between = lines[lines.index('before the call') + 1:lines.index('after the call')] \
         if 'before the call' in lines and 'after the call' in lines else []
-    check(any(line.startswith('[geodms]') and 'illegal numeric operation' in line for line in between),
+    check(any(line.startswith('[geodms]') and 'no_such_item' in line for line in between),
           f"the message of a failing call is printed before the call returns (child output: {lines})")
 
     print("UnitTests.py: PASS")
