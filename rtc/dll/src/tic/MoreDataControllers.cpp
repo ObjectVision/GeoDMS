@@ -730,7 +730,25 @@ OArgRefs FuncDC::GetArgs(bool doUpdateMetaInfo, bool doCalcData) const
 	DBG_START("FuncDc::GetArgs", md_sKeyExpr.c_str(), MG_DEBUG_FUNCDC && doCalcData);
 
 	assert(!doCalcData || GetInterestCount());
-	assert(!doCalcData || DoesHaveSupplInterest());
+
+	// #1396: hold an interest on each argument that this loop calculates, for the whole loop.
+	// The supplier interest of this FuncDC, which CallCalcResultImpl starts, does not suffice: an
+	// earlier operation of this same FuncDC can still be pending, and the worker that runs it stops
+	// that supplier interest (OperationContext.cpp, right before RunOperator) and releases its own
+	// argument interests, possibly while this loop calculates an earlier argument. A later argument
+	// was then left without any interest. For the same reason, DoesHaveSupplInterest() is no
+	// precondition here. The argument policies of a group with dynamic argument policies depend on
+	// the value of argument 0, which is not known yet; its arguments keep only the interest taken
+	// when the loop reaches them, as before.
+	FutureSuppliers argInterests;
+	if (doCalcData && !m_OperatorGroup->HasDynamicArgPolicies())
+	{
+		argInterests.reserve(GetNrArgs());
+		arg_index argNr = 0;
+		for (const DcRefListElem* argIter = m_Args.get(); argIter; ++argNr, argIter = argIter->m_Next.get())
+			if (MustCalcArg(argNr, true, nullptr))
+				argInterests.emplace_back(argIter->m_DC);
+	}
 
 	arg_index currArg = 0;
 	ArgRefs argSeq; argSeq.reserve(GetNrArgs());
