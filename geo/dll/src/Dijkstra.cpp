@@ -1610,15 +1610,20 @@ SizeT ProcessDijkstra(TreeItemDualRef& resultHolder
 	auto itemRefStr = resultHolder.GetProgressPrefix(); // #795: names the config item, also for an intermediate result
 	CharPtr itemRef = itemRefStr.c_str();
 
-	// The alternative impedances arrive as begin() of their link attribute, which is null for an empty link set (#1395).
-	assert(altLinkWeights || ni.nrE == 0 || !(sink && sink->altImp.IsActive()));
+	// The alternative impedances and the link attributes arrive as begin() of their link attribute, which is null
+	// for an empty link set (#1395). So their flags tell whether the operator has them, not their pointers (#1402).
+	const bool useAltLinkImp = flags(df & DijkstraFlag::UseAltLinkImp);
+	const bool useLinkAttr   = flags(df & DijkstraFlag::UseLinkAttr);
+	assert(useAltLinkImp ? (altLinkWeights || ni.nrE == 0) : !altLinkWeights);
+	assert(useLinkAttr   ? (linkAttr       || ni.nrE == 0) : !linkAttr);
+	assert(useAltLinkImp || !(sink && sink->altImp.IsActive()));
 	assert(res.od_LinkSet == (sink && sink->linkSet.IsActive()));
 
 	bool tgBetaDecayIsZero = (tgBetaDecay == 0.0);
 	bool tgBetaDecayIsOne  = (tgBetaDecay == 1.0);
 	bool tgBetaDecayIsZeroOrOne = tgBetaDecayIsZero || tgBetaDecayIsOne;
 	bool useSrcZoneStamps = flags(df & DijkstraFlag::SparseResult) && flags(df & DijkstraFlag::OD);
-	bool useTraceBack = (altLinkWeights || linkAttr || res.od_LinkSet || res.LinkFlow || (flags(df & DijkstraFlag::VerboseLogging) && !res.node_TB));
+	bool useTraceBack = (useAltLinkImp || useLinkAttr || res.od_LinkSet || res.LinkFlow || (flags(df & DijkstraFlag::VerboseLogging) && !res.node_TB));
 	// od:StartPoint_rel is the only consumer of origin-side provenance, so the per-node array is
 	// allocated only when that member is actually produced.
 	bool useStartPointProvenance = sink && sink->startPoint.IsActive();
@@ -1692,18 +1697,18 @@ SizeT ProcessDijkstra(TreeItemDualRef& resultHolder
 			}
 
 			bool trIsUsed = false;
-			if (altLinkWeights || res.LinkFlow || linkAttr)
+			if (useAltLinkImp || res.LinkFlow || useLinkAttr)
 			{
 				tr.InitNodes(ni.nrV);
 				trIsUsed = true;
-				if (altLinkWeights || res.LinkFlow)
+				if (useAltLinkImp || res.LinkFlow)
 				{
 					if (!nodeALW)
 						nodeALW = OwningPtrSizedArray<ImpType>(ni.nrV, dijkstra_scratch_init MG_DEBUG_ALLOCATOR_SRC("dijkstra: nodeALW"));
 					if (res.LinkFlow)
 						resLinkFlow.resize(ni.nrE, 0);
 				}
-				if (linkAttr)
+				if (useLinkAttr)
 				{
 					if (!nodeLA)
 						nodeLA = OwningPtrSizedArray<ImpType>(ni.nrV, dijkstra_scratch_init MG_DEBUG_ALLOCATOR_SRC("dijkstra: nodeLA"));
@@ -1880,12 +1885,12 @@ SizeT ProcessDijkstra(TreeItemDualRef& resultHolder
 			const ImpType* la_vj = nullptr;
 
 			// Compute alternative path-based metrics if requested
-			if (altLinkWeights)
+			if (useAltLinkImp)
 			{
 				d_vj = dh.m_AltLinkWeight.begin();
 				UpdateALW(ni, dh, tr, nzc, altLinkWeights, altLinkWeightsHasVoidDomain, orgZone, zonalResultCount, 0, dh.m_AltLinkWeight.begin(), rowRes.od_AltLinkImp);
 			}
-			if (linkAttr)
+			if (useLinkAttr)
 			{
 				la_vj = dh.m_LinkAttr.begin();
 				UpdateALW(ni, dh, tr, nzc, linkAttr, linkAttrHasVoidDomain, orgZone, zonalResultCount, 0, dh.m_LinkAttr.begin(), rowRes.od_LinkAttr);
@@ -1894,7 +1899,7 @@ SizeT ProcessDijkstra(TreeItemDualRef& resultHolder
 			// Interaction & aggregate metrics
 			if (flags(df & DijkstraFlag::InteractionOrMaxImp))
 				AccumulateInteraction(ip, ni, node_endPoint_inv, nzc, dh, tr, df, orgZone, zonalResultCount
-					, d_vj, la_vj, altLinkWeights != nullptr, pot_ijC.local(), resLinkFlow, resDstFactor, resDstSupply, res);
+					, d_vj, la_vj, useAltLinkImp, pot_ijC.local(), resLinkFlow, resDstFactor, resDstSupply, res);
 
 			// Reconstruct per-OD link sets if requested
 			SizeT nrLinks = 0;

@@ -1,0 +1,68 @@
+container oper_impedance_no_links
+{
+	// impedance_matrix with alternative(link_imp,link_attr) on a network without links (#1402). The operator
+	// passes these link attributes as begin() of their data, a null pointer for an empty link set, and until
+	// #1402 ProcessDijkstra computed alt_imp, LinkAttr and an interaction on the alternative impedance only
+	// when that pointer was not null. Without links an origin reaches only the destinations on a node of its
+	// own start points, and the alternative impedance and link attribute of such a route are 0.
+	//
+	// Three nodes and no links. Origin zone 0 starts on node 0 at impedance 5, origin zone 1 on node 1 at 0.
+	// Destination zone 0 lies on node 0, destination zone 1 on node 2, so only the pair (0, 0) is reached,
+	// at impedance 5. Without cut() the od result is dense: one row per pair, and an unreached pair has an
+	// undefined impedance, alt_imp and LinkAttr. Before #1402 alt_imp and LinkAttr were never written here
+	// and read 0 for every pair, and OrgZone_SumImp of origin zone 0 was the primary impedance 5, not 0.
+	// Expected: exit 0 on /checks.
+	unit<uint32> Node : nrofrows = 3;
+	unit<uint32> Link : nrofrows = 0
+	{
+		attribute<Node>    F1  := const(0[Node], Link);
+		attribute<Node>    F2  := const(0[Node], Link);
+		attribute<float64> t   := const(1.0, Link);
+		attribute<float64> alt := const(1.0, Link);
+		attribute<float64> la  := const(1.0, Link);
+	}
+	unit<uint32> OrgZone : nrofrows = 2;
+	unit<uint32> DstZone : nrofrows = 2;
+	unit<uint32> Start : nrofrows = 2
+	{
+		attribute<Node>    Node_rel    : [0, 1];
+		attribute<float64> impedance   : [5.0, 0.0];
+		attribute<OrgZone> OrgZone_rel : [0, 1];
+	}
+	unit<uint32> End : nrofrows = 2
+	{
+		attribute<Node>    Node_rel    : [0, 2];
+		attribute<DstZone> DstZone_rel : [0, 1];
+	}
+
+	unit<uint32> od := impedance_matrix(
+		  'directed;startPoint(Node_rel,impedance,OrgZone_rel);endPoint(Node_rel,DstZone_rel)'
+		  ';alternative(link_imp,link_attr):alt_imp,link_attr;od:impedance,OrgZone_rel,DstZone_rel'
+		, Link/t, Link/F1, Link/F2
+		, Start/Node_rel, Start/impedance, Start/OrgZone_rel
+		, End/Node_rel, End/DstZone_rel
+		, Link/alt, Link/la
+		);
+
+	unit<uint32> inter := impedance_matrix(
+		  'directed;startPoint(Node_rel,impedance,OrgZone_rel);endPoint(Node_rel,DstZone_rel)'
+		  ';alternative(link_imp);interaction:SumImp;od:impedance'
+		, Link/t, Link/F1, Link/F2
+		, Start/Node_rel, Start/impedance, Start/OrgZone_rel
+		, End/Node_rel, End/DstZone_rel
+		, Link/alt
+		);
+
+	container checks
+	{
+		parameter<uint32>  nr_rows   := uint32(#od)                                , IntegrityCheck = "nr_rows == 4";
+		parameter<float64> i0        := od/impedance[0]                            , IntegrityCheck = "i0 == 5.0";
+		parameter<float64> a0        := od/alt_imp[0]                              , IntegrityCheck = "a0 == 0.0";
+		parameter<float64> l0        := od/LinkAttr[0]                             , IntegrityCheck = "l0 == 0.0";
+		parameter<uint32>  nr_null_i := uint32(sum_uint64(IsNull(od/impedance)))   , IntegrityCheck = "nr_null_i == 3";
+		parameter<uint32>  nr_null_a := uint32(sum_uint64(IsNull(od/alt_imp)))     , IntegrityCheck = "nr_null_a == 3";
+		parameter<uint32>  nr_null_l := uint32(sum_uint64(IsNull(od/LinkAttr)))    , IntegrityCheck = "nr_null_l == 3";
+		parameter<float64> sumImp0   := float64(inter/OrgZone_SumImp[0])           , IntegrityCheck = "sumImp0 == 0.0";
+		parameter<float64> sumImp1   := float64(inter/OrgZone_SumImp[1])           , IntegrityCheck = "sumImp1 == 0.0";
+	}
+}
