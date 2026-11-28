@@ -19,7 +19,8 @@
 #include "utl/Environment.h"
 #include "utl/FileSystem.h"
 #include "utl/scoped_exit.h"
-#include "act/MainThread.h" // SetMainThreadID
+#include "act/MainThread.h" // SetMainThreadID, ProcessMainThreadOpers
+#include "act/TriggerOperator.h" // SuspendTrigger::Resume
 #include "utl/splitPath.h"
 #include "DataArray.h"
 
@@ -461,6 +462,30 @@ namespace py_geodms
 			std::cerr << "[geodms] " << msgData->m_Txt.c_str() << std::endl;
 	}
 
+	// The engine queues a message as an operation of the main thread and hands it to the callback above
+	// when the main thread processes those operations, which the engine does only at some points, such as
+	// at the end of DMS_TreeItem_Update. A Python script runs on the main thread and processes nothing in
+	// between, so a message used to reach the callback during a later call, or not at all (#1403).
+	void DeliverQueuedMessages() noexcept
+	{
+		if (!IsMetaThread())
+			return;
+		// as DMS_TreeItem_UpdateMetaInfo does: a suspension left pending would make ProcessMainThreadOpers assert
+		SuspendTrigger::Resume();
+		try { ProcessMainThreadOpers(); }
+		catch (...) {}
+	}
+
+	// Every method of the module carries this guard (py::call_guard), so it delivers the messages that
+	// it caused before it returns, also when it raises.
+	struct MessageDeliveryGuard
+	{
+		MessageDeliveryGuard() = default;
+		MessageDeliveryGuard(const MessageDeliveryGuard&) = delete;
+		MessageDeliveryGuard& operator =(const MessageDeliveryGuard&) = delete;
+		~MessageDeliveryGuard() { DeliverQueuedMessages(); }
+	};
+
 	struct Engine : std::enable_shared_from_this<Engine>
 	{
 		Engine()
@@ -505,6 +530,7 @@ namespace py_geodms
 		// so that a later Engine() can start again.
 		~Engine()
 		{
+			DeliverQueuedMessages();
 			DMS_ReleaseMsgCallback(py_geodms_msg_callback, nullptr);
 			s_currSingleEngine = nullptr;
 		}
@@ -576,6 +602,7 @@ namespace py_geodms
 		{
 			catchAndReportException();
 		}
+		DeliverQueuedMessages(); // what closing reported, while the callback of the engine is still registered
 		delete std::exchange(s_taskGroup, nullptr);
 	}
 
@@ -798,6 +825,28 @@ void treeitem_set_storage_manager(const MutableTreeItem& self, const std::string
 }
 
 //----------------------------------------------------------------------
+// Unit range and count
+//----------------------------------------------------------------------
+
+// The range and the count of a unit are read while the unit holds an interest and is prepared, as
+// DMS_Unit_GetCount does. get_range used to call DMS_NumericUnit_GetRangeAsFloat64 without either, and
+// gave (0, 0) for a float unit that nothing had prepared yet. The members are called rather than those C
+// functions, whose DMS_CALL_END reports an error to the message callback and returns 0, so that an error
+// raises a Python exception instead (#1403).
+SizeT unit_prepared_count(const AbstrUnit* au)
+{
+	SharedTreeItemInterestPtr ip(au);
+	au->PrepareDataUsage(DrlType::CertainOrThrow);
+	return au->GetCount();
+}
+
+// The value type of a unit as it is written in a configuration, such as int32, for a message.
+SharedStr unit_value_type_name(const AbstrUnit* au)
+{
+	return au->GetValueType()->GetName();
+}
+
+//----------------------------------------------------------------------
 // DataItem primary data access free functions
 //----------------------------------------------------------------------
 
@@ -814,7 +863,7 @@ auto dataitem_get_values_as_float_list(const Wrapper& self) -> std::vector<Float
 	auto adiHolder = self.Get();
 	const AbstrDataItem* adi = adiHolder.get();
 	SharedTreeItemInterestPtr ip(adi); // hold interest so a calculated item is computed and kept alive
-	SizeT n = DMS_Unit_GetCount(adi->GetAbstrDomainUnit());
+	SizeT n = unit_prepared_count(adi->GetAbstrDomainUnit());
 	std::vector<Float64> result(n);
 	if (n) {
 		PreparedDataReadLock dlr(adi, "geodms::get_values_as_float_list");
@@ -834,7 +883,7 @@ auto dataitem_get_values_as_int_list(const Wrapper& self) -> std::vector<Int32> 
 	auto adiHolder = self.Get();
 	const AbstrDataItem* adi = adiHolder.get();
 	SharedTreeItemInterestPtr ip(adi); // hold interest so a calculated item is computed and kept alive
-	SizeT n = DMS_Unit_GetCount(adi->GetAbstrDomainUnit());
+	SizeT n = unit_prepared_count(adi->GetAbstrDomainUnit());
 	std::vector<Int32> result(n);
 	if (n) {
 		PreparedDataReadLock dlr(adi, "geodms::get_values_as_int_list");
@@ -851,12 +900,28 @@ auto dataitem_get_values_as_int_list(const Wrapper& self) -> std::vector<Int32> 
 
 // Read a single value, holding interest so calculated items compute. Used by the scalar
 // get_value_as_* and parameter accessors. Get() raises for a null item.
+//
+// The index must lie in the domain of the data item. The data object gives the null value of its value
+// type for an index that lies in no tile (DataArrayBase<V>::GetIndexedValue), and the null value of a bool
+// reads as false, so without this check a reader with a wrong index gave an answer (#1403). Like a Python
+// sequence, the reader raises an IndexError instead.
+void check_index(const AbstrDataItem* adi, const AbstrDataObject* ado, SizeT i, CharPtr funcName)
+{
+	SizeT n = ado->GetTiledRangeData()->GetElemCount();
+	if (i < n)
+		return;
+	throw py::index_error(mgFormat2string("{}: index {} lies outside the domain of {}, which has {} elements"
+		, funcName, i, adi->GetFullName().c_str(), n));
+}
+
 template <typename Wrapper>
 auto dataitem_get_value_as_float(const Wrapper& self, SizeT i) -> Float64 {
 	auto adi = self.Get();
 	SharedTreeItemInterestPtr ip(adi.get());
 	PreparedDataReadLock dlr(adi.get(), "geodms::get_value_as_float");
-	return adi->GetRefObj()->GetValueAsFloat64(i);
+	auto ado = adi->GetRefObj();
+	check_index(adi.get(), ado.get(), i, "get_value_as_float");
+	return ado->GetValueAsFloat64(i);
 }
 
 template <typename Wrapper>
@@ -864,7 +929,9 @@ auto dataitem_get_value_as_int(const Wrapper& self, SizeT i) -> Int32 {
 	auto adi = self.Get();
 	SharedTreeItemInterestPtr ip(adi.get());
 	PreparedDataReadLock dlr(adi.get(), "geodms::get_value_as_int");
-	return adi->GetRefObj()->GetValueAsInt32(i);
+	auto ado = adi->GetRefObj();
+	check_index(adi.get(), ado.get(), i, "get_value_as_int");
+	return ado->GetValueAsInt32(i);
 }
 
 // The value as text, for an attribute of any value type, formatted by AbstrDataObject::AsString
@@ -875,8 +942,10 @@ auto dataitem_get_value_as_str(const Wrapper& self, SizeT i) -> std::string {
 	auto adi = self.Get();
 	SharedTreeItemInterestPtr ip(adi.get());
 	PreparedDataReadLock dlr(adi.get(), "geodms::get_value_as_str");
+	auto ado = adi->GetRefObj();
+	check_index(adi.get(), ado.get(), i, "get_value_as_str");
 	GuiReadLock tileLock;
-	SharedStr text = adi->GetRefObj()->AsString(i, tileLock, FormattingFlags::None);
+	SharedStr text = ado->AsString(i, tileLock, FormattingFlags::None);
 	return std::string(text.c_str(), text.ssize());
 }
 
@@ -894,7 +963,7 @@ void dataitem_set_values_from_list(AbstrDataItem* adi, const std::vector<T>& dat
 {
 	MG_USERCHECK2(adi, "invalid dereference of a null data item");
 	adi->SetTSF(TSF_HasConfigData); // mark as authoritative primary data so dependents don't recompute it
-	SizeT n = DMS_Unit_GetCount(adi->GetAbstrDomainUnit());
+	SizeT n = unit_prepared_count(adi->GetAbstrDomainUnit());
 	if (data.size() != n)
 		throwErrorF(funcName, "the list has {} values, but the domain of {} has {} elements", data.size(), adi->GetFullName().c_str(), n);
 	DataWriteLock lock(adi, dms_rw_mode::write_only_all);
@@ -947,15 +1016,67 @@ auto dataitem_value_composition(const Wrapper& self) -> ValueComposition {
 template <typename Wrapper>
 auto dataitem_size(const Wrapper& self) -> SizeT {
 	auto adi = self.Get();
-	return DMS_Unit_GetCount(adi->GetAbstrDomainUnit());
+	return unit_prepared_count(adi->GetAbstrDomainUnit());
+}
+
+// Unit<V>::SetCount, SetRangeAsFloat64 and GetRangeAsFloat64 do what their names say for some value types
+// only; for any other they throw an error that calls itself internal (throwIllegalAbstract) and asks to
+// report it. A script that calls one of them on a unit of another value type made a mistake of its own, so
+// the binding checks the value type first and raises a TypeError that names the unit and its value type
+// (#1403). The lists follow the conditions in Unit.cpp: SetCount needs an unsigned integer
+// (ordinal_unit_v and std::is_unsigned_v), SetRangeAsFloat64 a one-dimensional numeric range
+// (num_range_unit_v and ranged_unit_v), and GetRangeAsFloat64 accepts the bit value types as well, but
+// not void.
+bool is_unsigned_integer(ValueClassID vid)
+{
+	switch (vid)
+	{
+	case ValueClassID::VT_UInt8: case ValueClassID::VT_UInt16: case ValueClassID::VT_UInt32: case ValueClassID::VT_UInt64:
+		return true;
+	default:
+		return false;
+	}
+}
+
+bool is_integer_or_float(ValueClassID vid)
+{
+	switch (vid)
+	{
+	case ValueClassID::VT_Int8: case ValueClassID::VT_Int16: case ValueClassID::VT_Int32: case ValueClassID::VT_Int64:
+	case ValueClassID::VT_Float32: case ValueClassID::VT_Float64:
+		return true;
+	default:
+		return is_unsigned_integer(vid);
+	}
+}
+
+bool has_numeric_range(ValueClassID vid)
+{
+	switch (vid)
+	{
+	case ValueClassID::VT_Bool: case ValueClassID::VT_UInt2: case ValueClassID::VT_UInt4:
+		return true;
+	default:
+		return is_integer_or_float(vid);
+	}
+}
+
+void check_unit_value_type(const AbstrUnit* au, bool (*fits)(ValueClassID), CharPtr funcName, CharPtr whatFits)
+{
+	if (fits(au->GetValueType()->GetValueClassID()))
+		return;
+	throw py::type_error(mgFormat2string("{}: {} has value type {}; {} {}"
+		, funcName, au->GetFullName().c_str(), unit_value_type_name(au).c_str(), funcName, whatFits));
 }
 
 template <typename Wrapper>
 auto unit_get_range(const Wrapper& self) -> std::pair<Float64, Float64> {
 	auto au = self.Get();
-	Float64 b = 0, e = 0;
-	DMS_NumericUnit_GetRangeAsFloat64(au.get(), &b, &e);
-	return { b, e };
+	check_unit_value_type(au.get(), has_numeric_range, "get_range", "reads the range of a unit of an integer, float or bit value type");
+	SharedTreeItemInterestPtr ip(au.get());
+	au->PrepareDataUsage(DrlType::CertainOrThrow);
+	auto range = au->GetRangeAsFloat64();
+	return { range.first, range.second };
 }
 
 template <typename Wrapper>
@@ -967,25 +1088,27 @@ auto unit_value_type_id(const Wrapper& self) -> ValueClassID {
 template <typename Wrapper>
 auto unit_count(const Wrapper& self) -> SizeT {
 	auto au = self.Get();
-	return DMS_Unit_GetCount(au.get());
+	return unit_prepared_count(au.get());
 }
 
 // set_count and set_range give a unit a range of its own, as nrofrows and the range property of a
 // configuration do (ConfigProd::DoNrOfRowsProp, RangeProp::SetValue), and so they set the flag
 // USF_HasConfigRange next to it. A unit without an expression or a calculator of its own counts as
 // calculated only with that flag (TreeItem::HasCalculatorImpl); without it, the first preparation of
-// the unit gives it the maximal range of its value type instead (#1373). The range is set first, so
-// that a value type without a range raises before the flag is set; set_range calls the member, not
-// DMS_NumericUnit_SetRangeAsFloat64, which reports an error to the message callback and returns as if
-// it had succeeded.
+// the unit gives it the maximal range of its value type instead (#1373). The value type is checked
+// first and the range is set before the flag, so that a call that raises leaves the unit as it was;
+// set_range calls the member, not DMS_NumericUnit_SetRangeAsFloat64, which reports an error to the
+// message callback and returns as if it had succeeded.
 void unit_set_count(const MutableUnitItem& self, SizeT count) {
 	auto au = self.Get();
+	check_unit_value_type(au.get(), is_unsigned_integer, "set_count", "sizes a unit of value type uint8, uint16, uint32 or uint64");
 	au->SetCount(count);
 	au->SetTSF(USF_HasConfigRange | TSF_Categorical);
 }
 
 void unit_set_range(const MutableUnitItem& self, Float64 begin, Float64 end) {
 	auto au = self.Get();
+	check_unit_value_type(au.get(), is_integer_or_float, "set_range", "sets the range of a unit of an integer or float value type");
 	au->SetRangeAsFloat64(begin, end);
 	au->SetTSF(USF_HasConfigRange);
 	au->ClearTSF(TSF_Categorical);
@@ -993,6 +1116,9 @@ void unit_set_range(const MutableUnitItem& self, Float64 begin, Float64 end) {
 
 PYBIND11_MODULE(geodms, m) {
 	py_geodms::CheckBundledGdalIsActive();
+
+	// Each method delivers the messages that it caused before it returns (#1403).
+	const auto deliver = py::call_guard<py_geodms::MessageDeliveryGuard>();
 
 	m.doc() = "Python bindings for the GeoDMS Data & Model Server: read/query a configuration, "
 	          "set parameter values, build an in-memory configuration without a model script, "
@@ -1002,7 +1128,7 @@ PYBIND11_MODULE(geodms, m) {
 	py::module_::import("atexit").attr("register")(py::cpp_function(&py_geodms::ShutDown));
 
 	// meta data
-	m.def("version", DMS_GetVersion, "GeoDMS version string");
+	m.def("version", DMS_GetVersion, "GeoDMS version string", deliver);
 
 	// value composition of an attribute / values unit
 	py::enum_<ValueComposition>(m, "ValueComposition")
@@ -1039,168 +1165,168 @@ PYBIND11_MODULE(geodms, m) {
 
 	// engine: held by a shared_ptr, because every Config and item holds it as well (#1370)
 	py::class_<py_geodms::Engine, std::shared_ptr<py_geodms::Engine>>(m, "Engine")
-		.def(py::init())
+		.def(py::init(), deliver)
 		.def("load_config", &py_geodms::Engine::load_config,
 			"Load a configuration from a .dms file and return its Config. An earlier configuration that only "
-			"loose items still hold is closed first; one whose Config still exists must be closed with close() first")
+			"loose items still hold is closed first; one whose Config still exists must be closed with close() first", deliver)
 		.def("create_config_root", &py_geodms::Engine::create_config_root,
-			"Create an empty in-memory configuration with the given root name; one configuration at a time, as load_config")
-		.def("default_unit", &py_geodms::Engine::default_unit, "Return the shared default unit for a basic value type name (e.g. 'float64')")
-		.def("void_unit", &py_geodms::Engine::void_unit, "Return the Void unit, used as the domain of parameters")
+			"Create an empty in-memory configuration with the given root name; one configuration at a time, as load_config", deliver)
+		.def("default_unit", &py_geodms::Engine::default_unit, "Return the shared default unit for a basic value type name (e.g. 'float64')", deliver)
+		.def("void_unit", &py_geodms::Engine::void_unit, "Return the Void unit, used as the domain of parameters", deliver)
 		;
 
 	// config
 	py::class_<py_geodms::Config>(m, "Config")
-		.def("root", &py_geodms::Config::get_root, "Return the mutable root container of the configuration")
-		.def("const_root", &py_geodms::Config::get_root_non_mutable, "Return the read-only root container of the configuration")
+		.def("root", &py_geodms::Config::get_root, "Return the mutable root container of the configuration", deliver)
+		.def("const_root", &py_geodms::Config::get_root_non_mutable, "Return the read-only root container of the configuration", deliver)
 		.def("close", &py_geodms::Config::close,
 			"Close the configuration: end its session and release its items, whose methods raise from then on. "
-			"Closing a closed configuration does nothing")
-		.def("__enter__", [](py::object self) -> py::object { self.cast<py_geodms::Config&>().CheckOpen(); return self; })
+			"Closing a closed configuration does nothing", deliver)
+		.def("__enter__", [](py::object self) -> py::object { self.cast<py_geodms::Config&>().CheckOpen(); return self; }, deliver)
 		.def("__exit__", [](py_geodms::Config& self, py::args) -> bool { self.close(); return false; },
-			"Close the configuration at the end of a with-block")
+			"Close the configuration at the end of a with-block", deliver)
 		;
 
 	// non-mutable treeitem
 	py::class_<ConstTreeItem>(m, "ConstTreeItem")
-		.def("is_null", &ConstTreeItem::IsNull)
-		.def("find", &treeitem_find_const, "Find a sub-item by relative or absolute path")
-		.def("name", &treeitem_name<ConstTreeItem>)
-		.def("full_name", &treeitem_fullname<ConstTreeItem>)
-		.def("expr", &treeitem_expr<ConstTreeItem>)
-		.def("descr", &treeitem_descr_const)
-		.def("first_subitem", &treeitem_GetFirstSubItem)
-		.def("next", &treeitem_GetNextItem)
-		.def("sub_items", &treeitem_subitems_const, "Return a list of all direct sub-items")
-		.def("parent", &treeitem_parent_const)
-		.def("fail_reason", &treeitem_fail_reason<ConstTreeItem>, "Failure reason string, or empty when the item is valid")
+		.def("is_null", &ConstTreeItem::IsNull, deliver)
+		.def("find", &treeitem_find_const, "Find a sub-item by relative or absolute path", deliver)
+		.def("name", &treeitem_name<ConstTreeItem>, deliver)
+		.def("full_name", &treeitem_fullname<ConstTreeItem>, deliver)
+		.def("expr", &treeitem_expr<ConstTreeItem>, deliver)
+		.def("descr", &treeitem_descr_const, deliver)
+		.def("first_subitem", &treeitem_GetFirstSubItem, deliver)
+		.def("next", &treeitem_GetNextItem, deliver)
+		.def("sub_items", &treeitem_subitems_const, "Return a list of all direct sub-items", deliver)
+		.def("parent", &treeitem_parent_const, deliver)
+		.def("fail_reason", &treeitem_fail_reason<ConstTreeItem>, "Failure reason string, or empty when the item is valid", deliver)
 		.def("update_metainfo", &treeitem_update_metainfo<ConstTreeItem>,
 			"Determine the meta info of this item without calculating it, as the GUI does before it colours an item red; "
-			"returns False when the item failed, whose reason is then given by fail_reason()")
+			"returns False when the item failed, whose reason is then given by fail_reason()", deliver)
 		.def("in_template", &treeitem_in_template<ConstTreeItem>,
-			"True for a template and for every item inside one; such a body is inert and is not meant to be updated")
+			"True for a template and for every item inside one; such a body is inert and is not meant to be updated", deliver)
 		.def("is_template", &treeitem_is_template<ConstTreeItem>,
-			"True for the template item itself")
-		.def("update", &treeitem_update<ConstTreeItem>, "Force (re)calculation of this item and its suppliers")
-		.def("isDataItem", &treeitem_is_data_item<ConstTreeItem>)
-		.def("asDataItem", &treeitem_AsDataItem_const)
-		.def("isUnitItem", &treeitem_is_unit_item<ConstTreeItem>)
-		.def("asUnitItem", &treeitem_AsUnit_const)
+			"True for the template item itself", deliver)
+		.def("update", &treeitem_update<ConstTreeItem>, "Force (re)calculation of this item and its suppliers", deliver)
+		.def("isDataItem", &treeitem_is_data_item<ConstTreeItem>, deliver)
+		.def("asDataItem", &treeitem_AsDataItem_const, deliver)
+		.def("isUnitItem", &treeitem_is_unit_item<ConstTreeItem>, deliver)
+		.def("asUnitItem", &treeitem_AsUnit_const, deliver)
 		;
 
 	// mutable treeitem
 	py::class_<MutableTreeItem>(m, "MutableTreeItem")
-		.def("is_null", &MutableTreeItem::IsNull)
-		.def("find", &treeitem_find_mutable, "Find a sub-item by relative or absolute path")
-		.def("name", &treeitem_name<MutableTreeItem>)
-		.def("full_name", &treeitem_fullname<MutableTreeItem>)
-		.def("expr", &treeitem_expr<MutableTreeItem>)
-		.def("asConst", &MutableTreeItem::asConst)
-		.def("sub_items", &treeitem_subitems_mutable, "Return a list of all direct sub-items")
-		.def("parent", &treeitem_parent_mutable)
-		.def("fail_reason", &treeitem_fail_reason<MutableTreeItem>, "Failure reason string, or empty when the item is valid")
+		.def("is_null", &MutableTreeItem::IsNull, deliver)
+		.def("find", &treeitem_find_mutable, "Find a sub-item by relative or absolute path", deliver)
+		.def("name", &treeitem_name<MutableTreeItem>, deliver)
+		.def("full_name", &treeitem_fullname<MutableTreeItem>, deliver)
+		.def("expr", &treeitem_expr<MutableTreeItem>, deliver)
+		.def("asConst", &MutableTreeItem::asConst, deliver)
+		.def("sub_items", &treeitem_subitems_mutable, "Return a list of all direct sub-items", deliver)
+		.def("parent", &treeitem_parent_mutable, deliver)
+		.def("fail_reason", &treeitem_fail_reason<MutableTreeItem>, "Failure reason string, or empty when the item is valid", deliver)
 		.def("update_metainfo", &treeitem_update_metainfo<MutableTreeItem>,
-			"Determine the meta info of this item without calculating it; returns False when the item failed")
+			"Determine the meta info of this item without calculating it; returns False when the item failed", deliver)
 		.def("in_template", &treeitem_in_template<MutableTreeItem>,
-			"True for a template and for every item inside one")
+			"True for a template and for every item inside one", deliver)
 		.def("is_template", &treeitem_is_template<MutableTreeItem>,
-			"True for the template item itself")
-		.def("update", &treeitem_update<MutableTreeItem>, "Force (re)calculation of this item and its suppliers")
-		.def("set_expr", [](const MutableTreeItem& self, const std::string& str) { self.Get()->SetExpr(SharedStr(str)); }, "Set the calculation expression of this item")
-		.def("set_descr", [](const MutableTreeItem& self, const std::string& str) { self.Get()->SetDescr(SharedStr(str)); }, "Set the description property of this item")
+			"True for the template item itself", deliver)
+		.def("update", &treeitem_update<MutableTreeItem>, "Force (re)calculation of this item and its suppliers", deliver)
+		.def("set_expr", [](const MutableTreeItem& self, const std::string& str) { self.Get()->SetExpr(SharedStr(str)); }, "Set the calculation expression of this item", deliver)
+		.def("set_descr", [](const MutableTreeItem& self, const std::string& str) { self.Get()->SetDescr(SharedStr(str)); }, "Set the description property of this item", deliver)
 		// configuration building
-		.def("add_container", &treeitem_add_container, "Create and return a new sub-container with the given name")
-		.def("create_unit", &treeitem_create_unit, "Create a named unit of the given basic value type (e.g. 'uint32', 'spoint')")
+		.def("add_container", &treeitem_add_container, "Create and return a new sub-container with the given name", deliver)
+		.def("create_unit", &treeitem_create_unit, "Create a named unit of the given basic value type (e.g. 'uint32', 'spoint')", deliver)
 		.def("add_data_item", &treeitem_add_data_item,
 			py::arg("name"), py::arg("domain"), py::arg("values"), py::arg("vc") = ValueComposition::Single,
-			"Create an attribute with the given domain unit, values unit and value composition")
+			"Create an attribute with the given domain unit, values unit and value composition", deliver)
 		.def("add_attribute", &treeitem_add_attribute,
 			py::arg("name"), py::arg("domain"), py::arg("values_value_type"),
-			"Create an attribute over the given domain whose values unit is the default unit of a basic value type")
+			"Create an attribute over the given domain whose values unit is the default unit of a basic value type", deliver)
 		.def("add_param", &treeitem_add_param,
 			py::arg("name"), py::arg("values_value_type"),
-			"Create a parameter (Void domain) whose values unit is the default unit of a basic value type")
+			"Create a parameter (Void domain) whose values unit is the default unit of a basic value type", deliver)
 		.def("set_storage_manager", &treeitem_set_storage_manager,
 			py::arg("storage_name"), py::arg("storage_type"), py::arg("read_only") = true,
-			"Attach a storage manager (e.g. type 'gdal.vect', 'gdal.grid') to this item")
-		.def("disable_storage", [](const MutableTreeItem& self) { self.Get()->DisableStorage(); }, "Force in-memory / calculator-only operation")
-		.def("isDataItem", &treeitem_is_data_item<MutableTreeItem>)
-		.def("asDataItem", &treeitem_AsDataItem_mutable)
-		.def("isUnitItem", &treeitem_is_unit_item<MutableTreeItem>)
-		.def("asUnitItem", &treeitem_AsUnit_mutable)
+			"Attach a storage manager (e.g. type 'gdal.vect', 'gdal.grid') to this item", deliver)
+		.def("disable_storage", [](const MutableTreeItem& self) { self.Get()->DisableStorage(); }, "Force in-memory / calculator-only operation", deliver)
+		.def("isDataItem", &treeitem_is_data_item<MutableTreeItem>, deliver)
+		.def("asDataItem", &treeitem_AsDataItem_mutable, deliver)
+		.def("isUnitItem", &treeitem_is_unit_item<MutableTreeItem>, deliver)
+		.def("asUnitItem", &treeitem_AsUnit_mutable, deliver)
 		;
 
 	// const unit
 	py::class_<UnitItem>(m, "UnitItem")
-		.def("is_null", &UnitItem::IsNull)
-		.def("name", &treeitem_name<UnitItem>)
-		.def("full_name", &treeitem_fullname<UnitItem>)
-		.def("value_type_id", &unit_value_type_id<UnitItem>, "The value type of this unit, as a ValueTypeId enumeration value")
-		.def("count", &unit_count<UnitItem>, "Number of elements (entity count) of this domain unit")
-		.def("get_range", &unit_get_range<UnitItem>)
+		.def("is_null", &UnitItem::IsNull, deliver)
+		.def("name", &treeitem_name<UnitItem>, deliver)
+		.def("full_name", &treeitem_fullname<UnitItem>, deliver)
+		.def("value_type_id", &unit_value_type_id<UnitItem>, "The value type of this unit, as a ValueTypeId enumeration value", deliver)
+		.def("count", &unit_count<UnitItem>, "Number of elements (entity count) of this domain unit", deliver)
+		.def("get_range", &unit_get_range<UnitItem>, deliver)
 		;
 
 	// mutable unit
 	py::class_<MutableUnitItem>(m, "MutableUnitItem")
-		.def("is_null", &MutableUnitItem::IsNull)
-		.def("name", &treeitem_name<MutableUnitItem>)
-		.def("full_name", &treeitem_fullname<MutableUnitItem>)
-		.def("value_type_id", &unit_value_type_id<MutableUnitItem>, "The value type of this unit, as a ValueTypeId enumeration value")
-		.def("asConst", &MutableUnitItem::asConst)
-		.def("count", &unit_count<MutableUnitItem>)
-		.def("set_expr", [](const MutableUnitItem& self, const std::string& str) { self.Get()->SetExpr(SharedStr(str)); }, "Define this (domain) unit by an expression, e.g. 'range(uint32, 0, n)'")
-		.def("set_count", &unit_set_count, "Set the entity count of an ordinal domain unit, giving it the range [0, count) as nrofrows does")
-		.def("set_range", &unit_set_range, "Set the numeric range [begin, end) of this unit, as the range property does")
-		.def("get_range", &unit_get_range<MutableUnitItem>)
+		.def("is_null", &MutableUnitItem::IsNull, deliver)
+		.def("name", &treeitem_name<MutableUnitItem>, deliver)
+		.def("full_name", &treeitem_fullname<MutableUnitItem>, deliver)
+		.def("value_type_id", &unit_value_type_id<MutableUnitItem>, "The value type of this unit, as a ValueTypeId enumeration value", deliver)
+		.def("asConst", &MutableUnitItem::asConst, deliver)
+		.def("count", &unit_count<MutableUnitItem>, deliver)
+		.def("set_expr", [](const MutableUnitItem& self, const std::string& str) { self.Get()->SetExpr(SharedStr(str)); }, "Define this (domain) unit by an expression, e.g. 'range(uint32, 0, n)'", deliver)
+		.def("set_count", &unit_set_count, "Set the entity count of an ordinal domain unit, giving it the range [0, count) as nrofrows does", deliver)
+		.def("set_range", &unit_set_range, "Set the numeric range [begin, end) of this unit, as the range property does", deliver)
+		.def("get_range", &unit_get_range<MutableUnitItem>, deliver)
 		;
 
 	py::implicitly_convertible<MutableUnitItem, UnitItem>();
 
 	// const data item
 	py::class_<DataItem>(m, "DataItem")
-		.def("is_null", &DataItem::IsNull)
-		.def("name", &treeitem_name<DataItem>)
-		.def("full_name", &treeitem_fullname<DataItem>)
-		.def("domain_unit", &DataItem::GetAbstrDomainUnit)
-		.def("values_unit", &DataItem::GetAbstrValuesUnit)
-		.def("value_composition", &dataitem_value_composition<DataItem>)
-		.def("size", &dataitem_size<DataItem>, "Number of values (= domain unit count)")
-		.def("update", &treeitem_update<DataItem>, "Force (re)calculation before reading values")
+		.def("is_null", &DataItem::IsNull, deliver)
+		.def("name", &treeitem_name<DataItem>, deliver)
+		.def("full_name", &treeitem_fullname<DataItem>, deliver)
+		.def("domain_unit", &DataItem::GetAbstrDomainUnit, deliver)
+		.def("values_unit", &DataItem::GetAbstrValuesUnit, deliver)
+		.def("value_composition", &dataitem_value_composition<DataItem>, deliver)
+		.def("size", &dataitem_size<DataItem>, "Number of values (= domain unit count)", deliver)
+		.def("update", &treeitem_update<DataItem>, "Force (re)calculation before reading values", deliver)
 		// Primary Data Access (scalar)
-		.def("get_value_as_float", &dataitem_get_value_as_float<DataItem>, "Read value i of this attribute as a float")
-		.def("get_value_as_int", &dataitem_get_value_as_int<DataItem>, "Read value i of this attribute as an int")
-		.def("get_value_as_str", &dataitem_get_value_as_str<DataItem>, "Read value i of this attribute as text, for any value type")
-		.def("LockAndGetStringValue", &dataitem_get_value_as_str<DataItem>) // backward-compatible alias
+		.def("get_value_as_float", &dataitem_get_value_as_float<DataItem>, "Read value i of this attribute as a float", deliver)
+		.def("get_value_as_int", &dataitem_get_value_as_int<DataItem>, "Read value i of this attribute as an int", deliver)
+		.def("get_value_as_str", &dataitem_get_value_as_str<DataItem>, "Read value i of this attribute as text, for any value type", deliver)
+		.def("LockAndGetStringValue", &dataitem_get_value_as_str<DataItem>, deliver) // backward-compatible alias
 		// Primary Data Access (bulk)
-		.def("get_values_as_float_list", &dataitem_get_values_as_float_list<DataItem>, "Read all values of this attribute as a list of floats")
-		.def("get_values_as_int_list", &dataitem_get_values_as_int_list<DataItem>, "Read all values of this attribute as a list of ints")
+		.def("get_values_as_float_list", &dataitem_get_values_as_float_list<DataItem>, "Read all values of this attribute as a list of floats", deliver)
+		.def("get_values_as_int_list", &dataitem_get_values_as_int_list<DataItem>, "Read all values of this attribute as a list of ints", deliver)
 		;
 
 	// mutable data item
 	py::class_<MutableDataItem>(m, "MutableDataItem")
-		.def("is_null", &MutableDataItem::IsNull)
-		.def("name", &treeitem_name<MutableDataItem>)
-		.def("full_name", &treeitem_fullname<MutableDataItem>)
-		.def("asDataItem", &MutableDataItem::asDataItem, "Return a read-only view of this data item")
-		.def("domain_unit", &dataitem_domain_unit<MutableDataItem>)
-		.def("values_unit", &dataitem_values_unit<MutableDataItem>)
-		.def("value_composition", &dataitem_value_composition<MutableDataItem>)
-		.def("size", &dataitem_size<MutableDataItem>)
-		.def("update", &treeitem_update<MutableDataItem>)
-		.def("set_expr", [](const MutableDataItem& self, const std::string& str) { self.Get()->SetExpr(SharedStr(str)); }, "Set the calculation expression of this data item")
+		.def("is_null", &MutableDataItem::IsNull, deliver)
+		.def("name", &treeitem_name<MutableDataItem>, deliver)
+		.def("full_name", &treeitem_fullname<MutableDataItem>, deliver)
+		.def("asDataItem", &MutableDataItem::asDataItem, "Return a read-only view of this data item", deliver)
+		.def("domain_unit", &dataitem_domain_unit<MutableDataItem>, deliver)
+		.def("values_unit", &dataitem_values_unit<MutableDataItem>, deliver)
+		.def("value_composition", &dataitem_value_composition<MutableDataItem>, deliver)
+		.def("size", &dataitem_size<MutableDataItem>, deliver)
+		.def("update", &treeitem_update<MutableDataItem>, deliver)
+		.def("set_expr", [](const MutableDataItem& self, const std::string& str) { self.Get()->SetExpr(SharedStr(str)); }, "Set the calculation expression of this data item", deliver)
 		// Primary Data Access, the same readers as a DataItem has (#1372)
-		.def("get_value_as_float", &dataitem_get_value_as_float<MutableDataItem>, "Read value i of this attribute as a float")
-		.def("get_value_as_int", &dataitem_get_value_as_int<MutableDataItem>, "Read value i of this attribute as an int")
-		.def("get_value_as_str", &dataitem_get_value_as_str<MutableDataItem>, "Read value i of this attribute as text, for any value type")
-		.def("get_values_as_float_list", &dataitem_get_values_as_float_list<MutableDataItem>, "Read all values of this attribute as a list of floats")
-		.def("get_values_as_int_list", &dataitem_get_values_as_int_list<MutableDataItem>, "Read all values of this attribute as a list of ints")
+		.def("get_value_as_float", &dataitem_get_value_as_float<MutableDataItem>, "Read value i of this attribute as a float", deliver)
+		.def("get_value_as_int", &dataitem_get_value_as_int<MutableDataItem>, "Read value i of this attribute as an int", deliver)
+		.def("get_value_as_str", &dataitem_get_value_as_str<MutableDataItem>, "Read value i of this attribute as text, for any value type", deliver)
+		.def("get_values_as_float_list", &dataitem_get_values_as_float_list<MutableDataItem>, "Read all values of this attribute as a list of floats", deliver)
+		.def("get_values_as_int_list", &dataitem_get_values_as_int_list<MutableDataItem>, "Read all values of this attribute as a list of ints", deliver)
 		// Primary Data Modification (bulk; fresh in-memory allocation via write_only_all)
-		.def("set_values_from_float_list", &dataitem_set_values_from_float_list, "Write all values of this attribute from a list of floats")
-		.def("set_values_from_int_list", &dataitem_set_values_from_int_list, "Write all values of this attribute from a list of ints")
+		.def("set_values_from_float_list", &dataitem_set_values_from_float_list, "Write all values of this attribute from a list of floats", deliver)
+		.def("set_values_from_int_list", &dataitem_set_values_from_int_list, "Write all values of this attribute from a list of ints", deliver)
 		// Parameter (Void domain) convenience accessors
-		.def("set_param_float", [](const MutableDataItem& self, Float64 v) { auto adi = self.Get(); DMS_NumericParam_SetValueAsFloat64(adi.get(), v); }, "Set the value of a numeric parameter")
-		.def("set_param_int", [](const MutableDataItem& self, Int32 v) { auto adi = self.Get(); DMS_NumericParam_SetValueAsFloat64(adi.get(), Float64(v)); }, "Set the value of an integer parameter")
-		.def("set_param_str", [](const MutableDataItem& self, const std::string& v) { auto adi = self.Get(); DMS_StringParam_SetValue(adi.get(), v.c_str()); }, "Set the value of a string parameter")
-		.def("get_param_float", [](const MutableDataItem& self) -> Float64 { return dataitem_get_value_as_float(self, 0); }, "Read the value of a numeric parameter")
+		.def("set_param_float", [](const MutableDataItem& self, Float64 v) { auto adi = self.Get(); DMS_NumericParam_SetValueAsFloat64(adi.get(), v); }, "Set the value of a numeric parameter", deliver)
+		.def("set_param_int", [](const MutableDataItem& self, Int32 v) { auto adi = self.Get(); DMS_NumericParam_SetValueAsFloat64(adi.get(), Float64(v)); }, "Set the value of an integer parameter", deliver)
+		.def("set_param_str", [](const MutableDataItem& self, const std::string& v) { auto adi = self.Get(); DMS_StringParam_SetValue(adi.get(), v.c_str()); }, "Set the value of a string parameter", deliver)
+		.def("get_param_float", [](const MutableDataItem& self) -> Float64 { return dataitem_get_value_as_float(self, 0); }, "Read the value of a numeric parameter", deliver)
 		;
 }

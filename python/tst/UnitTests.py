@@ -196,6 +196,77 @@ try:
         check(label.get_value_as_str(0) == 'hello' and label.asDataItem().LockAndGetStringValue(0) == 'hello',
               "a string parameter reads as before")
 
+        # #1403: get_range() of a float unit gives its range whether or not anything has prepared the unit
+        # yet; a setter on a unit of a value type that it does not fit raises a TypeError that names the
+        # unit and its value type; a reader with an index outside the domain raises an IndexError.
+        by_expr = root.create_unit('by_expr', 'float64')
+        by_expr.set_expr('range(float64, 0.5, 3.0)')
+        check(by_expr.get_range() == (0.5, 3.0),
+              f"get_range() of a float unit sized with set_expr, before anything used it (got {by_expr.get_range()})")
+        by_range = root.create_unit('by_range', 'float64')
+        by_range.set_range(0.5, 3.0)
+        check(by_range.count() == 0 and by_range.get_range() == (0.5, 3.0),
+              f"get_range() of a float unit sized with set_range, after count() (got {by_range.get_range()})")
+
+        def raises_as(fn, exc_type, fragments):
+            try:
+                fn()
+            except exc_type as e:
+                text = str(e)
+                return all(fragment in text for fragment in fragments) and 'internal error' not in text
+            return False
+
+        int_unit = root.create_unit('int_unit', 'int32')
+        check(raises_as(lambda: int_unit.set_count(3), TypeError, ['set_count', 'int_unit', 'uint32']),
+              "set_count on an int32 unit raises a TypeError that names the unit and the value types it fits")
+        float_unit = root.create_unit('float_unit', 'float64')
+        check(raises_as(lambda: float_unit.set_count(3), TypeError, ['set_count', 'float_unit']),
+              "set_count on a float64 unit raises a TypeError")
+        bool_unit = root.create_unit('bool_unit', 'bool')
+        check(raises_as(lambda: bool_unit.set_range(0, 1), TypeError, ['set_range', 'bool_unit']),
+              "set_range on a bool unit raises a TypeError")
+        check(bool_unit.get_range() == (0.0, 2.0), f"get_range() of a bool unit (got {bool_unit.get_range()})")
+        point_unit = root.create_unit('point_unit', 'fpoint')
+        check(raises_as(lambda: point_unit.get_range(), TypeError, ['get_range', 'point_unit', 'fpoint']),
+              "get_range on an fpoint unit raises a TypeError")
+        check(raises_as(lambda: engine.void_unit().get_range(), TypeError, ['get_range', 'void']),
+              "get_range on the void unit raises a TypeError")
+
+        flags = root.add_attribute('flags', domain.asConst(), 'bool')
+        flags.set_expr('const(true, domain)')
+        for item in [attr, flags]:
+            for reader in ['get_value_as_str', 'get_value_as_float', 'get_value_as_int']:
+                check(raises_as(lambda: getattr(item, reader)(7), IndexError, [reader, item.name(), '3 elements']),
+                      f"{reader}(7) of {item.name()}, which has 3 elements, raises an IndexError")
+        check(flags.get_value_as_int(2) == 1, "a bool attribute reads true within its domain")
+
+    # #1403: a message reaches the callback during the call that caused it. The callback writes to the
+    # stderr of the process, so a child process runs the call, with its stdout and stderr in one pipe.
+    child = (
+        "import os, sys\n"
+        f"pydir = {None if installed else geodms_path!r}\n"
+        "if pydir:\n"
+        "    sys.path.append(pydir)\n"
+        "    if hasattr(os, 'add_dll_directory'):\n"
+        "        os.add_dll_directory(pydir)\n"
+        "    os.environ['PATH'] += os.pathsep + pydir\n"
+        "from geodms import *\n"
+        "engine = Engine()\n"
+        "with engine.create_config_root('messages') as config:\n"
+        "    text = config.root().add_param('text', 'string')\n"
+        "    print('before the call', flush=True)\n"
+        "    text.set_param_float(1.5)\n"
+        "    print('after the call', flush=True)\n"
+    )
+    import subprocess
+    run = subprocess.run([sys.executable, '-c', child], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                         text=True, errors='replace', timeout=300)
+    lines = run.stdout.splitlines()
+    between = lines[lines.index('before the call') + 1:lines.index('after the call')] \
+        if 'before the call' in lines and 'after the call' in lines else []
+    check(any(line.startswith('[geodms]') and 'illegal numeric operation' in line for line in between),
+          f"the message of a failing call is printed before the call returns (child output: {lines})")
+
     print("UnitTests.py: PASS")
     sys.exit(0)
 
