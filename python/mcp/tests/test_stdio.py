@@ -136,6 +136,11 @@ async def main_checks(args, examples: Path, configs: Path, export: Path, work: P
             check(not error and data.get('ok') and 'morning/result' in (data.get('item') or {}).get('expr', ''),
                   'item_info gives the expression of /congestion', data)
 
+            data, error = await call(session, 'item_info', config=function_dms, item='/')
+            check(not error and data.get('ok') and not data.get('errors') and (data.get('item') or {}).get('kind') == 'container'
+                  and '@sourcedescr:' not in data.get('source_description', ''),
+                  'item_info describes the root without errors', data)
+
             data, error = await call(session, 'compute', config=function_dms, item='/congestion')
             stats = data.get('results', [{}])[0].get('statistics', {}) if not error and data.get('results') else {}
             check(data.get('ok') is True and stats, 'compute gives the statistics of /congestion', data)
@@ -158,7 +163,7 @@ async def main_checks(args, examples: Path, configs: Path, export: Path, work: P
             check(not (outside / 'tab.dbf').exists(), 'nothing was written outside the allowed folders')
 
             data, error = await call(session, 'compute', config=str(configs / 'exec.dms'), item='/exitcode')
-            check(data.get('ok') is False and any('exec_ec' in e for e in data.get('errors', [])),
+            check(data.get('ok') is False and any('Restricted mode' in e and 'exec_ec' in e for e in data.get('errors', [])),
                   'exec_ec fails with the message of restricted mode', data)
 
             data, error = await call(session, 'compute', config=str(configs / 'supplier_write_export.dms'), item='/consumer')

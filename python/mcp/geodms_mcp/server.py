@@ -196,7 +196,9 @@ def make_server(settings: Settings):
         description of the storages and items its value comes from (@sourcedescr)."""
         path = resolve_config(settings, config)
         item = check_item(item)
-        common, output = run_child(settings, path, ['@list', '0', item, '@sourcedescr', item])
+        # the root of a configuration has no source of its own, and GeoDmsRun refuses '/' as an item argument
+        verbs = ['@list', '0', item] + ([] if item == '/' else ['@sourcedescr', item])
+        common, output = run_child(settings, path, verbs)
         listed = parse.json_lines(output)
         description = '\n'.join(line for line in parse.plain_text(output).split('\n')
                                 if not (line.startswith('{') and line.endswith('}')))
