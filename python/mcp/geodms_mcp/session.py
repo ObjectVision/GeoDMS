@@ -1,0 +1,213 @@
+# Copyright (C) 1998-2026 Object Vision B.V.
+# License: GNU GPL 3
+"""A configuration that the GeoDMS MCP server keeps loaded (#1356).
+
+A Session holds one worker (worker.py) that loaded one configuration, and the list of the changes that
+the client made to it: the items it added and the expressions it changed. Each request is one exchange
+with the worker under the wall-clock limit; the worker as a whole is under the memory limit, so what a
+session calculated and still holds counts against it.
+
+When a request reaches a limit, or the worker ends without an answer, the session starts a new worker,
+loads the configuration again and makes the same changes again, in the same order, so that the client
+keeps its items; what was calculated before is calculated again when it is asked for. The result of that
+request says so. When the new worker does not get that far within the limits, the session is closed and
+the result says that load_config starts a new one.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+from typing import Callable
+
+from .parse import MAX_MESSAGES
+from .runner import Exchange, GuardedProcess
+
+CHANGES = ('add', 'set_expr')  # the operations that change the loaded tree, and that a new worker makes again
+QUIT_GRACE_SEC = 10.0          # how long a worker gets to end when the session asks it to
+QUIT = json.dumps({'op': 'quit'})
+
+
+class SessionClosed(Exception):
+    pass
+
+
+def split_messages(reply: dict) -> tuple[list[str], list[str]]:
+    """The errors and the warnings of a reply of the worker: the error of the reply first, then what the engine
+    reported, each once; a message that an earlier error already contains is left out."""
+    errors: list[str] = []
+    warnings: list[str] = []
+    if not reply.get('ok', False) and reply.get('error'):
+        errors.append(reply['error'])
+    for severity, text in reply.get('messages', []):
+        target = errors if severity in ('E', 'F', 'D') else warnings
+        if text and not any(text in earlier for earlier in target):
+            target.append(text)
+    return errors[:MAX_MESSAGES], warnings[:MAX_MESSAGES]
+
+
+def describe(change: dict) -> str:
+    if change['op'] == 'add':
+        return f"add_item {change['name']} in {change['parent']}"
+    return f"set_expr of {change['item']}"
+
+
+class Session:
+    def __init__(self, config: Path, geodms_dir: Path, work_dir: Path, environment: Callable[[Path], dict],
+                 max_memory_gb: float, timeout_sec: float, keep_work: bool):
+        self.config = config
+        self.geodms_dir = geodms_dir
+        self.environment = environment
+        self.max_memory_gb = max_memory_gb
+        self.timeout_sec = timeout_sec
+        self.keep_work = keep_work
+        work_dir.mkdir(parents=True, exist_ok=True)
+        self.folder = Path(tempfile.mkdtemp(prefix='session_', dir=work_dir))
+        self.changes: list[dict] = []
+        self.process: GuardedProcess | None = None
+        self.worker_folder: Path | None = None
+        self.workers = 0  # workers that this session started
+        self.loads = 0    # times that this session loaded the configuration
+        self.closed = False
+        self.lock = threading.Lock()
+
+    def info(self) -> dict:
+        alive = self.process is not None and self.process.alive()
+        return {'loads': self.loads, 'changes': len(self.changes), 'worker_pid': self.process.pid if alive else None,
+                'closed': self.closed}
+
+    # ----------------------------------------------------------------------------- the worker
+
+    def _send(self, request: dict | None, timeout_sec: float) -> tuple[Exchange, dict | None]:
+        ex = self.process.exchange(None if request is None else json.dumps(request, ensure_ascii=True), timeout_sec)
+        if ex.line is None:
+            return ex, None
+        try:
+            return ex, json.loads(ex.line)
+        except json.JSONDecodeError:
+            return ex, {'ok': False, 'error': f'the worker answered with a line that is no JSON: {ex.line[:500]}'}
+
+    def _stop_worker(self) -> None:
+        if self.process is not None:
+            self.process.close(QUIT, QUIT_GRACE_SEC)
+            self.process = None
+        if self.worker_folder is not None and not self.keep_work:
+            shutil.rmtree(self.worker_folder, ignore_errors=True)
+        self.worker_folder = None
+
+    def _start_worker(self) -> tuple[Exchange, dict | None]:
+        """Starts a worker and loads the configuration in it, together under the wall-clock limit; returns the
+        last exchange and its reply, which is that of the load when the worker started."""
+        self._stop_worker()
+        self.workers += 1
+        self.worker_folder = self.folder / f'worker_{self.workers}'
+        local_data = self.worker_folder / 'LocalData'
+        local_data.mkdir(parents=True)
+        log = self.worker_folder / 'worker.log'
+        args = [sys.executable, '-m', 'geodms_mcp.worker', '--geodms-dir', str(self.geodms_dir), '--log', str(log)]
+        self.process = GuardedProcess(args, self.environment(local_data), str(self.worker_folder), str(log), self.max_memory_gb)
+        started = time.monotonic()
+        ex, ready = self._send(None, self.timeout_sec)
+        if ready is None:
+            return ex, None
+        if not ready.get('ready'):
+            return ex, {'ok': False, 'error': f"the worker did not start: {ready.get('error', ready)}"}
+        remaining = self.timeout_sec - (time.monotonic() - started) if self.timeout_sec > 0 else 0
+        if self.timeout_sec > 0 and remaining <= 0:
+            self.process.kill()
+            return Exchange(None, ex.seconds, 'time', f'wall-clock limit of {self.timeout_sec:g} s reached while the worker started, worker killed'), None
+        ex, reply = self._send({'op': 'load', 'config': str(self.config)}, remaining)
+        if reply is not None and reply.get('ok'):
+            self.loads += 1
+        return ex, reply
+
+    def _restart(self, why: str) -> str:
+        """A new worker with the configuration loaded again and the changes made again; returns what happened,
+        for the result. Closes the session when that does not succeed within the limits."""
+        ex, reply = self._start_worker()
+        if reply is None or not reply.get('ok') or ex.limit:
+            reason = f'LIMIT({ex.limit})' if ex.limit else (reply or {}).get('error') or ex.note
+            self._close()
+            return f'{why}; a new worker could not load the configuration again ({reason}), so the session is closed: load_config starts a new one'
+        for change in self.changes:
+            ex, reply = self._send(change, self.timeout_sec)
+            if reply is None or not reply.get('ok') or ex.limit:
+                reason = f'LIMIT({ex.limit})' if ex.limit else (reply or {}).get('error') or ex.note
+                self._close()
+                return (f'{why}; a new worker loaded the configuration again, but the change {describe(change)} could not be '
+                        f'made again ({reason}), so the session is closed: load_config starts a new one')
+        changes = f'made the {len(self.changes)} changes again' if self.changes else 'had no changes to make again'
+        return (f'{why}; a new worker loaded the configuration again and {changes}, in the same order; '
+                f'what was calculated before is calculated again when it is asked for')
+
+    @staticmethod
+    def _result(ex: Exchange, reply: dict | None) -> dict:
+        result: dict = {}
+        if ex.limit:
+            result['result'] = f'LIMIT({ex.limit})'
+            result['limit_note'] = ex.note
+        errors, warnings = split_messages(reply or {})
+        if reply is None and not ex.limit:
+            errors.insert(0, ex.note)  # the worker ended without an answer
+        result['errors'] = errors
+        result['warnings'] = warnings
+        result['ok'] = bool(reply and reply.get('ok')) and not ex.limit
+        result.update((reply or {}).get('result') or {})
+        return result
+
+    # ----------------------------------------------------------------------------- what the server calls
+
+    def open(self) -> dict:
+        """Starts the worker and loads the configuration; closes the session when that fails."""
+        with self.lock:
+            started = time.monotonic()
+            ex, reply = self._start_worker()
+            result = self._result(ex, reply)
+            if not result['ok']:
+                self._close()
+            result['seconds'] = round(time.monotonic() - started, 2)
+            result['session'] = self.info()
+            return result
+
+    def call(self, op: str, **args) -> dict:
+        with self.lock:
+            if self.closed:
+                raise SessionClosed(f'the session of {self.config} is closed')
+            started = time.monotonic()
+            note = ''
+            if self.process is None or not self.process.alive():
+                note = self._restart('the worker of this session had ended')
+                if self.closed:
+                    return {'errors': [note], 'warnings': [], 'ok': False, 'session_note': note,
+                            'seconds': round(time.monotonic() - started, 2), 'session': self.info()}
+            request = {'op': op, **args}
+            ex, reply = self._send(request, self.timeout_sec)
+            result = self._result(ex, reply)
+            if ex.limit or reply is None:
+                why = f'the worker was killed at LIMIT({ex.limit})' if ex.limit else ex.note
+                if self.process is not None and self.process.alive():
+                    self.process.kill()
+                note = self._restart(why)
+            elif reply.get('ok') and op in CHANGES:
+                self.changes.append(request)
+            if note:
+                result['session_note'] = note
+            result['seconds'] = round(time.monotonic() - started, 2)
+            result['session'] = self.info()
+            return result
+
+    def _close(self) -> None:
+        self.closed = True
+        self._stop_worker()
+        if not self.keep_work:
+            shutil.rmtree(self.folder, ignore_errors=True)
+
+    def close(self) -> None:
+        with self.lock:
+            if not self.closed:
+                self._close()

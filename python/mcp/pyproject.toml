@@ -10,10 +10,10 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "geodms-mcp"
 dynamic = ["version"]
-description = "An MCP server that gives AI agents GeoDMS as typed tools: load a configuration, list its tree, compute an item, explain a value"
+description = "An MCP server that gives AI agents GeoDMS as typed tools: load a configuration, list its tree, add items, compute an item, explain a value"
 readme = "README.md"
 license = "GPL-3.0-or-later"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 dependencies = ["mcp>=2.3,<3"]
 classifiers = [
     "Programming Language :: Python :: 3",

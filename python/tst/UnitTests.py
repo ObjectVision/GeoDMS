@@ -134,6 +134,14 @@ try:
             return fragment in str(e)
         return False
 
+    def raises_as(fn, exc_type, fragments):
+        try:
+            fn()
+        except exc_type as e:
+            text = str(e)
+            return all(fragment in text for fragment in fragments) and 'internal error' not in text
+        return False
+
     check(raises(lambda: engine.load_config(config_file), "close()"),
           "load_config refuses while the Config of the loaded configuration exists, and names close()")
     config.close()
@@ -153,6 +161,58 @@ try:
     check(raises(lambda: loose.size(), "has been closed"),
           "load_config closes a configuration that only loose items hold, and those items raise")
     config.close()
+
+    # #1356: a loaded configuration grows from call to call, as the worker of the MCP server uses it: items
+    # are added with the builders, calculated, read and explained, and an expression is changed, all in the
+    # configuration as it was loaded once. take_messages() returns what the engine reported since the
+    # previous call.
+    with engine.load_config(config_file) as config:
+        root = config.root()
+        take_messages()  # what loading reported
+        kinds = {path: root.find(path).kind() for path in ['/parameters', '/reference', '/reference/IntegerAtt',
+                                                          '/parameters/test_param', '/red_items_check/tmpl']}
+        check(kinds == {'/parameters': 'container', '/reference': 'unit', '/reference/IntegerAtt': 'attribute',
+                        '/parameters/test_param': 'parameter', '/red_items_check/tmpl': 'template'},
+              f"kind() names what an item is (got {kinds})")
+        reference = root.find('/reference').asUnitItem()
+        check(reference.value_type() == 'uint32' and reference.asConst().value_type() == 'uint32',
+              "value_type() of a unit, mutable and read-only")
+        integers = [0, 1, 256, -100, 9999]  # /reference/IntegerAtt
+
+        total = root.add_param('total', 'int32')
+        total.set_expr('sum(reference/IntegerAtt)')
+        check(total.update() and total.get_value_as_int(0) == sum(integers),
+              f"an added parameter is calculated from the loaded configuration (got {total.get_value_as_int(0)})")
+        doubled = root.find('/reference').add_attribute('doubled', reference.asConst(), 'int32')
+        doubled.set_expr('IntegerAtt * 2i')
+        check(doubled.update() and doubled.get_values_as_int_list() == [2 * v for v in integers],
+              f"an added attribute is calculated (got {doubled.get_values_as_int_list()})")
+        stats = doubled.statistics()
+        check(stats.get('Count') == '5' and stats.get('Minimum') == '-200' and 'Sum' in stats and 'Average' in stats,
+              f"statistics() of an added attribute (got {stats})")
+        check(all(k == k.strip() and v == v.strip() for k, v in stats.items()), "statistics() trims names and values")
+        total.set_expr('sum(reference/doubled)')
+        check(total.update() and total.get_value_as_int(0) == 2 * sum(integers),
+              f"after set_expr the parameter is calculated again (got {total.get_value_as_int(0)})")
+        page = doubled.value_info(3)
+        check('<BODY' in page.upper() and 'IntegerAtt' in page, "value_info() gives the Value Info page of one value")
+        check(raises_as(lambda: doubled.value_info(5), IndexError, ['5']), "value_info() of a row outside the domain raises")
+
+        export = root.find('/export')
+        check(export.get_property('StorageType') == 'gdalwrite.vect', "get_property() reads a property as text")
+        check(raises_as(lambda: export.get_property('NoSuchProperty'), KeyError, ['NoSuchProperty']),
+              "get_property() of an unknown property raises a KeyError")
+        check('export_using_python' in root.find('/export/IntegerAtt').source_descr('write_only'),
+              "source_descr('write_only') names the storage that an item writes")
+        check(raises_as(lambda: export.source_descr('nonsense'), ValueError, ['nonsense']),
+              "source_descr() of an unknown mode raises a ValueError")
+
+        total.set_expr('sum(reference/IntegerAtt')  # a syntax error
+        check(not total.update(), "update() of an expression with a syntax error returns False")
+        messages = take_messages()
+        check(any(severity in 'EF' for severity, text in messages),
+              f"take_messages() returns the error that the engine reported (got {messages})")
+        check(take_messages() == [], "take_messages() clears what it returned")
 
     # #1373: a domain sized by set_count or set_range keeps that range when it is first used, here by
     # count() and by writing values over it.
@@ -207,14 +267,6 @@ try:
         by_range.set_range(0.5, 3.0)
         check(by_range.count() == 0 and by_range.get_range() == (0.5, 3.0),
               f"get_range() of a float unit sized with set_range, after count() (got {by_range.get_range()})")
-
-        def raises_as(fn, exc_type, fragments):
-            try:
-                fn()
-            except exc_type as e:
-                text = str(e)
-                return all(fragment in text for fragment in fragments) and 'internal error' not in text
-            return False
 
         int_unit = root.create_unit('int_unit', 'int32')
         check(raises_as(lambda: int_unit.set_count(3), TypeError, ['set_count', 'int_unit', 'uint32']),

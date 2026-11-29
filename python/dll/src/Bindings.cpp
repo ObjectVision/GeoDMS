@@ -34,21 +34,30 @@
 #include "DataItemClass.h" // CreateDataItem
 #include "DataLocks.h"
 #include "DbgInterface.h"     // DMS_RegisterMsgCallback, MsgData
+#include "Explain.h"          // the Value Info page
 #include "OperationContext.h" // tg_maintainer: manages the global operation-context task group
 #include "SessionData.h"      // SessionData: per-configuration session context
 #include "TreeItemFlags.h"    // TSF_HasConfigData
+#include "TreeItemProps.h"    // TreeItem_GetSourceDescr
 #include "UnitClass.h"
+#include "dbg/SeverityType.h" // SeverityAsChar
+#include "mci/PropDef.h"
 #include "mci/ValueClass.h"
 #include "mci/ValueClassID.h"
 #include "mci/ValueComposition.h"
+#include "ser/MoreStreamBuff.h" // VectorOutStreamBuff
+#include "xml/XMLOut.h"         // OutStream_HTM
 
 
 #include <algorithm>
 #include <array>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <mutex>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -457,10 +466,35 @@ namespace py_geodms
 		std::shared_ptr<ConfigState> m_state;
 	};
 
+	// The warnings and errors that the engine reported, with the deprecations among them (ST_CaseMixup and
+	// up), kept until take_messages() returns them, so that a script, such as the worker of the MCP server,
+	// can tell what a call reported (#1356). At most MAX_KEPT_MESSAGES are kept: when more come before
+	// the script takes them, the oldest are dropped and counted.
+	constexpr std::size_t MAX_KEPT_MESSAGES = 1000;
+	static std::mutex s_keptMessagesMutex;
+	static std::deque<std::tuple<std::string, std::string>> s_keptMessages; // severity letter, text
+	static std::size_t s_nrDroppedMessages = 0;
+
 	static void DMS_CONV py_geodms_msg_callback(ClientHandle, const MsgData* msgData, bool)
 	{
-		if (msgData)
-			std::cerr << "[geodms] " << msgData->m_Txt.c_str() << std::endl;
+		if (!msgData)
+			return;
+		std::cerr << "[geodms] " << msgData->m_Txt.c_str() << std::endl;
+		if (msgData->m_SeverityType < SeverityTypeID::ST_CaseMixup)
+			return;
+		std::lock_guard lock(s_keptMessagesMutex);
+		if (msgData->m_IsFollowup && !s_keptMessages.empty()) // the next line of a message of more than one line
+		{
+			std::get<1>(s_keptMessages.back()) += '\n';
+			std::get<1>(s_keptMessages.back()) += msgData->m_Txt.c_str();
+			return;
+		}
+		if (s_keptMessages.size() == MAX_KEPT_MESSAGES)
+		{
+			s_keptMessages.pop_front();
+			++s_nrDroppedMessages;
+		}
+		s_keptMessages.emplace_back(std::string(1, SeverityAsChar(msgData->m_SeverityType)), msgData->m_Txt.c_str());
 	}
 
 	// The engine queues a message as an operation of the main thread and hands it to the callback above
@@ -486,6 +520,23 @@ namespace py_geodms
 		MessageDeliveryGuard& operator =(const MessageDeliveryGuard&) = delete;
 		~MessageDeliveryGuard() { DeliverQueuedMessages(); }
 	};
+
+	// The kept messages, oldest first, as (severity, text), and forgets them. The severity is a letter:
+	// C for a deprecation, W for a warning, E for an error, F for a fatal error, D for an error shown in a
+	// dialog of the GUI. When messages were dropped, a first entry with severity W says how many.
+	auto take_messages() -> std::vector<std::tuple<std::string, std::string>>
+	{
+		DeliverQueuedMessages(); // what is still queued belongs to the calls before this one
+		std::lock_guard lock(s_keptMessagesMutex);
+		std::vector<std::tuple<std::string, std::string>> result;
+		if (s_nrDroppedMessages)
+			result.emplace_back("W", mgFormat2string("{} earlier messages were dropped: geodms keeps the last {} until take_messages() takes them"
+				, s_nrDroppedMessages, MAX_KEPT_MESSAGES));
+		result.insert(result.end(), s_keptMessages.begin(), s_keptMessages.end());
+		s_keptMessages.clear();
+		s_nrDroppedMessages = 0;
+		return result;
+	}
 
 	struct Engine : std::enable_shared_from_this<Engine>
 	{
@@ -1183,6 +1234,202 @@ void param_set_str(const MutableDataItem& self, const std::string& v) {
 		, [&v](AbstrDataObject* ado) { ado->SetValue<SharedStr>(0, SharedStr(v)); });
 }
 
+//----------------------------------------------------------------------
+// What an item is: its kind, the value type of a unit, its properties and its storages (#1356)
+//----------------------------------------------------------------------
+
+auto as_std_string(const SharedStr& s) -> std::string {
+	return s.empty() ? std::string() : std::string(s.c_str(), s.ssize());
+}
+
+// The kind of an item in the words of GeoDmsRun's @list (ListKind in run/exe/src/MainRun.cpp), so that
+// a script and the MCP server describe a tree alike.
+template <typename Wrapper>
+auto treeitem_kind(const Wrapper& self) -> std::string {
+	auto item = self.Get();
+	if (item->IsFunctionItem())
+		return "function";
+	if (item->IsTemplate())
+		return "template";
+	if (IsDataItem(item.get()))
+		return AsDataItem(item.get())->HasVoidDomainAsWritten() ? "parameter" : "attribute";
+	if (IsUnit(item.get()))
+		return "unit";
+	return "container";
+}
+
+// The value type of a unit as a configuration writes it, such as uint32 or fpoint. ValueTypeId has no
+// value for some value types, such as uint2.
+template <typename Wrapper>
+auto unit_value_type(const Wrapper& self) -> std::string {
+	auto au = self.Get();
+	return as_std_string(unit_value_type_name(au.get()));
+}
+
+// A property of an item by its name, such as Descr, Label, StorageName or IntegrityCheck, as text: the
+// value that the item has (AbstrPropDef::GetValueAsSharedStr), empty when the property is not set. A name
+// that is no property of an item of this kind raises a KeyError.
+template <typename Wrapper>
+auto treeitem_get_property(const Wrapper& self, const std::string& name) -> std::string {
+	auto item = self.Get();
+	const AbstrPropDef* propDef = item->GetDynamicClass()->FindPropDef(GetTokenID_mt(name.c_str()));
+	if (!propDef)
+		throw py::key_error(mgFormat2string("get_property: {} has no property {}", item->GetFullName().c_str(), name.c_str()));
+	return as_std_string(propDef->GetValueAsSharedStr(item.get()));
+}
+
+// The storages that the value of an item is read from or written to, as the Source Description page of the
+// GUI lists them and GeoDmsRun's @sourcedescr writes them (DumpSourceDescr in run/exe/src/MainRun.cpp).
+SourceDescrMode source_descr_mode(const std::string& mode)
+{
+	if (mode == "configured") return SourceDescrMode::Configured;
+	if (mode == "read_only")  return SourceDescrMode::ReadOnly;
+	if (mode == "write_only") return SourceDescrMode::WriteOnly;
+	if (mode == "all")        return SourceDescrMode::All;
+	throw py::value_error(mgFormat2string("source_descr: the mode '{}' is none of 'configured', 'read_only', 'write_only' and 'all'", mode.c_str()));
+}
+
+template <typename Wrapper>
+auto treeitem_source_descr(const Wrapper& self, const std::string& mode) -> std::string {
+	auto item = self.Get();
+	return as_std_string(TreeItem_GetSourceDescr(item.get(), source_descr_mode(mode), true));
+}
+
+//----------------------------------------------------------------------
+// The Statistics and Value Info pages of a data item (#1356)
+//----------------------------------------------------------------------
+
+// A page that is not complete yet, because a supplier is still being calculated, is made again, as
+// GeoDmsRun's @valueinfo does (DumpValueInfo in run/exe/src/MainRun.cpp), at most this many times.
+constexpr UInt32 MAX_PAGE_ATTEMPTS = 1000;
+
+void throw_if_failed(const AbstrDataItem* adi, CharPtr funcName)
+{
+	if (adi->WasFailed())
+		throwErrorF(funcName, "{} failed: {}", adi->GetFullName().c_str(), treeitem_fail_reason_impl(adi).c_str());
+}
+
+std::string_view trimmed(std::string_view s)
+{
+	constexpr std::string_view blanks = " \t\r";
+	auto first = s.find_first_not_of(blanks);
+	if (first == std::string_view::npos)
+		return {};
+	return s.substr(first, s.find_last_not_of(blanks) - first + 1);
+}
+
+// The text of an attribute that the HTML writer escaped (OutStream_XmlBase_WriteAttrChar in
+// rtc/dll/src/xml/XMLOut.cpp, with the five entities that rtc/dll/src/xml/XmlParser.cpp registers).
+std::string html_attribute_unescape(CharPtr first, CharPtr last)
+{
+	static const std::pair<std::string_view, char> entities[] = {
+		{ "&lt;", '<' }, { "&gt;", '>' }, { "&amp;", '&' }, { "&apos;", '\'' }, { "&quot;", '"' } };
+	std::string result;
+	result.reserve(last - first);
+	while (first != last)
+	{
+		if (*first == '&')
+		{
+			std::string_view rest(first, last - first);
+			auto entity = std::find_if(std::begin(entities), std::end(entities), [rest](const auto& e) { return rest.starts_with(e.first); });
+			if (entity != std::end(entities))
+			{
+				result += entity->second;
+				first += entity->first.size();
+				continue;
+			}
+		}
+		result += *first++;
+	}
+	return result;
+}
+
+// The rows of the Statistics page of the GUI and of GeoDmsRun's @statistics (NumericDataItem_GetStatistics
+// in clc/dll/src/GetStatistics.cpp), as names and values: Count, Minimum, Maximum, Sum, Average, #Nulls and
+// the like, with the names that the page gives them. The page writes each row twice: in a table, and in the
+// text of a copy-to-clipboard link, 'clipboard:' followed by a line per row with a tab between name and
+// value. The rows are read from the first such link, without its row 'Item name'; a second link below it
+// counts the occurrences of each value.
+template <typename Wrapper>
+auto dataitem_statistics(const Wrapper& self) -> py::dict {
+	auto adiHolder = self.Get();
+	const AbstrDataItem* adi = adiHolder.get();
+	SharedTreeItemInterestPtr ip(adi); // the page is made of an item that holds an interest
+	DMS_TreeItem_Update(adi);
+	throw_if_failed(adi, "statistics");
+
+	vos_buffer_type page;
+	for (UInt32 attempt = 0; ; ++attempt)
+	{
+		SuspendTrigger::Resume();
+		bool ready = NumericDataItem_GetStatistics(adi, page);
+		ProcessMainThreadOpers();
+		if (ready)
+			break;
+		if (attempt == MAX_PAGE_ATTEMPTS)
+			throwErrorF("statistics", "the statistics of {} did not complete after {} attempts", adi->GetFullName().c_str(), MAX_PAGE_ATTEMPTS);
+	}
+	throw_if_failed(adi, "statistics");
+
+	std::string_view text(page.data(), page.size());
+	constexpr std::string_view linkStart = "href=\"clipboard:";
+	auto start = text.find(linkStart);
+	if (start == std::string_view::npos)
+		throwErrorF("statistics", "the statistics page of {} has no rows: {}", adi->GetFullName().c_str(), std::string(text.substr(0, 1000)).c_str());
+	start += linkStart.size();
+	auto end = text.find('"', start); // a quote inside the text is written as &quot;
+	if (end == std::string_view::npos)
+		end = text.size();
+	std::string rows = html_attribute_unescape(text.data() + start, text.data() + end);
+
+	py::dict result;
+	std::string_view rest(rows);
+	while (!rest.empty())
+	{
+		auto lineEnd = rest.find('\n');
+		auto line = rest.substr(0, lineEnd);
+		rest = (lineEnd == std::string_view::npos) ? std::string_view() : rest.substr(lineEnd + 1);
+		auto tab = line.find('\t');
+		if (tab == std::string_view::npos)
+			continue;
+		// trimmed: the row of the formal range of a values unit without a name of its own is 'Formal Range '
+		std::string name(trimmed(line.substr(0, tab))), value(trimmed(line.substr(tab + 1)));
+		if (name != "Item name")
+			result[py::str(name)] = py::str(value);
+	}
+	return result;
+}
+
+// The Value Info page of one value of a data item, as HTML: the expression of the item, the items that it
+// refers to and their values for that element, as the GUI shows it and GeoDmsRun's @valueinfo writes it.
+template <typename Wrapper>
+auto dataitem_value_info(const Wrapper& self, SizeT index) -> std::string {
+	auto adiHolder = self.Get();
+	const AbstrDataItem* adi = adiHolder.get();
+	SharedTreeItemInterestPtr ip(adi);
+	SizeT n = unit_prepared_count(adi->GetAbstrDomainUnit());
+	if (index >= n)
+		throw py::index_error(mgFormat2string("value_info: index {} lies outside the domain of {}, which has {} elements"
+			, index, adi->GetFullName().c_str(), n));
+
+	auto context = Explain::CreateContext();
+	for (UInt32 attempt = 0; ; ++attempt)
+	{
+		VectorOutStreamBuff outStreamBuff;
+		bool done;
+		{
+			OutStream_HTM xmlOut(&outStreamBuff, "html", nullptr); // closes its elements when it goes
+			SuspendTrigger::Resume();
+			done = Explain::AttrValueToXML(context.get(), adi, &xmlOut, index, "", true);
+			ProcessMainThreadOpers();
+		}
+		if (done)
+			return as_std_string(outStreamBuff.AsString());
+		if (attempt == MAX_PAGE_ATTEMPTS)
+			throwErrorF("value_info", "the explanation of {}[{}] did not complete after {} attempts", adi->GetFullName().c_str(), index, MAX_PAGE_ATTEMPTS);
+	}
+}
+
 PYBIND11_MODULE(geodms, m) {
 	py_geodms::CheckBundledGdalIsActive();
 
@@ -1195,6 +1442,19 @@ PYBIND11_MODULE(geodms, m) {
 		"returns False when the item failed, whose reason is then given by fail_reason()";
 	const char* updateDoc = "Calculate this item and its suppliers; returns False when the item failed, whose reason is then given by fail_reason()";
 
+	// What an item is, and the Statistics and Value Info pages of a data item (#1356).
+	const char* kindDoc = "The kind of this item, as GeoDmsRun's @list names it: container, unit, attribute, parameter, template or function";
+	const char* getPropertyDoc = "The value of the property of this item with the given name, such as Descr, Label, StorageName or IntegrityCheck, as text; "
+		"empty when it is not set; a KeyError for a name that is no property of this item";
+	const char* sourceDescrDoc = "The storages that the value of this item is read from or written to, as the Source Description page lists them; "
+		"mode 'configured', 'read_only', 'write_only' or 'all'";
+	const char* valueTypeDoc = "The value type of this unit as a configuration writes it, such as 'uint32' or 'fpoint'";
+	const char* statisticsDoc = "Calculate this data item and return its statistics as a dict of names and values, both text, as the Statistics page shows them: "
+		"Count, Minimum, Maximum, Sum, Average, #Nulls and the like; raises when the item fails";
+	const char* valueInfoDoc = "The Value Info page of the value with the given index, as HTML: the expression of this item and the values it was calculated from";
+	const char* takeMessagesDoc = "The warnings and errors that the engine reported since the previous call, oldest first, as (severity, text) tuples, and forgets them; "
+		"the severity is 'C' (a deprecation), 'W' (a warning), 'E' (an error), 'F' (a fatal error) or 'D' (an error that the GUI shows in a dialog)";
+
 	m.doc() = "Python bindings for the GeoDMS Data & Model Server: read/query a configuration, "
 	          "set parameter values, build an in-memory configuration without a model script, "
 	          "and query results via Primary Data Access.";
@@ -1204,6 +1464,7 @@ PYBIND11_MODULE(geodms, m) {
 
 	// meta data
 	m.def("version", DMS_GetVersion, "GeoDMS version string", deliver);
+	m.def("take_messages", &py_geodms::take_messages, takeMessagesDoc, deliver);
 
 	// value composition of an attribute / values unit
 	py::enum_<ValueComposition>(m, "ValueComposition")
@@ -1285,6 +1546,9 @@ PYBIND11_MODULE(geodms, m) {
 		.def("asDataItem", &treeitem_AsDataItem_const, deliver)
 		.def("isUnitItem", &treeitem_is_unit_item<ConstTreeItem>, deliver)
 		.def("asUnitItem", &treeitem_AsUnit_const, deliver)
+		.def("kind", &treeitem_kind<ConstTreeItem>, kindDoc, deliver)
+		.def("get_property", &treeitem_get_property<ConstTreeItem>, getPropertyDoc, py::arg("name"), deliver)
+		.def("source_descr", &treeitem_source_descr<ConstTreeItem>, sourceDescrDoc, py::arg("mode") = "all", deliver)
 		;
 
 	// mutable treeitem
@@ -1326,6 +1590,9 @@ PYBIND11_MODULE(geodms, m) {
 		.def("asDataItem", &treeitem_AsDataItem_mutable, deliver)
 		.def("isUnitItem", &treeitem_is_unit_item<MutableTreeItem>, deliver)
 		.def("asUnitItem", &treeitem_AsUnit_mutable, deliver)
+		.def("kind", &treeitem_kind<MutableTreeItem>, kindDoc, deliver)
+		.def("get_property", &treeitem_get_property<MutableTreeItem>, getPropertyDoc, py::arg("name"), deliver)
+		.def("source_descr", &treeitem_source_descr<MutableTreeItem>, sourceDescrDoc, py::arg("mode") = "all", deliver)
 		;
 
 	// const unit
@@ -1339,6 +1606,7 @@ PYBIND11_MODULE(geodms, m) {
 		.def("fail_reason", &treeitem_fail_reason<UnitItem>, failReasonDoc, deliver)
 		.def("update_metainfo", &treeitem_update_metainfo<UnitItem>, updateMetaInfoDoc, deliver)
 		.def("update", &treeitem_update<UnitItem>, updateDoc, deliver)
+		.def("value_type", &unit_value_type<UnitItem>, valueTypeDoc, deliver)
 		;
 
 	// mutable unit
@@ -1356,6 +1624,7 @@ PYBIND11_MODULE(geodms, m) {
 		.def("fail_reason", &treeitem_fail_reason<MutableUnitItem>, failReasonDoc, deliver)
 		.def("update_metainfo", &treeitem_update_metainfo<MutableUnitItem>, updateMetaInfoDoc, deliver)
 		.def("update", &treeitem_update<MutableUnitItem>, updateDoc, deliver)
+		.def("value_type", &unit_value_type<MutableUnitItem>, valueTypeDoc, deliver)
 		;
 
 	py::implicitly_convertible<MutableUnitItem, UnitItem>();
@@ -1380,6 +1649,8 @@ PYBIND11_MODULE(geodms, m) {
 		// Primary Data Access (bulk)
 		.def("get_values_as_float_list", &dataitem_get_values_as_float_list<DataItem>, "Read all values of this attribute as a list of floats", deliver)
 		.def("get_values_as_int_list", &dataitem_get_values_as_int_list<DataItem>, "Read all values of this attribute as a list of ints", deliver)
+		.def("statistics", &dataitem_statistics<DataItem>, statisticsDoc, deliver)
+		.def("value_info", &dataitem_value_info<DataItem>, valueInfoDoc, py::arg("index"), deliver)
 		;
 
 	// mutable data item
@@ -1402,6 +1673,8 @@ PYBIND11_MODULE(geodms, m) {
 		.def("get_value_as_str", &dataitem_get_value_as_str<MutableDataItem>, "Read value i of this attribute as text, for any value type", deliver)
 		.def("get_values_as_float_list", &dataitem_get_values_as_float_list<MutableDataItem>, "Read all values of this attribute as a list of floats", deliver)
 		.def("get_values_as_int_list", &dataitem_get_values_as_int_list<MutableDataItem>, "Read all values of this attribute as a list of ints", deliver)
+		.def("statistics", &dataitem_statistics<MutableDataItem>, statisticsDoc, deliver)
+		.def("value_info", &dataitem_value_info<MutableDataItem>, valueInfoDoc, py::arg("index"), deliver)
 		// Primary Data Modification (bulk; fresh in-memory allocation via write_only_all)
 		.def("set_values_from_float_list", &dataitem_set_values_from_float_list, "Write all values of this attribute from a list of floats", deliver)
 		.def("set_values_from_int_list", &dataitem_set_values_from_int_list, "Write all values of this attribute from a list of ints", deliver)
