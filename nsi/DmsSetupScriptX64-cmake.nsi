@@ -174,27 +174,20 @@ Section "GeoDMS Program Folder"
   WriteRegDWORD HKLM "${UninstKey}" "NoModify" 1
   WriteRegDWORD HKLM "${UninstKey}" "NoRepair" 1
 
-  ; Qt plugin subdirectories
-  SetOutPath $INSTDIR\generic
-  File ${CMakeBinDir}\generic\*.*
-
+  ; Qt plugin subdirectories. No generic, networkinformation and tls: their plugins import
+  ; Qt6Network.dll, which GeoDmsGuiQt does not use and no setup installs, so Windows cannot
+  ; load them (#1374).
   SetOutPath $INSTDIR\iconengines
   File ${CMakeBinDir}\iconengines\*.*
 
   SetOutPath $INSTDIR\imageformats
   File ${CMakeBinDir}\imageformats\*.*
 
-  SetOutPath $INSTDIR\networkinformation
-  File ${CMakeBinDir}\networkinformation\*.*
-
   SetOutPath $INSTDIR\platforms
   File ${CMakeBinDir}\platforms\*.*
 
   SetOutPath $INSTDIR\styles
   File ${CMakeBinDir}\styles\*.*
-
-  SetOutPath $INSTDIR\tls
-  File ${CMakeBinDir}\tls\*.*
 
   ; Qt translations: /nonfatal because the cmake build only stages this
   ; directory when Qt's qttranslations component is present on the build
@@ -291,16 +284,20 @@ Section uninstall
   Delete $INSTDIR\*.pyd
 
   Delete $INSTDIR\gdaldata\*.*
-  Delete $INSTDIR\generic\*.*
   Delete $INSTDIR\iconengines\*.*
   Delete $INSTDIR\imageformats\*.*
   Delete $INSTDIR\misc\fonts\*.*
-  Delete $INSTDIR\networkinformation\*.*
   Delete $INSTDIR\platforms\*.*
   Delete $INSTDIR\proj4data\*.*
   Delete $INSTDIR\styles\*.*
-  Delete $INSTDIR\tls\*.*
   Delete $INSTDIR\translations\*.*
+  ; The setup no longer installs the Qt plugin folders generic, networkinformation and tls (#1374).
+  ; Their lines stay, here and among the RMDIR lines below, so that the uninstaller of this setup,
+  ; installed over an installation of the same version by an older setup, still removes them;
+  ; they do nothing when the folders are absent.
+  Delete $INSTDIR\generic\*.*
+  Delete $INSTDIR\networkinformation\*.*
+  Delete $INSTDIR\tls\*.*
   Delete $INSTDIR\library\geometry\*.*
   Delete $INSTDIR\library\basedata_nl\rdc\*.*
   Delete $INSTDIR\library\basedata_nl\*.*
@@ -316,17 +313,17 @@ Section uninstall
   RMDIR $SMPROGRAMS\GeoDMS\version${GeoDmsVersion}
   RMDIR $SMPROGRAMS\GeoDMS
   RMDIR $INSTDIR\gdaldata
-  RMDIR $INSTDIR\generic
   RMDIR $INSTDIR\iconengines
   RMDIR $INSTDIR\imageformats
   RMDIR $INSTDIR\misc\fonts
   RMDIR $INSTDIR\misc
-  RMDIR $INSTDIR\networkinformation
   RMDIR $INSTDIR\platforms
   RMDIR $INSTDIR\proj4data
   RMDIR $INSTDIR\styles
-  RMDIR $INSTDIR\tls
   RMDIR $INSTDIR\translations
+  RMDIR $INSTDIR\generic
+  RMDIR $INSTDIR\networkinformation
+  RMDIR $INSTDIR\tls
   RMDIR $INSTDIR\library\geometry
   RMDIR $INSTDIR\library\basedata_nl\rdc
   RMDIR $INSTDIR\library\basedata_nl

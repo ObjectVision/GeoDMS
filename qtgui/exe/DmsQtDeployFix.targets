@@ -13,10 +13,21 @@
   the deployment itself has already succeeded. It comes and goes between builds depending on
   whether the scan happens to hit such a library, and lowering the verbosity does not suppress it.
 
-  The windeployqt invocation below is the one Qt VS Tools composes for this project, so exactly
-  the same files are deployed. Only the parsing of its output is dropped; that served solely to
-  register the deployed files as VS deployment content for packaging projects, which this repo
-  does not use, since NSIS packages bin\<Config>\x64 directly.
+  The windeployqt invocation below is the one Qt VS Tools composes for this project, with one
+  option added that skips the plugin type generic (#1374). The parsing of its output is dropped;
+  that served solely to register the deployed files as VS deployment content for packaging
+  projects, which this repo does not use, since NSIS packages bin\<Config>\x64 directly.
+
+  The plugin type generic holds one plugin, qtuiotouchplugin, for TUIO touch input, which Qt
+  loads only when a program asks for it (-plugin tuiotouch or QT_QPA_GENERIC_PLUGINS); GeoDmsGuiQt
+  does not. That plugin imports Qt6Network.dll, so deploying it also deployed Qt6Network.dll and
+  the plugins of Qt Network in the folders networkinformation and tls. GeoDmsGuiQt uses Qt Core,
+  Gui and Widgets only, and the setups did not install Qt6Network.dll, so Windows could load none
+  of those plugins from an installation. qtgui\exe\CMakeLists.txt passes the same option.
+
+  This file is an input of the target, so a change of the command deploys again. windeployqt does
+  not remove what an earlier deploy left in the output folder; the setup scripts empty that folder
+  before they build.
 
   Living in the repo rather than in %LOCALAPPDATA%\QtMsBuild also means the build no longer
   depends on which Qt VS Tools version a given machine happens to have installed. It does NOT
@@ -25,11 +36,11 @@
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <Target Name="QtDeploy"
           AfterTargets="Link"
-          Inputs="$(TargetPath)" Outputs="$(QtDeployLog)"
+          Inputs="$(TargetPath);$(MSBuildThisFileFullPath)" Outputs="$(QtDeployLog)"
           Condition="'$(QtDeploy)' == 'true' AND '$(ApplicationType)' != 'Linux'">
     <PropertyGroup>
       <DmsQtDeployDir>$([System.String]::Copy('$(OutDir)').TrimEnd('\'))</DmsQtDeployDir>
-      <DmsQtDeployCmd>"$(QtToolsPath)\windeployqt.exe" --list target --qmldir "$(MSBuildProjectDirectory)" --dir "$(DmsQtDeployDir)" "$(TargetPath)"</DmsQtDeployCmd>
+      <DmsQtDeployCmd>"$(QtToolsPath)\windeployqt.exe" --list target --skip-plugin-types generic --qmldir "$(MSBuildProjectDirectory)" --dir "$(DmsQtDeployDir)" "$(TargetPath)"</DmsQtDeployCmd>
     </PropertyGroup>
     <Message Importance="high" Text="Qt Deploy: $(DmsQtDeployCmd)" />
     <Exec Command="$(DmsQtDeployCmd) &gt; &quot;$(QtDeployLog)&quot;"

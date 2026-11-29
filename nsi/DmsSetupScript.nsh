@@ -50,7 +50,8 @@ Section "GeoDMS Program Folder" ;No components page, name is not important
   ; assuming an entry here is still dead weight.
   ;   opengl32sw    software-OpenGL fallback, ~20 MB
   ;   D3Dcompiler_47, dxcompiler, dxil  shader compilers, ~15 MB for the last two
-  ;   Qt6Network    imported by nothing but itself
+  ;   Qt6Network    imported by nothing this setup installs; windeployqt deploys it only for
+  ;                 the plugin generic\qtuiotouchplugin, a plugin type it is told to skip (#1374)
   ;   boost_*       GeoDMS links no compiled boost (only header-only libs); these
   ;                 reach bin_GLOBIO from vcpkg_installed_GLOBIO and reference
   ;                 only each other
@@ -184,10 +185,9 @@ Section "GeoDMS Program Folder" ;No components page, name is not important
 
   SetOutPath $INSTDIR\gdaldata
   File ${GeoDmsBinDir}\gdaldata\*.*
-  
-  SetOutPath $INSTDIR\generic
-  File ${GeoDmsBinDir}\generic\*.*
-  
+
+  ; No Qt plugin folders generic, networkinformation and tls: their plugins import Qt6Network.dll,
+  ; which GeoDmsGuiQt does not use and no setup installs, so Windows cannot load them (#1374).
   SetOutPath $INSTDIR\iconengines
   File ${GeoDmsBinDir}\iconengines\*.*
   
@@ -196,10 +196,7 @@ Section "GeoDMS Program Folder" ;No components page, name is not important
   
   SetOutPath $INSTDIR\misc\fonts
   File ${GeoDmsBinDir}\misc\fonts\*.*
-  
-  SetOutPath $INSTDIR\networkinformation
-  File ${GeoDmsBinDir}\networkinformation\*.*
-  
+
   SetOutPath $INSTDIR\platforms
   File ${GeoDmsBinDir}\platforms\*.*
   
@@ -208,10 +205,7 @@ Section "GeoDMS Program Folder" ;No components page, name is not important
 
   SetOutPath $INSTDIR\styles
   File ${GeoDmsBinDir}\styles\*.*
-  
-  SetOutPath $INSTDIR\tls
-  File ${GeoDmsBinDir}\tls\*.*
-  
+
   SetOutPath $INSTDIR\examples
   File ${GeoDmsBinDir}\examples\*.*
 
@@ -288,14 +282,18 @@ Section uninstall
 
 
   Delete $INSTDIR\gdaldata\*.*
-  Delete $INSTDIR\generic\*.*
   Delete $INSTDIR\iconengines\*.*
   Delete $INSTDIR\imageformats\*.*
   Delete $INSTDIR\misc\fonts\*.*
-  Delete $INSTDIR\networkinformation\*.*
   Delete $INSTDIR\platforms\*.*
   Delete $INSTDIR\proj4data\*.*
   Delete $INSTDIR\styles\*.*
+  ; The setup no longer installs the Qt plugin folders generic, networkinformation and tls (#1374).
+  ; Their lines stay, here and among the RMDIR lines below, so that the uninstaller of this setup,
+  ; installed over an installation of the same version by an older setup, still removes them;
+  ; they do nothing when the folders are absent.
+  Delete $INSTDIR\generic\*.*
+  Delete $INSTDIR\networkinformation\*.*
   Delete $INSTDIR\tls\*.*
   ; Delete removes files, not folders: these lines used to name the folders themselves, so the shipped
   ; library and example .dms files stayed behind and every RMDir below, $INSTDIR included, failed.
@@ -315,15 +313,15 @@ Section uninstall
   RMDIR $SMPROGRAMS\GeoDMS\version${GeoDmsVersion}
   RMDIR $SMPROGRAMS\GeoDMS
   RMDIR $INSTDIR\gdaldata
-  RMDIR $INSTDIR\generic
   RMDIR $INSTDIR\iconengines
   RMDIR $INSTDIR\imageformats
   RMDIR $INSTDIR\misc\fonts
   RMDIR $INSTDIR\misc
-  RMDIR $INSTDIR\networkinformation
   RMDIR $INSTDIR\platforms
   RMDIR $INSTDIR\proj4data
   RMDIR $INSTDIR\styles
+  RMDIR $INSTDIR\generic
+  RMDIR $INSTDIR\networkinformation
   RMDIR $INSTDIR\tls
   RMDIR $INSTDIR\library\geometry
   RMDIR $INSTDIR\library\basedata_nl\rdc

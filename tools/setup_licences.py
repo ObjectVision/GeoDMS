@@ -52,6 +52,13 @@ that is neither GeoDMS's own nor has a licence text here, as it stops on a binar
 check walks an installation folder and compares the binaries in it with the table, in both directions,
 and checks that license.txt and every licence file that the table names are there, and that every
 installed file that contains an item of INSIDE_GEODMS has a row with that item's licence text.
+
+stage, before packaging, and check, after the install, also read the import table of every Windows
+binary that the setup installs, and stop on one that imports a DLL which the setup does not install
+and which is not part of Windows (#1374). Windows does not load a binary when it cannot find a DLL that
+the binary imports, so such a binary is either dead weight, as the four Qt plugins that imported
+Qt6Network.dll were, or a GeoDMS that does not start. What counts as installed and as part of Windows
+is in missing_imports.
 """
 import argparse
 import collections
@@ -59,6 +66,7 @@ import fnmatch
 import glob
 import hashlib
 import json
+import mmap
 import os
 import posixpath
 import re
@@ -163,6 +171,16 @@ GEODMS_GUI_FILES = {"res/images/" + f for f in """
     TV_branch_end.png TV_branch_more.png TV_vline.png
     WorldHeatMap.jpg
 """.split()}
+
+# The imports of an installed Windows binary that the setup need not install (#1374), besides the DLLs
+# of Windows in SYSTEM_DIR: the API sets of Windows, which the loader resolves without a file of that
+# name; and per installed binary, by a pattern of its file name, the DLLs that the process which loads
+# it supplies: the Python binding is loaded by a Python interpreter, which brings its python3*.dll.
+API_SET = re.compile(r"(api|ext)-ms-.*\.dll", re.IGNORECASE)
+HOST_SUPPLIED = [(re.compile(r"geodms\.cp\d+-win_amd64\.pyd", re.IGNORECASE),
+                  re.compile(r"python3\d*\.dll", re.IGNORECASE))]
+# The folder whose DLLs count as part of Windows, on the machine that runs this script.
+SYSTEM_DIR = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32")
 
 GPL_FILE = "license.txt"     # the GPL of GeoDMS, in the repository root and the installation folder
 LICENCES_DIR = "licenses"    # the folder beside it with the texts of the bundled libraries
@@ -304,6 +322,113 @@ def qrc_files():
     with open(os.path.join(REPO, *GUI_QRC.split("/")), encoding="utf-8") as f:
         files = re.findall(r"<file\b[^>]*>\s*([^<]*?)\s*</file>", f.read())
     return [posixpath.normpath(p.replace("\\", "/")) for p in files]
+
+
+# ---------------------------------------------------------------------------------------------
+# The imports of the Windows binaries
+# ---------------------------------------------------------------------------------------------
+
+def pe_imports(path):
+    """The names of the DLLs in the import table of a PE file, in the order of that table, or None for
+    a file that is not a PE file. The delay-load imports are left out: Windows loads such a DLL only
+    when the binary first calls into it, so a missing one does not stop the binary from loading."""
+    if os.path.getsize(path) < 64:
+        return None
+    with open(path, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        if data[:2] != b"MZ":
+            return None
+        pe = struct.unpack_from("<I", data, 0x3C)[0]
+        if data[pe:pe + 4] != b"PE\0\0":
+            return None
+        n_sections, optional_size = struct.unpack_from("<H12xH", data, pe + 6)
+        optional = pe + 24
+        magic = struct.unpack_from("<H", data, optional)[0]
+        if magic not in (0x10B, 0x20B):
+            raise ValueError(f"an optional header with the magic number {magic:#x}")
+        n_dirs_at = optional + (108 if magic == 0x20B else 92)  # PE32+ or PE32
+        n_dirs = struct.unpack_from("<I", data, n_dirs_at)[0]
+        if n_dirs < 2:
+            return []
+        import_rva = struct.unpack_from("<I", data, n_dirs_at + 4 + 8)[0]  # data directory 1
+        if not import_rva:
+            return []
+        table = optional + optional_size
+        sections = [struct.unpack_from("<4I", data, table + 40 * i + 8) for i in range(n_sections)]
+
+        def offset(rva):
+            for virtual_size, address, raw_size, raw in sections:
+                if address <= rva < address + max(virtual_size, raw_size):
+                    return rva - address + raw
+            raise ValueError(f"the address {rva:#x} lies in no section")
+
+        names, at = [], offset(import_rva)
+        while True:
+            name_rva = struct.unpack_from("<I", data, at + 12)[0]
+            if not name_rva:
+                return names
+            start = offset(name_rva)
+            names.append(data[start:data.find(b"\0", start)].decode("ascii", "replace"))
+            at += 20
+
+
+def missing_imports(installed):
+    """The imports of the installed Windows binaries that the installation does not satisfy (#1374).
+    installed holds (path relative to the installation folder, file to read) for every installed file,
+    with None as the file to read for one that is written at install time. Returns the list of
+    (path relative to the installation folder, imported DLL) of those imports, the list of (path, reason)
+    of the PE files whose import table cannot be read, the number of binaries whose import table was
+    read, and the number of imports in those tables.
+
+    An import is satisfied by a DLL of that name that the setup installs in the installation folder,
+    the folder of GeoDmsRun.exe and GeoDmsGuiQt.exe that Windows searches first, or in the folder of the
+    binary itself, from where Qt loads its plugins; by an API set of Windows (API_SET); by a DLL that
+    the process supplies which loads the binary (HOST_SUPPLIED); and by a DLL of Windows, which is a
+    DLL in SYSTEM_DIR on the machine that runs this script, except the Visual C++ runtime (MSVC_RUNTIME).
+    The setups ship the runtime beside the binaries, because a runtime in System32 that predates the
+    compiler lacks functions that the binaries import (#1186), so a copy there of the build machine does
+    not count. A DLL that another program put in System32 of the build machine counts as part of
+    Windows, and is therefore not caught."""
+    by_folder = collections.defaultdict(set)
+    for rel, _ in installed:
+        by_folder[os.path.normcase(os.path.dirname(rel))].add(os.path.basename(rel).lower())
+    root = by_folder[""]
+    missing, unreadable, n_binaries, n_imports = [], [], 0, 0
+    for rel, src in installed:
+        if src is None:
+            continue
+        try:
+            imports = pe_imports(src)
+        except (ValueError, struct.error, IndexError) as e:
+            unreadable.append((rel, str(e)))
+            continue
+        if imports is None:
+            continue
+        n_binaries += 1
+        n_imports += len(imports)
+        name = os.path.basename(rel)
+        own = by_folder[os.path.normcase(os.path.dirname(rel))]
+        for dll in imports:
+            low = dll.lower()
+            if low in root or low in own or API_SET.fullmatch(dll):
+                continue
+            if any(importer.fullmatch(name) and supplied.fullmatch(dll) for importer, supplied in HOST_SUPPLIED):
+                continue
+            if not MSVC_RUNTIME.fullmatch(dll) and os.path.isfile(os.path.join(SYSTEM_DIR, dll)):
+                continue
+            missing.append((rel, dll))
+    return missing, unreadable, n_binaries, n_imports
+
+
+def import_problems(installed, problems):
+    """Add a problem per import of missing_imports and per import table it cannot read; returns the
+    number of binaries and of imports that were read."""
+    missing, unreadable, n_binaries, n_imports = missing_imports(installed)
+    for rel, dll in missing:
+        problems.append(f"{rel} imports {dll}, which this setup does not install and which is not part of Windows, "
+                        f"so Windows cannot load {rel}: install {dll} as well, or leave {rel} out of the setup")
+    for rel, reason in unreadable:
+        problems.append(f"the import table of {rel} cannot be read: {reason}")
+    return n_binaries, n_imports
 
 
 # ---------------------------------------------------------------------------------------------
@@ -901,6 +1026,7 @@ def stage(args):
         rows.append(row)
         kind = row[1].split(" ")[0] if not row[1].startswith("Visual") else "Visual C++ runtime"
         counts[kind] = counts.get(kind, 0) + 1
+    n_pe, n_imports = import_problems(installed, problems)
 
     for item in INSIDE_GEODMS:
         if item.source not in contained:
@@ -939,6 +1065,9 @@ def stage(args):
           f"{len(rows)} binaries ({summary}); {len({r[0] for r in inside_rows})} files of GeoDMS that contain "
           f"material from other projects; {len(static)} vcpkg ports without a shared library; "
           f"{n_texts} licence files in {out}")
+    if n_pe:
+        print(f"setup_licences: {args.flavour}: the {n_imports} imports of the {n_pe} Windows binaries are all "
+              "installed or part of Windows")
     if args.flavour != "l" and flavour["nsi"] and nsi.empty_nonfatal:
         print("setup_licences: /nonfatal File lines that match nothing: " + ", ".join(nsi.empty_nonfatal))
 
@@ -1059,6 +1188,8 @@ def check(args):
         problems.append(f"{present[key]} is installed but not in the table")
     for key in sorted(set(listed) - set(present)):
         problems.append(f"{listed[key][0]} is in the table but not installed")
+    n_pe, n_imports = import_problems(
+        [(rel, os.path.join(inst, rel)) for rel in walk_files(inst, skip=licences_folder)], problems)
     texts = {cells[3] for cells in listed.values() if cells[3] != "-"}
     texts |= {cells[2] for cells in tables.get("vcpkg port", []) if len(cells) == 3}
     inside = set()
@@ -1085,7 +1216,10 @@ def check(args):
         problems.append(f"no {args.deb_copyright}")
     problems.stop_if_any(f"checking {inst}")
     print(f"setup_licences: {inst}: {len(present)} installed binaries, all in the table and the table holds no "
-          f"other; every installed file that contains material from other projects has its {len(inside)} rows; "
+          "other; "
+          + (f"the {n_imports} imports of the {n_pe} Windows binaries are all installed or part of Windows; "
+             if n_pe else "")
+          + f"every installed file that contains material from other projects has its {len(inside)} rows; "
           f"the {len(texts)} licence texts the table names (a Qt folder counts once) are present, and "
           + (f"so are {GPL_FILE} and {args.deb_copyright}" if args.deb_copyright else f"so is {GPL_FILE}"))
 

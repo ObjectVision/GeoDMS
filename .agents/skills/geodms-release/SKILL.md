@@ -67,7 +67,10 @@ patchelf, and the `.deb` also gets `/usr/share/doc/geodms/copyright`. After the 
 `setup_licences.py check` compares the installed binaries with the table in both directions
 and checks that `license.txt` and every text the table names are there, and that every installed
 file that contains an item of `INSIDE_GEODMS` has its row; a difference removes
-the install and the setup, as a failed suite does. The `.l` script skips the check together
+the install and the setup, as a failed suite does. On Windows, `stage` and `check` both read the
+import table of every binary the setup installs and stop on one that imports a DLL which the
+setup does not install and which is not part of Windows (#1374), because Windows does not load
+such a binary. The `.l` script skips the check together
 with the install when WSL has no passwordless sudo, and says so. The uninstall sections
 remove `license.txt` and `licenses` with the rest, so when `UninstallGeoDms.bat` reports a
 folder still there that holds them, those lines have gone from the uninstall section.
@@ -194,6 +197,16 @@ pass:
   it comes from another project with a licence of its own, put that licence text beside it and add
   an item to `INSIDE_GEODMS`. Ask where it comes from rather than guess. `GEODMS_GUI_FILES ... names <file>, which ... does not compile in`: the file left
   the resource file; remove it from the list.
+- `<file> imports <dll>, which this setup does not install and which is not part of Windows`:
+  Windows cannot load `<file>` from the installation. Either the setup misses a dependency of a
+  binary that GeoDMS needs; then install `<dll>` as well, with a `File` line. Or `<file>` is
+  something nothing loads, as were the Qt plugins in `generic`, `networkinformation` and `tls`,
+  which imported `Qt6Network.dll`; then leave it out where it enters, which for a Qt plugin is
+  the windeployqt step in `qtgui\exe\DmsQtDeployFix.targets` (msbuild) and
+  `qtgui\exe\CMakeLists.txt` (CMake), and the `.nsh`. Part of Windows means an API set
+  (`api-ms-*`, `ext-ms-*`) or a DLL in System32 of the build machine, except the Visual C++
+  runtime, which the setups ship themselves; `python3*.dll` counts as supplied for the Python
+  binding. Delay-load imports are not checked.
 - `INSIDE_GEODMS in tools/setup_licences.py names <file>, but this setup installs none of the
   files that contain it`: a binary was renamed, or GeoDMS no longer contains that file. Correct
   the names of the item, or remove it.
@@ -214,7 +227,10 @@ pass:
   `TESTCASES BATTERY PASSED` and `SHIPPED CONTENT RELEASE TEST PASSED`
 - `.l`: all four files in `distr\`, and the `.deb` installed in WSL
 - the log line `setup_licences: <install dir>: <n> installed binaries, all in the table and
-  the table holds no other`, and `license.txt` and `licenses\README.txt` in the installation
+  the table holds no other; the <n> imports of the <n> Windows binaries are all installed or
+  part of Windows` (on Windows; before NSIS, `stage` printed the same claim as
+  `setup_licences: <f>: the <n> imports of the <n> Windows binaries are all installed or part
+  of Windows`), and `license.txt` and `licenses\README.txt` in the installation
   folder (`.l`: under `/opt/ObjectVision/GeoDms<ver>.l`, with `/usr/share/doc/geodms/copyright`)
 
 ## Release tests

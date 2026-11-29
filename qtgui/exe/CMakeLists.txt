@@ -52,9 +52,14 @@ if(WIN32)
     # On Windows use windeployqt as a post-build step -- it correctly picks
     # debug vs release variants (*d.dll vs *.dll) and copies all required plugins,
     # translations, and runtime DLLs.
+    # --skip-plugin-types generic, as in qtgui/exe/DmsQtDeployFix.targets (#1374):
+    # the one plugin of that type, qtuiotouchplugin, imports Qt6Network.dll, so
+    # windeployqt then also deployed Qt6Network.dll and the Qt Network plugins in
+    # networkinformation and tls, none of which GeoDmsGuiQt uses or a setup can load.
     find_program(_windeployqt windeployqt HINTS ${_qt_bin_dir} REQUIRED)
     add_custom_command(TARGET GeoDmsGuiQt POST_BUILD
         COMMAND ${_windeployqt}
+            --skip-plugin-types generic
             --dir "$<TARGET_FILE_DIR:GeoDmsGuiQt>"
             --plugindir "$<TARGET_FILE_DIR:GeoDmsGuiQt>"
             --translationdir "$<TARGET_FILE_DIR:GeoDmsGuiQt>/translations"
