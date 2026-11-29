@@ -16,6 +16,13 @@
 #    --system-site-packages, so that its osgeo can be imported while the environment itself stays
 #    as it is, and the environment's Library\bin is taken off PATH as well. There
 #    python\tst\GlobioCompatibility.py --installed must pass too, in both import orders.
+# 5. For m only, the wheel of the MCP server (#1356), geodms_mcp-<version>-py3-none-any.whl, which is
+#    pure Python and runs the GeoDmsRun of an installed GeoDMS: tools\make-mcp-wheel.py writes it to
+#    -Dist and twine check --strict checks it. It is installed with --no-deps in a venv that holds the
+#    MCP Python SDK of python\mcp\tests\requirements.txt, kept in -McpVenv (default
+#    %LOCALAPPDATA%\ObjectVision\GeoDMS\mcp-test) and made again when that file changes, and
+#    python\mcp\tests\test_stdio.py --installed drives it over stdio there, on GeoDmsRun.exe and
+#    examples\function.dms of -OutputDir, without network.
 #
 # Stops with exit code 1 at the first failure.
 param(
@@ -31,7 +38,9 @@ param(
     [ValidateSet('m', 'g')]
     [string]$Flavour = 'm',
 
-    [string]$GlobioRoot = $env:GLOBIO_ENV_ROOT
+    [string]$GlobioRoot = $env:GLOBIO_ENV_ROOT,
+
+    [string]$McpVenv = (Join-Path $env:LOCALAPPDATA 'ObjectVision\GeoDMS\mcp-test')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -49,6 +58,9 @@ $isGlobio = $Flavour -eq 'g'
 $versionsFile = Join-Path $repoRoot $(if ($isGlobio) { 'python\PythonVersionsGlobio.txt' } else { 'python\PythonVersions.txt' })
 $wheelName = if ($isGlobio) { 'geodms_globio' } else { 'geodms' }  # the distribution as the file names spell it
 $toolVenv = Join-Path $env:LOCALAPPDATA 'ObjectVision\GeoDMS\wheel-tools'
+$makeMcpWheel = Join-Path $repoRoot 'tools\make-mcp-wheel.py'
+$mcpRequirements = Join-Path $repoRoot 'python\mcp\tests\requirements.txt'
+$mcpTest = Join-Path $repoRoot 'python\mcp\tests\test_stdio.py'
 $started = Get-Date
 
 # Returns the command that runs CPython <minor>: the exe, or the py launcher and its -<minor> switch.
@@ -139,6 +151,29 @@ try {
                 Invoke-Checked "GlobioCompatibility.py $order --installed" @($venvPython, '-I', '-u', $globioTest, $order, '--installed')
             }
         }
+    }
+
+    # 5. the MCP server, for m only
+    if (-not $isGlobio) {
+        Get-ChildItem -LiteralPath $resolvedDist -Filter "geodms_mcp-$Version-*.whl" | Remove-Item -Force
+        Invoke-Checked "make-mcp-wheel.py" @($toolPython, $makeMcpWheel, '--out', $resolvedDist, '--version', $Version)
+        $mcpWheel = Join-Path $resolvedDist "geodms_mcp-$Version-py3-none-any.whl"
+        if (-not (Test-Path -LiteralPath $mcpWheel)) { throw "make-mcp-wheel.py wrote no $mcpWheel" }
+        Invoke-Checked "twine check of the MCP wheel" @($toolPython, '-m', 'twine', 'check', '--strict', $mcpWheel)
+        $mcpPython = Join-Path $McpVenv 'Scripts\python.exe'
+        $installedRequirements = Join-Path $McpVenv 'requirements.txt'
+        $mcpUpToDate = (Test-Path -LiteralPath $mcpPython) -and (Test-Path -LiteralPath $installedRequirements) -and
+            ((Get-Content -LiteralPath $installedRequirements -Raw) -ceq (Get-Content -LiteralPath $mcpRequirements -Raw))
+        if (-not $mcpUpToDate) {
+            if (Test-Path -LiteralPath $McpVenv) { Remove-Item -Recurse -Force -LiteralPath $McpVenv }
+            Invoke-Checked "creating the MCP test venv" (@(Find-Python $toolPythonVersion) + @('-m', 'venv', $McpVenv))
+            Invoke-Checked "installing python\mcp\tests\requirements.txt" @($mcpPython, '-m', 'pip', 'install', '--quiet', '-r', $mcpRequirements)
+            Copy-Item -LiteralPath $mcpRequirements -Destination $installedRequirements
+        }
+        Invoke-Checked "installing $mcpWheel" @($mcpPython, '-m', 'pip', 'install', '--quiet', '--no-deps', '--no-index', '--force-reinstall', $mcpWheel)
+        $wheels += $mcpWheel
+        Invoke-Checked "test_stdio.py --installed" @($mcpPython, '-I', '-u', $mcpTest, '--installed',
+            '--geodmsrun', (Join-Path $resolvedOutput 'GeoDmsRun.exe'), '--examples', (Join-Path $resolvedOutput 'examples'))
     }
 
     $seconds = [int]((Get-Date) - $started).TotalSeconds

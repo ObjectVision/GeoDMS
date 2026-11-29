@@ -13,7 +13,7 @@ anything is built.
 
 | Flavour | Script | Assets in `distr\` |
 |---|---|---|
-| `.m` Windows, msbuild | `batch\BuildSignAndCreateSetup.bat` | `GeoDms<ver>.m-Setup-x64.exe`, and the PyPI wheels `geodms-<ver>-cp3XY-cp3XY-win_amd64.whl`, one per CPython minor of `python\PythonVersions.txt` |
+| `.m` Windows, msbuild | `batch\BuildSignAndCreateSetup.bat` | `GeoDms<ver>.m-Setup-x64.exe`, the PyPI wheels `geodms-<ver>-cp3XY-cp3XY-win_amd64.whl`, one per CPython minor of `python\PythonVersions.txt`, and the wheel of the MCP server, `geodms_mcp-<ver>-py3-none-any.whl` (#1356), which is pure Python and fits every platform |
 | `.c` Windows, CMake | `batch\BuildSignAndCreateSetupCmake.bat` | `GeoDms<ver>.c-Setup-x64.exe` |
 | `.g` Windows, GLOBIO stack | `batch\BuildSignAndCreateSetupGlobio.bat` | `GeoDms<ver>.g-Setup-x64.exe`, and the PyPI wheel of the distribution geodms-globio, `geodms_globio-<ver>-cp39-cp39-win_amd64.whl` (the CPython minor of `python\PythonVersionsGlobio.txt`) |
 | `.l` Linux, WSL Ubuntu 24.04 | `batch\BuildSignAndCreateSetupLinux.bat` | `GeoDms<ver>.l-linux-x64.deb`, `.tar.gz`, `.tar.gz.sha256`, `.tar.gz.sha256.p7s`, and the PyPI wheels `geodms-<ver>-cp3XY-cp3XY-manylinux_2_39_x86_64.whl`, one per CPython minor of `python\PythonVersions.txt` |
@@ -282,7 +282,7 @@ gh release create v<ver> --draft --title "GeoDms <ver>" --notes-file doc\release
   distr\geodms-<ver>-cp312-cp312-win_amd64.whl distr\geodms-<ver>-cp313-cp313-win_amd64.whl ^
   distr\geodms-<ver>-cp314-cp314-win_amd64.whl distr\geodms_globio-<ver>-cp39-cp39-win_amd64.whl ^
   distr\geodms-<ver>-cp312-cp312-manylinux_2_39_x86_64.whl distr\geodms-<ver>-cp313-cp313-manylinux_2_39_x86_64.whl ^
-  distr\geodms-<ver>-cp314-cp314-manylinux_2_39_x86_64.whl
+  distr\geodms-<ver>-cp314-cp314-manylinux_2_39_x86_64.whl distr\geodms_mcp-<ver>-py3-none-any.whl
 ```
 
    A draft creates no tag; it is safe to make and to inspect. Missing an asset here means a
@@ -300,6 +300,10 @@ gh release create v<ver> --draft --title "GeoDms <ver>" --notes-file doc\release
    organisation Object Vision, whose projects get twice that by default (`upload_limit_size`
    in warehouse's `packaging/models.py`), so a larger wheel can be allowed by raising the
    limit in the script, after checking the limit that pypi.org shows for the project.
+   The wheel of the MCP server is made and tested by the `.m` setup as well, in the same script
+   (#1356): `tools\make-mcp-wheel.py` writes it and `python\mcp\tests\test_stdio.py` drives it
+   over stdio on the GeoDmsRun of `bin\Release\x64`, in a venv with the MCP SDK of
+   `python\mcp\tests\requirements.txt` (`%LOCALAPPDATA%\ObjectVision\GeoDMS\mcp-test`).
 2. `--target <full sha>` whenever the built commit is not the head of `main` on GitHub:
    without it the tag lands on `main` HEAD, the wrong commit. The commit must already be on
    origin (`git branch -r --contains <sha>`); if it is not, the user pushes it first. You
@@ -310,7 +314,8 @@ gh release create v<ver> --draft --title "GeoDms <ver>" --notes-file doc\release
    the draft. A pre-release is not marked Latest. A full release, published as one or turned
    from a pre-release into one, also starts `.github\workflows\pypi-upload.yml`, which
    uploads the wheel assets of that release to PyPI: the `geodms-*` wheels to the project
-   `geodms`, and a `geodms_globio-*` wheel to the project `geodms-globio`. A file on PyPI can
+   `geodms`, and a `geodms_globio-*` wheel to the project `geodms-globio`. The wheel
+   `geodms_mcp-*` is not uploaded: there is no PyPI project for it yet. A file on PyPI can
    never be replaced, so say so when asking for the go-ahead of a full release; a pre-release
    stays off PyPI.
 4. Check `gh release view v<ver>` afterwards: title, target, assets, pre-release flag.
