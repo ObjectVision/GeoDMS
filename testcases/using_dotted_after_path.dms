@@ -1,0 +1,77 @@
+// #1382: a path in a Using that starts with dots is read from the container of the item, also when it follows
+// another path in the same Using: '.' is that container, '..' its parent, and so on. A path without dots is
+// looked up first in the namespaces that the paths before it found, and then from the container of the item.
+// Before #1382 a dotted path was looked up in the same order as a path without dots. Behind another path it
+// then climbed from the namespace of that path, which threw 'FollowDots: relative pathname ascended above root'
+// when that namespace lay too close to the root (a, b), and found another container than the one it names
+// when it did not (g, g2: /lookups/inner instead of /lib/lookups/inner).
+// The checks hold on the source and on the reloaded dump alike, which must write each Using as configured.
+// EXPECT-DUMP: Using = ".../geometries;.../lookups/inner"
+// EXPECT-DUMP: Using = "geometries;.../lookups/inner"
+// EXPECT-DUMP: Using = ".../lookups/inner;.../geometries"
+// EXPECT-DUMP: Using = "geometries;../lookups/inner"
+// EXPECT-DUMP: Using = ".../geometries;../lookups/inner"
+// EXPECT-DUMP: Using = ".../geometries;lookups/inner"
+container using_dotted_after_path
+{
+	container geometries
+	{
+		unit<fpoint> rdc;
+	}
+	container lookups
+	{
+		container inner
+		{
+			parameter<float32> one := 1f;
+		}
+	}
+	container lib
+	{
+		container lookups
+		{
+			container inner
+			{
+				parameter<float32> one := 2f;
+			}
+		}
+		container deeper
+		{
+			// from lib/deeper, the container of each item below, '...' is the root and '..' is lib
+			container a : using = ".../geometries;.../lookups/inner"
+			{
+				attribute<rdc> q (void) := point_xy(3f * one, 4f, rdc);
+			}
+			container b : using = "geometries;.../lookups/inner"
+			{
+				attribute<rdc> q (void) := point_xy(3f * one, 4f, rdc);
+			}
+			container c : using = ".../lookups/inner;.../geometries" // found the right container before #1382 as well
+			{
+				attribute<rdc> q (void) := point_xy(3f * one, 4f, rdc);
+			}
+			container g : using = "geometries;../lookups/inner"
+			{
+				parameter<float32> v := one;
+			}
+			container g2 : using = ".../geometries;../lookups/inner"
+			{
+				parameter<float32> v := one;
+			}
+			// without dots, lookups/inner is looked up first from /geometries, the namespace of the path before
+			// it, and found there as /lookups/inner, before the search from lib/deeper would reach lib/lookups
+			container f : using = ".../geometries;lookups/inner"
+			{
+				parameter<float32> v := one;
+			}
+		}
+	}
+	container checks
+	{
+		parameter<bool> a_ok := PointCol(lib/deeper/a/q) == 3f, IntegrityCheck = "a_ok == true";
+		parameter<bool> b_ok := PointCol(lib/deeper/b/q) == 3f, IntegrityCheck = "b_ok == true";
+		parameter<bool> c_ok := PointCol(lib/deeper/c/q) == 3f, IntegrityCheck = "c_ok == true";
+		parameter<bool> g_ok := lib/deeper/g/v == 2f, IntegrityCheck = "g_ok == true";
+		parameter<bool> g2_ok := lib/deeper/g2/v == 2f, IntegrityCheck = "g2_ok == true";
+		parameter<bool> f_ok := lib/deeper/f/v == 1f, IntegrityCheck = "f_ok == true";
+	}
+}

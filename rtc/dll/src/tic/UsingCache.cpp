@@ -366,6 +366,26 @@ void UsingCache::AddUsingUrls(CharPtr urlBegin, CharPtr urlEnd)
 	AddUsingUrls(urlBegin, urlEnd, 0);
 }
 
+static bool IsDottedPath(CharPtrRange path)
+{
+	return !path.empty() && *path.first == '.';
+}
+
+// #1382: resolve a path that starts with dots from nameSpace, as ResolveItemPath does, but answer null where
+// the dots climb above the root, where FollowDots would throw.
+static auto ResolveDottedPath(const TreeItem* nameSpace, CharPtrRange path) -> SharedTreeItem
+{
+	assert(IsDottedPath(path));
+	const TreeItem* level = nameSpace;
+	for (CharPtr p = path.first + 1; p != path.second && *p == '.'; ++p)
+	{
+		level = level->GetTreeParent().get(); // a raw ancestor, as in FollowDots: the tree owns it
+		if (!level)
+			return {};
+	}
+	return nameSpace->ResolveItemPath(path);
+}
+
 void UsingCache::UpdateUsings() const
 {
 	if (m_UsingUrls.empty())
@@ -376,8 +396,9 @@ void UsingCache::UpdateUsings() const
 		TokenID url = *i;
 		auto ns = FindNamespace(url, true);
 	   	if (!ns)
-			throwErrorF("UsingCache", "Cannot find reference in Using = \"{}\"\n{}"
+			throwErrorF("UsingCache", "Cannot find reference in Using = \"{}\"{}\n{}"
 			,	url
+			,	IsDottedPath(SharedStr(url)) ? ", a path that starts with dots is read from the container of the item" : ""
 			,	m_Context->GetSourceName().c_str()
 			);
 		AddUsingInternal(ns.get(), url); // #1377: the url stays beside its namespace, for the dump
@@ -517,6 +538,21 @@ auto UsingCache::FindNamespace(TokenID url, bool allowAbsolutePath) const -> Sha
 			root = parent.get();
 		if (!root->IsCacheItem())
 			return root->ResolveItemPath(urlAsString);
+	}
+	if (IsDottedPath(urlAsString))
+	{
+		// #1382: a path that starts with dots is read as it is written, from the container of the item: '.' is
+		// that container, '..' its parent. So it is resolved from the fixed namespaces only: the implicit parent
+		// first, and at the root of an instance the namespace of the definition, which stands in for the parent
+		// of a function instance. The namespaces that the paths before it found are not tried, since from one of
+		// those the dots would climb above the root, or land on another container than the one the path names.
+		// A template instance writes the paths of its copies this way, from the container of each copy
+		// (CopyTreeContext::GetAbsOrRelNameID), and so does a dump for a namespace without a url (GetScriptName).
+		for (UInt32 i = 0; i != m_NrFixedUsings; ++i)
+			if (const TreeItem* u = lock_raw(m_Usings[i])) // never assume a weak using entry is still alive
+				if (auto foundItem = ResolveDottedPath(u, urlAsString))
+					return foundItem;
+		return {};
 	}
 	if (!n)
 	{

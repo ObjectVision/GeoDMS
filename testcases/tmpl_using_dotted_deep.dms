@@ -1,0 +1,53 @@
+// #1382: a template instance writes each namespace inside the template that a copied item uses as a path from
+// the container of the copy, with a dot more than the number of levels it goes up. The copy of a/b/c/d below
+// gets 'Using = "..../geometries;..../lookups/inner"', where '....' is the instance, even though the source
+// has no dot in any Using. Such a path is read from the container of the item, a/b/c of the instance.
+// Before #1382 the second path was first looked up from <instance>/geometries, the namespace of the first.
+// For top, an instance at the root, that climbed above the root and threw 'FollowDots: relative pathname
+// ascended above root'. For x/y/z/w/inst it landed on x/y/z/lookups/inner, without a message, so that
+// one was 5 instead of 1.
+container tmpl_using_dotted_deep
+{
+	template T
+	{
+		parameter<float32> f;
+		container geometries
+		{
+			unit<fpoint> rdc;
+		}
+		container lookups
+		{
+			container inner
+			{
+				parameter<float32> one := f;
+			}
+		}
+		container a { container b { container c
+		{
+			container d : using = "geometries;lookups/inner"
+			{
+				attribute<rdc> q (void) := point_xy(3f * one, 4f, rdc);
+			}
+		} } }
+	}
+	container top := T(1f);
+	container x { container y { container z
+	{
+		container lookups
+		{
+			container inner
+			{
+				parameter<float32> one := 5f;
+			}
+		}
+		container w
+		{
+			container inst := T(1f);
+		}
+	} } }
+	container checks
+	{
+		parameter<bool> top_ok  := PointCol(top/a/b/c/d/q) == 3f, IntegrityCheck = "top_ok == true";
+		parameter<bool> deep_ok := PointCol(x/y/z/w/inst/a/b/c/d/q) == 3f, IntegrityCheck = "deep_ok == true";
+	}
+}

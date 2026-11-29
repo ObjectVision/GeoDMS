@@ -1,0 +1,29 @@
+// EXPECT-FAILURE: Cannot find reference in Using = "..../lookups/inner"
+// #1382: a path in a Using that starts with dots and climbs above the root from the container of the item is
+// not found. The message names the Using and the item it is on, lib/deeper/g; before #1382 it was
+// 'FollowDots: relative pathname ascended above root', naming the namespace from which the path was tried.
+// Expected: exit nonzero on /checks.
+container using_dotted_above_root_neg
+{
+	container lookups
+	{
+		container inner
+		{
+			parameter<float32> one := 1f;
+		}
+	}
+	container lib
+	{
+		container deeper
+		{
+			container g : using = "..../lookups/inner"
+			{
+				parameter<float32> v := one;
+			}
+		}
+	}
+	container checks
+	{
+		parameter<bool> g_ok := lib/deeper/g/v == 1f, IntegrityCheck = "g_ok == true";
+	}
+}

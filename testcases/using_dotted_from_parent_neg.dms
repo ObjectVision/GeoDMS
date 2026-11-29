@@ -1,0 +1,33 @@
+// EXPECT-FAILURE: Cannot find reference in Using = "../lookups/inner"
+// #1382: a path in a Using that starts with dots is read from the container of the item, also behind another
+// path. From lib/deeper, '../lookups/inner' names lib/lookups/inner, which does not exist. Before #1382 it was
+// looked up from /geometries, the namespace of the path before it, where '..' is the root, and it found
+// /lookups/inner without a message. Expected: exit nonzero on /checks.
+container using_dotted_from_parent_neg
+{
+	container geometries
+	{
+		unit<fpoint> rdc;
+	}
+	container lookups
+	{
+		container inner
+		{
+			parameter<float32> one := 1f;
+		}
+	}
+	container lib
+	{
+		container deeper
+		{
+			container g : using = "geometries;../lookups/inner"
+			{
+				parameter<float32> v := one;
+			}
+		}
+	}
+	container checks
+	{
+		parameter<bool> g_ok := lib/deeper/g/v == 1f, IntegrityCheck = "g_ok == true";
+	}
+}
