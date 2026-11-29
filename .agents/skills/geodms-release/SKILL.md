@@ -253,7 +253,13 @@ built version: interim builds in `distr\` are often never published (20.13 to 20
 and skipped; 20.16.0's notes covered everything since 20.12.0). The notes of a pre-release
 also cover everything since that full release, the pre-releases in between included, and mark
 what is new since the previous pre-release with *(new in <major>.<minor>)*: 20.28.0 to 20.30.0
-each covered everything since 20.26.0, and 20.28.0 and 20.30.0 marked what was new. Start
+each covered everything since 20.26.0, and 20.28.0 and 20.29.0 marked what was new. The notes
+of a full release mark nothing: its reader compares with the previous full release. 20.30.0, a
+full release after the pre-releases 20.28.0 and 20.29.0, has no markers and gives the pip
+install command of each package in a third column of the asset table. A full release ends with
+a rule and a link to the report of its full.py round on www.geodms.nl, which
+`C:\dev\tst\batch\publish_results.py` uploads: `[Test report](https://www.geodms.nl/tests/reports/<newest>___<oldest>.html)`,
+the name that `regression.py` gives the report, such as `20_30_0_m___16_0_5.html`. Start
 from the previous notes, check each item against the commits since the previous release tag
 (`git log v<prev>..HEAD --format='%h %s'`), and add the new work.
 
