@@ -48,22 +48,31 @@ request to one subject: two small pull requests are reviewed sooner than one lar
 ## Licence of contributions
 
 GeoDMS is licensed under the GNU General Public License, version 3 or (at your option) any later
-version ([license.txt](license.txt)). Object Vision B.V. accepts a contribution under a
-contributor licence agreement, which you sign once, before your first contribution is merged,
-and which then covers all your later contributions. Under that agreement:
+version ([license.txt](license.txt)). Object Vision B.V. accepts a contribution under the
+[contributor licence agreement](doc/contributor-licence-agreement.md), which you sign once,
+before your first contribution is merged, and which then covers all your later contributions.
+Under that agreement:
 
 - you keep the copyright of your contribution;
 - you grant Object Vision B.V. a perpetual, worldwide, non-exclusive and royalty-free licence to
-  use, modify and distribute your contribution as part of GeoDMS, under the GPL and also under
-  other licence terms, and a licence to any patent of yours that the contribution needs;
-- you confirm that the contribution is your own work, or that you have the right to submit it on
-  these terms, and, if you made it as part of your job, that your employer agrees.
+  use, modify and distribute your contribution, and a licence to any patent of yours that the
+  contribution needs;
+- Object Vision B.V. promises to license your contribution only under the GPL, version 3 or any
+  later version, or under another licence that the Open Source Initiative approves, and never
+  under proprietary terms;
+- you confirm that the contribution is your own work, and you identify any code from another
+  project in it, as described below; if you made it as part of your job, your employer signs the
+  employer section of the agreement as well, or confirms in writing that it claims no rights in
+  your contributions.
 
-A maintainer sends you the agreement when you open your first pull request; you can also ask for
-it at [info@objectvision.nl](mailto:info@objectvision.nl) beforehand.
+A maintainer sends you the agreement when you open your first pull request; you can also read it
+in this repository and sign it beforehand. Email the signed agreement to
+[info@objectvision.nl](mailto:info@objectvision.nl); a maintainer confirms when it has been
+accepted.
 
 Code taken from another project keeps its own copyright notice and must have a licence that is
-compatible with the GPL version 3. Say where it comes from in the pull request.
+compatible with the GPL version 3. Say in the pull request which code it is, where it comes from
+and under which licence; the agreement does not cover that code.
 
 ## Contributions made with AI tools
 
