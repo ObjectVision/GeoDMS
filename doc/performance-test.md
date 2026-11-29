@@ -1,6 +1,6 @@
 # Performance tests of the regression rounds, from 20.22.0 on
 
-*Status (2026-11-27): a measurement log of the full.py regression rounds from 20.22.0 on, per machine,
+*Status (2026-11-30): a measurement log of the full.py regression rounds from 20.22.0 on, per machine,
 followed by the known causes of differences between versions. The rounds of 20.20.0 and 20.21.x, which
 measured the deferral of commits and IntegrityChecks of #1259 that was removed again (a7127224f,
 92eaa7150), moved on 2026-10-06 to
@@ -2325,8 +2325,9 @@ that a round is not bisected for a cause that is already known.
 
 ## `proximity`: where the link of `Geo.dll` puts its inner loop
 
-Established on 2026-11-10 on OVSRV05 with eight kept builds; the mechanism is not measured. The commit of #1399, in
-20.30.0, took the branch and the store out of the loop; measured on 2026-11-27 on OVSRV10.
+Established on 2026-11-10 on OVSRV05 with eight kept builds; the mechanism is not measured. The first commit of #1399, in
+20.30.0, took the branch and the store out of the loop, and a second one, after 20.30.0, gave it a code section of its
+own; measured on 2026-11-27 and 2026-11-30 on OVSRV10.
 
 `proximity` goes to `CalculateClassic` (`geo/dll/src/Potential.cpp:669`), not to FFTW. Its inner loop,
 `MakeMax(*outputPtr, *dataPtr++ * *weightPtr++)` (`:725`), is 35 bytes of machine code in the Float32 form, with a
@@ -2353,14 +2354,25 @@ or 48 crosses a 64-byte boundary and an item takes 41.7 to 45.6 s; one that star
 takes 29.4 to 31.8 s. The statistics are equal in every run. So a t810 difference of 25 to 50 s between two builds before
 the commit of #1399 can be nothing but this, whatever else changed, and any edit that moved code in `Geo.dll` could flip it.
 
-From the commit of #1399 on, `CalculateClassic` keeps the result of an output cell in a local and stores it once, after all kernel
-rows, and `proximity` takes `std::max`, which MSVC compiles to `maxss`. The Float32 loop is then 28 bytes and eight
-instructions, with no branch on the data and no store; in the build of 2026-11-27 it starts at 32 mod 64 and ends within
-the same block. With the probe of #1399 on OVSRV10, three interleaved runs per build while a model was also running on the
-machine, `/prox` took 3.1 s (median) against medians of 5.2 and 5.3 s on two kept builds with the old loop at 0 and 16, and
-7.3 and 8.1 s on two with it at 32 and 48. So t810 should be faster from that commit on than on any build before it; t810
-itself has not run on it yet. Whether the new loop still depends on its place is not measured; at 48 it would cross a
-boundary, as 48 + 28 > 64.
+From `0839fb9eb`, in 20.30.0, `CalculateClassic` keeps the result of an output cell in a local and stores it once, after
+all kernel rows, and `proximity` takes `std::max`, which MSVC compiles to `maxss`. The Float32 loop is then 28 bytes and
+eight instructions, with no branch on the data and no store, but its speed still depends on its place. In the build of
+2026-11-27 it starts at 32 mod 64 and fits within one block: with the probe of #1399 on OVSRV10, while a model was also
+running on the machine, `/prox` took 3.1 s (median) against 5.2 to 8.1 s on four kept builds with the old loop. In
+20.30.0.m it starts at 48 mod 64 and runs across a block boundary. On 2026-11-30, on a quiet OVSRV10 with three interleaved
+runs per build, `/prox` took 4.46 s in 20.30.0.m against 4.68 and 6.97 s on two kept builds with the old loop at 0 and 48,
+and in a second round 4.55 s in 20.30.0.m against 4.76 s in 20.26.0.m. `Potential.cpp`, `Potential.h` and `OperPot.cpp`
+are the same in `0839fb9eb` and `v20.30.0`. So the two `proximity` items of t810, `TA_attr_km10` and `TA_rest_km10`, should
+take about as long in 20.30.0.m as in 20.26.0.m. In the `Geo.dll` of 20.30.0.g the loop starts at 48 as well.
+
+A second commit of #1399, after 20.30.0, moves the loops of `proximity` over the kernel of one output cell into
+`ProximityOfCell`, one per value type, which may not be inlined and which MSVC puts in a code section of its own, `.prox32`
+or `.prox64`. Every section of the image starts on a page boundary, so the loop sits at an offset that only that
+function's own code decides: 64 bytes, so 0 mod 64, in the build of 2026-11-30. `/prox` then took 2.82 s in the first round
+of that day and 2.92 s in the second, about 61 % of 20.26.0.m. That is not a pure test of the place: this build also calls
+a function per output cell, where 20.30.0.m runs the loop inline. t810 itself has not run on it yet. The loop can still
+move inside its section when that function or the compiler changes; `scripts\find_bytes.py` of the `geodms-perf` skill
+finds it by its bytes, and the skill describes how to give another loop a section of its own.
 
 ## FixedAlloc's free stacks: which sizes they keep, and since when
 

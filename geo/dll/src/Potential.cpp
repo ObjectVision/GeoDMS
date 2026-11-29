@@ -662,6 +662,80 @@ TileSize PotentialFftwSmooth(potential_context<A>& context, UPoint& zeroInfo, co
 }
 
 // *****************************************************************************
+//	The loops over the kernel of one output cell
+// *****************************************************************************
+
+// How fast the loop over a kernel row of proximity runs depends on where its code lies relative to the 64-byte
+// blocks in which the processor fetches code; with this loop inside CalculateClassic, that made proximity about 40 %
+// slower in some builds than in others (#1399). So the loops of proximity over the kernel of one output cell are a
+// function of their own, ProximityOfCell, which the compiler may not inline, one per value type. With MSVC each of them
+// gets a code section of its own, and every section of the image starts on a page boundary, so the function starts
+// there and its loop sits at an offset that only the function's own code decides, whatever else is in Geo.dll.
+// SumOfProducts, the loops of potentialSlow, stays inline in CalculateClassic. [[msvc::align_function]] would
+// align a function within .text, but MSVC ignores it under /GL and /LTCG, which the Release build uses (warning
+// C4736). gcc and clang align the function itself, at hotLoopAlignment.
+
+// The size in bytes of a cache line, and of the blocks in which an x86-64 processor fetches and decodes its code.
+constexpr std::size_t hotLoopAlignment = 64;
+
+#if defined(_MSC_VER)
+#define POTENTIAL_HOT_LOOP(sectionName) __declspec(noinline) __declspec(code_seg(sectionName))
+#define POTENTIAL_FORCE_INLINE __forceinline
+#else
+#define POTENTIAL_HOT_LOOP(sectionName) [[gnu::noinline, gnu::aligned(potential::impl::hotLoopAlignment)]]
+#define POTENTIAL_FORCE_INLINE [[gnu::always_inline]] inline
+#endif
+
+// The sum of the products of the data cells and the kernel cells under one output cell, over nrRows rows of nrCols
+// cells; dataStride and kernelStride are the row lengths of the data tile and of the kernel.
+template <typename T>
+inline T SumOfProducts(const T* dataPtr, SizeT dataStride, const T* kernelPtr, SizeT kernelStride, UCoordType nrRows, UCoordType nrCols)
+{
+	T resValue = 0;
+	for (; nrRows; --nrRows, dataPtr += dataStride, kernelPtr += kernelStride)
+	{
+		const T* d = dataPtr;
+		for (const T* k = kernelPtr, *kernelEnd = kernelPtr + nrCols; k != kernelEnd; ++k, ++d)
+			resValue += *d * *k;
+	}
+	return resValue;
+}
+
+// The maximum of the same products. std::max(m, v) returns (m < v) ? v : m, so a product that is Undefined (NaN)
+// never replaces the maximum, and it compiles to maxss instead of a branch. The maximum starts at 0 because StoreImpl
+// in OperPot.cpp starts each result tile at 0, copies the part that the first data tile covers and takes the max with
+// the others; a lower start would make the result depend on the tiling. The maximum stays in a register and is
+// returned once: the result buffer is an allocation of its own (AlignedArray::reserve), apart from the data tile and
+// the kernel, but the compiler cannot prove that and would store through a pointer to it inside the loop.
+template <typename T>
+POTENTIAL_FORCE_INLINE T MaxOfProducts(const T* dataPtr, SizeT dataStride, const T* kernelPtr, SizeT kernelStride, UCoordType nrRows, UCoordType nrCols)
+{
+	T resValue = 0;
+	for (; nrRows; --nrRows, dataPtr += dataStride, kernelPtr += kernelStride)
+	{
+		const T* d = dataPtr;
+		for (const T* k = kernelPtr, *kernelEnd = kernelPtr + nrCols; k != kernelEnd; ++k, ++d)
+			resValue = std::max(resValue, *d * *k);
+	}
+	return resValue;
+}
+
+POTENTIAL_HOT_LOOP(".prox32")
+Float32 ProximityOfCell(const Float32* dataPtr, SizeT dataStride, const Float32* kernelPtr, SizeT kernelStride, UCoordType nrRows, UCoordType nrCols)
+{
+	return MaxOfProducts(dataPtr, dataStride, kernelPtr, kernelStride, nrRows, nrCols);
+}
+
+POTENTIAL_HOT_LOOP(".prox64")
+Float64 ProximityOfCell(const Float64* dataPtr, SizeT dataStride, const Float64* kernelPtr, SizeT kernelStride, UCoordType nrRows, UCoordType nrCols)
+{
+	return MaxOfProducts(dataPtr, dataStride, kernelPtr, kernelStride, nrRows, nrCols);
+}
+
+#undef POTENTIAL_HOT_LOOP
+#undef POTENTIAL_FORCE_INLINE
+
+// *****************************************************************************
 //	CalculateClassic
 // *****************************************************************************
 
@@ -707,33 +781,20 @@ bool CalculateClassic(AnalysisType at,
 			dms_assert(dataColRange  .first < dataColRange  .second);
 			dms_assert(weightColRange.first < weightColRange.second);
 
-			// The result of this output cell stays in a local and is stored once, after all kernel rows. The output buffer
-			// is an allocation of its own (AlignedArray::reserve), apart from the data tile and the kernel, so no read in
-			// the loop sees what outputPtr points at; the compiler cannot prove that and would otherwise store through
-			// outputPtr inside the loop. std::max(m, v) returns (m < v) ? v : m and can compile to maxss instead of a
-			// branch (#1399). Proximity starts at 0 because StoreImpl in OperPot.cpp starts each result tile at 0, copies
-			// the part that the first data tile covers and takes the max with the others; a lower start would make the
-			// result depend on the tiling.
+			const T* dataPtr   = dataGrid  .elemptr(shp2dms_order(dataColRange  .first, dataRowRange  .first));
+			const T* weightPtr = kernelGrid.elemptr(shp2dms_order(weightColRange.first, weightRowRange.first));
+			UCoordType nrRows = weightRowRange.second - weightRowRange.first;
+
 			T resValue = 0;
-
-			for (UCoordType weightRow = weightRowRange.first, dataRowLocal = dataRowRange.first; weightRow != weightRowRange.second; ++weightRow, ++dataRowLocal)
+			switch (at)
 			{
-				const T* dataPtr   = dataGrid  .elemptr(shp2dms_order(dataColRange  .first, dataRowLocal));
-				const T* weightPtr = kernelGrid.elemptr(shp2dms_order(weightColRange.first, weightRow   ));
-				const T* weightEnd = weightPtr + weightColDiff;
-
-				switch (at)
-				{
-					case AnalysisType::PotentialSlow:
-						while (weightPtr != weightEnd)
-							resValue += *dataPtr++ * *weightPtr++;
-						break;
-					case AnalysisType::Proximity:
-						while (weightPtr != weightEnd)
-							resValue = std::max(resValue, *dataPtr++ * *weightPtr++);
-						break;
-				}
-			} // next weightRow, dataRowLocal
+				case AnalysisType::PotentialSlow:
+					resValue = SumOfProducts(dataPtr, dataSize.Col(), weightPtr, kernelSize.Col(), nrRows, weightColDiff);
+					break;
+				case AnalysisType::Proximity:
+					resValue = ProximityOfCell(dataPtr, dataSize.Col(), weightPtr, kernelSize.Col(), nrRows, weightColDiff);
+					break;
+			}
 
 			T* outputPtr = outputGrid.elemptr(shp2dms_order(outputCol, outputRow));
 			*outputPtr = resValue;

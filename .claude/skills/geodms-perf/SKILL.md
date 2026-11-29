@@ -145,6 +145,58 @@ diffed exactly, three runs per build, interleaved against a kept copy of the par
 not means, with the machine; state that the results are equal; record a change that measured no gain or
 a loss in the audit finding instead of committing it.
 
+## A hot loop whose speed depends on where its code lies
+
+How fast a short inner loop runs can depend on where its code lies relative to the 64-byte blocks in
+which an x86-64 processor fetches and decodes code. In #1399 the Float32 loop of `proximity`, 28 bytes
+long, took 4.68 s on the probe when it started at 0 mod 64 and 6.97 s when it started at 48 mod 64 and so
+ran across a block boundary, with the same source (OVSRV10, 2026-11-30). A change anywhere else in the same
+DLL moves the loop, so an operator can get tens of percent slower or faster between two builds without a
+change to its own code. Suspect this when an interleaved A/B holds up and the operator's source did not
+change between the two builds (`git diff <a> <b> -- <its files>` is empty).
+
+Where a loop lies:
+
+- `python -I scripts\find_bytes.py <dll> "<hex bytes>"` prints the section, RVA, virtual address and RVA
+  mod 64 of every match of a byte pattern in the code sections, with `??` for a byte that may vary. Take the
+  pattern from the first instructions of the loop; the docstring has the one of the Float32 proximity loop,
+  which was found at 48 in the `Geo.dll` of 20.30.0.m and 20.30.0.g.
+- `dumpbin /headers <dll>` lists the sections, and `dumpbin /disasm:nobytes /range:<va>,<va + n> <dll>`
+  shows the code (dumpbin is in `VC\Tools\MSVC\14.50.35717\bin\Hostx64\x64` of Visual Studio 18). The
+  loop starts at the target of its backward jump and ends with that jump.
+- In the `DmGeo.dll` of 20.30.0.c neither that pattern nor any short loop with a `maxss` and a `mulss` in
+  it was found, so where the loop lies in the CMake build is not known.
+
+Pinning the place, so that only the loop's own function decides it:
+
+- MSVC: put the loop in a function of its own with `__declspec(noinline) __declspec(code_seg(".name"))`,
+  one function per section. Every section of a PE image starts on a page boundary, so the function starts
+  there. With two functions in one section only the first is aligned, and their order is unspecified (it
+  changed under LTCG). A section name in an image has at most 8 characters. Write the loop itself as a
+  `__forceinline` template that the wrapper calls, so that it is compiled into the wrapper and lands in its
+  section.
+- gcc and clang: `[[gnu::noinline, gnu::aligned(64)]]` on the function aligns it within `.text`. Checked
+  with a standalone g++ 13.3 test only, not in the Linux build of GeoDMS, and not with clang.
+- The worked example is `POTENTIAL_HOT_LOOP` and `ProximityOfCell` in `geo/dll/src/Potential.cpp`, with the
+  loop at 0 mod 64 in `.prox32`. The macro is local to that file; when a second loop needs it, move it to a
+  shared header under `rtc` instead of copying it.
+- Every call of the function costs a call that the inlined loop did not, so draw the boundary around a
+  loop that does enough work per call (`ProximityOfCell` is called once per output cell and runs over the
+  whole kernel, up to 201 x 201 cells).
+
+What does not work with MSVC 14.50.35717:
+
+- `[[msvc::align_function(64)]]`, which is undocumented, aligns the function within `.text` only without
+  `/GL`. Under `/GL` and `/LTCG`, which the Release build uses (`DmsRelease.props`), the linker ignores it
+  with warning C4736, whose text says that `/Gy` was not specified although the compile had `/Gy`.
+- `__declspec(align(64))` and `alignas(64)` on a function give error C2024, `__declspec(align_function(64))`
+  gives C2485, and `__declspec(dllexport)` does not change the alignment.
+- `/SECTION:.name,ER,ALIGN=64` is refused for a DLL (LNK1137, with LNK4108); `ALIGN=4096` is accepted and
+  changes nothing.
+
+Measure the result as any operator change, with the interleaved probe, against the parent build and,
+where one is kept, against a build with the loop at a bad place, and compare the statistics of every run.
+
 ## Where findings go
 
 - `doc/performance-test.md`: the rounds, per machine under `## Results (<machine>), <version>`, and what
