@@ -2554,15 +2554,16 @@ struct FixWindingOrderOperator : public AbstrUnaryPolygonOperator
 	}
 };
 
-// fix_polygon: fix_winding_order, and then GEOS MakeValid for whatever is still invalid.
+// fix_polygon: fix_winding_order, and then the GEOS repair of clean_geos_geometry (the structure
+// method) for whatever is still invalid.
 //
 // A single operator rather than geos_polygon(fix_winding_order(g)) in configuration, for two
-// reasons. The nesting pass already knows which features are invalid, so MakeValid runs only on
+// reasons. The nesting pass already knows which features are invalid, so the repair runs only on
 // those instead of on every row. And it cleans an in-memory geometry that has already been given
 // the right ring roles, so it never re-reads the point sequence through geos_create_polygons.
 //
 // This one does move coordinates - that is the point - so it is restricted to dpoint like the rest
-// of the geos family: MakeValid introduces intersection points that an integer coordinate grid
+// of the geos family: the repair introduces intersection points that an integer coordinate grid
 // cannot represent, and truncating them back could produce new invalid geometry.
 template <typename P>
 struct FixPolygonOperator : public AbstrUnaryPolygonOperator

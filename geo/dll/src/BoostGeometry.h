@@ -409,13 +409,12 @@ void assign_multi_polygon(bg_multi_polygon_t& resMP, SA_ConstReference<DmsPointT
 	resMP.clear();
 
 	SA_ConstRingIterator<DmsPointType>
-		ri(polyRef, 0),
+		rb(polyRef, 0),
 		re(polyRef, -1);
-	if (ri == re)
+	if (rb == re)
 		return;
-	bool outerOrientation = true;
-	bool isFirstRing = true;
-	for (; ri != re; ++ri, isFirstRing = false)
+
+	auto assignCleanRing = [&helperRing](SA_ConstRingIterator<DmsPointType> ri) -> bool
 	{
 		auto currRing = *ri;
 		auto ringBegin = currRing.begin(), ringEnd = currRing.end();
@@ -424,22 +423,49 @@ void assign_multi_polygon(bg_multi_polygon_t& resMP, SA_ConstReference<DmsPointT
 			--ringEnd; // skip last point if it is the same as the first point, as clean() closes the ring below anyway
 
 		helperRing.assign(ringBegin, ringEnd);
-		if (!clean(helperRing))
-		{
+		return clean(helperRing);
+	};
+
+	// The ring with the largest area decides what "outer" means for this feature, as in
+	// geos_create_polygons, which explains why (issues #1212 and #1390): a ring wound like it opens a
+	// polygon, a ring wound the other way is a hole of the polygon before it, or of the first polygon
+	// when it comes before every outer ring. The rings are cleaned twice, once to find that ring and
+	// once to assign them, so that no copy of each ring has to be kept.
+	bool outerOrientation = true;
+	double largestArea = -1.0;
+	for (auto ri = rb; ri != re; ++ri)
+	{
+		if (!assignCleanRing(ri))
 			continue;
+		double ringArea = boost::geometry::area(helperRing);
+		if (std::abs(ringArea) > largestArea)
+		{
+			largestArea = std::abs(ringArea);
+			outerOrientation = (ringArea > 0);
 		}
+	}
+	if (largestArea < 0.0)
+		return; // no ring survived cleaning
+
+	helperPolygon.clear();
+	for (auto ri = rb; ri != re; ++ri)
+	{
+		if (!assignCleanRing(ri))
+			continue;
 
 		assert(helperRing.begin() != helperRing.end());
 		assert(helperRing.begin()[0] == helperRing.end()[-1]); // closed ?
 		bool currOrientation = (boost::geometry::area(helperRing) > 0);
-		if (isFirstRing || currOrientation == outerOrientation)
+		if (currOrientation == outerOrientation)
 		{
-			if (!isFirstRing && !helperPolygon.outer().empty())
+			if (!helperPolygon.outer().empty())
+			{
 				resMP.emplace_back(std::move(helperPolygon));
-			helperPolygon.clear(); assert(helperPolygon.outer().empty() && helperPolygon.inners().empty());
+				helperPolygon.clear();
+			}
+			assert(helperPolygon.outer().empty()); // the holes that came before the first outer ring stay
 
 			helperPolygon.outer().swap(helperRing);	// swap is faster than assign
-			outerOrientation = currOrientation;
 
 			// skip outer rings that intersect with a previous outer ring if innerRings are skipped
 			if (!mustInsertInnerRings)
@@ -546,7 +572,7 @@ bg_multi_polygon_t clean_bg_geometry(Geometry&& input)
 		return output;
 
 	// A second round: dropping degenerate rings in the first pass can expose geometry that
-	// MakeValid is able to settle now.
+	// the GEOS repair (clean_geos_geometry) is able to settle now.
 	reportF(SeverityTypeID::ST_Warning, "fix_bg_polygons_with_GEOS did not settle because \"{}\"; retrying.", reason2);
 
 	output = fix_bg_polygons_with_GEOS(std::move(output));

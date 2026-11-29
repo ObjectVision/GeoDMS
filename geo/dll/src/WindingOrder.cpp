@@ -35,7 +35,7 @@ namespace
 	tl_oper::inst_tuple_templ<typelists::points, FixWindingOrderOperator> fixWindingOrderOperators(grFix_winding_order);
 	tl_oper::inst_tuple_templ<typelists::points, HasCorrectWindingOperator> hasCorrectWindingOperators(grHas_correct_winding);
 
-	// fix_polygon runs MakeValid, which introduces intersection points an integer coordinate grid
+	// fix_polygon runs the GEOS repair, which introduces intersection points an integer coordinate grid
 	// cannot hold, so it stays on dpoint like the rest of the geos family.
 	tl_oper::inst_tuple_templ<tl::type_list<DPoint>, FixPolygonOperator> fixPolygonOperators(grFix_polygon);
 }

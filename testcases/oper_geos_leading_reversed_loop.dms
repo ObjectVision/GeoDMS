@@ -1,0 +1,81 @@
+// Regression for issue #1390, second part: the geos_ and bg_ readers took the first ring of a
+// polygon as the measure of what is outer, so a ring that starts with a small loop wound the other
+// way, which simplification can produce, came out as that loop with the rest of the ring as a hole in
+// it. GEOS finds such a polygon invalid, and the repair, outer ring minus holes, then left nothing;
+// in examples\grid_to_polygon.dms two buurten lost 21.1 and 2.5 km2 that way. The readers now take
+// the ring with the largest area as the measure, which is always an outer ring.
+//
+// The operand is one sequence that starts at (0, 0) with a loop of 1.5, counter-clockwise, and
+// returns to (0, 0), and then runs clockwise around a square of 10 x 10 back to (0, 0). GeoDMS
+// splits a sequence into rings at each return to its first point, so it reads two rings: the loop
+// and the square. The loop lies inside the square and touches it at (0, 0) only, so it is a valid
+// hole, and the right area is 100 - 1.5 = 98.5, which is also what area() gives. Read the old way,
+// geos_union_polygon of the operand alone gave -98.5, and once the repair took the outer ring as
+// given, geos_difference and geos_intersect gave 0, and geos_union and bg_union lost the operand. The second polygon, a square of 1 far away,
+// makes geos_union_polygon fold two operands. Expected: exit 0 on /checks.
+container oper_geos_leading_reversed_loop
+{
+	unit<uint32> Solo : nrofrows = 1;
+
+	unit<uint32> LoopPt : nrofrows = 8
+	{
+		//                       loop, counter-clockwise | square, clockwise
+		attribute<float64> x : [ 0, 2, 1, 0,              0, 10, 10, 0 ];
+		attribute<float64> y : [ 0, 1, 2, 0,             10, 10,  0, 0 ];
+		attribute<Solo>    seq := const(0, ., Solo);
+		attribute<uint32>  ord := id(.);
+	}
+	unit<uint32> SqPt : nrofrows = 5
+	{
+		attribute<float64> x : [ 200, 200, 201, 201, 200 ];
+		attribute<float64> y : [   0,   1,   1,   0,   0 ];
+		attribute<Solo>    seq := const(0, ., Solo);
+		attribute<uint32>  ord := id(.);
+	}
+	unit<uint32> FramePt : nrofrows = 5
+	{
+		attribute<float64> x : [ 0,  0, 10, 10, 0 ];
+		attribute<float64> y : [ 0, 10, 10,  0, 0 ];
+		attribute<Solo>    seq := const(0, ., Solo);
+		attribute<uint32>  ord := id(.);
+	}
+	attribute<dpoint> loop  (Solo, polygon) := points2polygon(point_xy(LoopPt/x,  LoopPt/y,  dpoint), LoopPt/seq,  LoopPt/ord);
+	attribute<dpoint> sq    (Solo, polygon) := points2polygon(point_xy(SqPt/x,    SqPt/y,    dpoint), SqPt/seq,    SqPt/ord);
+	attribute<dpoint> frame (Solo, polygon) := points2polygon(point_xy(FramePt/x, FramePt/y, dpoint), FramePt/seq, FramePt/ord);
+
+	unit<uint32> Both := union_unit(Solo, Solo)
+	{
+		attribute<dpoint> geometry (polygon) := union_data(., loop, sq);
+	}
+
+	container checks
+	{
+		// the operand as read by area(): the square minus the loop
+		parameter<float64> a_loop := sum(area(loop, float64));
+		parameter<bool>    loop_ok := abs(a_loop - 98.5) < 1e-6, IntegrityCheck = "loop_ok == true";
+
+		// the operand alone, read and written back by the geos_ reader without a repair
+		parameter<float64> a_union_polygon_1 := sum(area(geos_union_polygon(loop, const(0, Solo, Solo)), float64));
+		parameter<bool>    union_polygon_1_ok := abs(a_union_polygon_1 - 98.5) < 1e-6, IntegrityCheck = "union_polygon_1_ok == true";
+
+		parameter<float64> a_union_polygon := area(geos_union_polygon(Both/geometry), float64);
+		parameter<bool>    union_polygon_ok := abs(a_union_polygon - 99.5) < 1e-6, IntegrityCheck = "union_polygon_ok == true";
+
+		parameter<float64> a_union := sum(area(geos_union(loop, sq), float64));
+		parameter<bool>    union_ok := abs(a_union - 99.5) < 1e-6, IntegrityCheck = "union_ok == true";
+
+		parameter<float64> a_intersect := sum(area(geos_intersect(loop, frame), float64));
+		parameter<bool>    intersect_ok := abs(a_intersect - 98.5) < 1e-6, IntegrityCheck = "intersect_ok == true";
+
+		parameter<float64> a_difference := sum(area(geos_difference(loop, sq), float64));
+		parameter<bool>    difference_ok := abs(a_difference - 98.5) < 1e-6, IntegrityCheck = "difference_ok == true";
+
+		// the bg_ reader, whose invalid operands go to the same GEOS repair
+		parameter<float64> a_bg_union := sum(area(bg_union(loop, sq), float64));
+		parameter<bool>    bg_union_ok := abs(a_bg_union - 99.5) < 1e-6, IntegrityCheck = "bg_union_ok == true";
+
+		// dms_union_polygon reads the rings even-odd, where the loop is a hole whichever way it runs
+		parameter<float64> a_dms_union_polygon := area(dms_union_polygon(Both/geometry), float64);
+		parameter<bool>    dms_union_polygon_ok := abs(a_dms_union_polygon - 99.5) < 1e-6, IntegrityCheck = "dms_union_polygon_ok == true";
+	}
+}

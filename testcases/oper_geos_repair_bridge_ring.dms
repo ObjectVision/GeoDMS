@@ -1,0 +1,79 @@
+// Regression for issue #1390: the geos_ operators repaired an invalid operand with the linework
+// method of GEOS MakeValid, which nodes all rings into one set of lines and rebuilds the polygons
+// from it. A stretch that a ring runs along twice, once each way, cancels out in the polygon itself,
+// but becomes a single line in that set, and when it closes off an area, the repair fills it. On a
+// layer of the PBL restriction set, a polygon of 33,207 ha came back as 201,362 ha. The operand is
+// now repaired with the structure method (GEOS GeometryFixer), which keeps the outer ring as the
+// shell and subtracts the holes, so a repaired operand never covers more than its rings say.
+//
+// The operand is a U, 100 x 100 with a bay of 40 x 70 cut out of the top (7200), with one hole
+// (inner ring) that consists of two small loops of 10 near the corners of the bay, joined by the
+// mouth of the bay, from (30, 100) to (70, 100), which the hole runs along there and back. The ring
+// touches itself at both ends of that stretch, as the ring in the issue did ("Ring
+// Self-intersection"). The right area is 7200 - 2 x 10 = 7180; the linework repair gave 9980, with
+// the bay of 2800 filled. The second polygon, a square of 1 far away, makes geos_union_polygon fold
+// two operands, which is where the repair runs. Expected: exit 0 on /checks.
+container oper_geos_repair_bridge_ring
+{
+	unit<uint32> Solo : nrofrows = 1;
+
+	unit<uint32> BayPt : nrofrows = 19
+	{
+		//                       shell, clockwise                           | hole: loop, mouth, loop, mouth back, counter-clockwise | back to the shell
+		attribute<float64> x : [ 0,   0,  30, 30, 70,  70, 100, 100, 0,     25,  30,  70, 75, 75,  70,  30, 25, 25,     0 ];
+		attribute<float64> y : [ 0, 100, 100, 30, 30, 100, 100,   0, 0,     95, 100, 100, 95, 99, 100, 100, 99, 95,     0 ];
+		attribute<Solo>    seq := const(0, ., Solo);
+		attribute<uint32>  ord := id(.);
+	}
+	unit<uint32> SqPt : nrofrows = 5
+	{
+		attribute<float64> x : [ 200, 200, 201, 201, 200 ];
+		attribute<float64> y : [   0,   1,   1,   0,   0 ];
+		attribute<Solo>    seq := const(0, ., Solo);
+		attribute<uint32>  ord := id(.);
+	}
+	unit<uint32> FramePt : nrofrows = 5
+	{
+		attribute<float64> x : [ 0,   0, 100, 100, 0 ];
+		attribute<float64> y : [ 0, 100, 100,   0, 0 ];
+		attribute<Solo>    seq := const(0, ., Solo);
+		attribute<uint32>  ord := id(.);
+	}
+	attribute<dpoint> bay   (Solo, polygon) := points2polygon(point_xy(BayPt/x,   BayPt/y,   dpoint), BayPt/seq,   BayPt/ord);
+	attribute<dpoint> sq    (Solo, polygon) := points2polygon(point_xy(SqPt/x,    SqPt/y,    dpoint), SqPt/seq,    SqPt/ord);
+	attribute<dpoint> frame (Solo, polygon) := points2polygon(point_xy(FramePt/x, FramePt/y, dpoint), FramePt/seq, FramePt/ord);
+
+	unit<uint32> Both := union_unit(Solo, Solo)
+	{
+		attribute<dpoint> geometry (polygon) := union_data(., bay, sq);
+	}
+
+	container checks
+	{
+		// the operand as read: the U minus the two loops
+		parameter<float64> a_bay := sum(area(bay, float64));
+		parameter<bool>    bay_ok := abs(a_bay - 7180.0) < 1e-6, IntegrityCheck = "bay_ok == true";
+
+		// the dissolve of the issue: the U and the square
+		parameter<float64> a_union_polygon := area(geos_union_polygon(Both/geometry), float64);
+		parameter<bool>    union_polygon_ok := abs(a_union_polygon - 7181.0) < 1e-6, IntegrityCheck = "union_polygon_ok == true";
+
+		// the binary operators share the repair
+		parameter<float64> a_union := sum(area(geos_union(bay, sq), float64));
+		parameter<bool>    union_ok := abs(a_union - 7181.0) < 1e-6, IntegrityCheck = "union_ok == true";
+
+		parameter<float64> a_intersect := sum(area(geos_intersect(bay, frame), float64));
+		parameter<bool>    intersect_ok := abs(a_intersect - 7180.0) < 1e-6, IntegrityCheck = "intersect_ok == true";
+
+		parameter<float64> a_difference := sum(area(geos_difference(bay, sq), float64));
+		parameter<bool>    difference_ok := abs(a_difference - 7180.0) < 1e-6, IntegrityCheck = "difference_ok == true";
+
+		// fix_polygon repairs with the same function
+		parameter<float64> a_fixed := sum(area(fix_polygon(bay), float64));
+		parameter<bool>    fixed_ok := abs(a_fixed - 7180.0) < 1e-6, IntegrityCheck = "fixed_ok == true";
+
+		// dms_union_polygon reads the rings even-odd, where the stretch run twice cancels out
+		parameter<float64> a_dms_union_polygon := area(dms_union_polygon(Both/geometry), float64);
+		parameter<bool>    dms_union_polygon_ok := abs(a_dms_union_polygon - 7181.0) < 1e-6, IntegrityCheck = "dms_union_polygon_ok == true";
+	}
+}

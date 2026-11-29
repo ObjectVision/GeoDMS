@@ -26,7 +26,9 @@
 #include <geos/algorithm/Orientation.h>
 #include <geos/operation/polygonize/Polygonizer.h>
 #include <geos/operation/valid/IsValidOp.h>
-#include <geos/operation/valid/MakeValid.h>
+#if GEOS_VERSION_MAJOR > 3 || GEOS_VERSION_MINOR >= 10
+#include <geos/geom/util/GeometryFixer.h>
+#endif
 #include <geos/algorithm/Area.h>
 #include <geos/algorithm/locate/IndexedPointInAreaLocator.h>
 #if GEOS_VERSION_MAJOR == 3 && GEOS_VERSION_MINOR < 12
@@ -156,54 +158,68 @@ auto geos_create_polygons(SA_ConstReference<DmsPointType> polyRef, bool mustInse
 	if (ri == re)
 		return {};
 
-	std::vector< std::unique_ptr<geos::geom::Polygon>> resPolygons;
-	std::unique_ptr<geos::geom::LinearRing> currRing;
-	std::vector< std::unique_ptr<geos::geom::LinearRing>> currInnerRings;
-
 	geos_create_linear_ring_helper_data<DmsPointType> tmpRingData;
 
-	bool isFirstRing = true;
-	bool outerOrientationCW = true;
+	struct ring_info { std::unique_ptr<geos::geom::LinearRing> ring; bool isCW; };
+	std::vector<ring_info> rings;
+	std::size_t largestRing = 0;
+	double largestArea = -1.0;
 
 	for (; ri != re; ++ri)
 	{
 		auto helperRing = geos_create_linear_ring((*ri).begin(), (*ri).end(), tmpRingData);
 		if (helperRing.get() == nullptr)
 			continue;
-
-		bool currOrientationCW = !geos::algorithm::Orientation::isCCW(helperRing->getCoordinatesRO());
-
-		// The first ring that survives defines what "outer" means for THIS feature: a ring wound the
-		// other way is a hole, a ring wound like it opens the next polygon. That is the rule that
-		// assign_multi_polygon already uses on the boost side. Deciding it in ABSOLUTE terms - outer
-		// iff clockwise - dropped the shell of a uniformly counter-clockwise feature, which is what a
-		// source listing coordinates in latitude/longitude order gives you: the shell was skipped
-		// while isFirstRing was still true, so the next ring, a lake, was promoted to shell and the
-		// geometry came out with the wrong area and no complaint (issue #1212). normalize() below
-		// still hands the caller clockwise shells, so a flipped input does not reach the result.
-		// A feature whose rings are only PARTLY flipped is beyond any orientation rule; roles derived
-		// from NESTING live in geos_polygons_by_nesting below, at a containment test per ring, which
-		// is why fix_winding_order keeps them out of the readers.
-		if (isFirstRing || currOrientationCW == outerOrientationCW)
+		const auto* coords = helperRing->getCoordinatesRO();
+		double ringArea = geos::algorithm::Area::ofRing(coords);
+		if (ringArea > largestArea)
 		{
-			if (currRing && !currRing->isEmpty())
-				resPolygons.emplace_back(geos_factory()->createPolygon(std::move(currRing), std::move(currInnerRings)));
+			largestArea = ringArea;
+			largestRing = rings.size();
+		}
+		rings.push_back({ std::move(helperRing), !geos::algorithm::Orientation::isCCW(coords) });
+	}
+	if (rings.empty())
+		return {};
 
-			currInnerRings.clear();
-			currRing = std::move( helperRing );
-			outerOrientationCW = currOrientationCW;
-			isFirstRing = false;
+	// The ring with the largest area defines what "outer" means for THIS feature: a ring wound like it
+	// opens the next polygon, a ring wound the other way is a hole of the polygon before it, or of the
+	// first polygon when it comes before every shell. A hole lies inside a shell and is therefore
+	// smaller than that shell, so the largest ring of a feature is always a shell, whichever way the
+	// source winds its rings.
+	// Deciding it in ABSOLUTE terms (outer iff clockwise) dropped the shell of a uniformly
+	// counter-clockwise feature, which is what a source listing coordinates in latitude/longitude
+	// order gives you (issue #1212). Taking the FIRST ring as the measure, as this reader did after
+	// #1212 and as assign_multi_polygon on the boost side still does, made a small reversed loop at
+	// the start of a ring the shell and the rest of that ring a hole in it. A simplified ring can
+	// start that way (Grid2Poly gives such rings), and the repair of such a polygon, its outer ring
+	// minus its holes, then left nothing (issue #1390).
+	// normalize() below hands the caller clockwise shells, so a flipped input does not reach the
+	// result. A feature whose rings are only PARTLY flipped is beyond any orientation rule; roles
+	// derived from NESTING live in geos_polygons_by_nesting below, at a containment test per ring,
+	// which is why fix_winding_order keeps them out of the readers.
+	const bool outerOrientationCW = rings[largestRing].isCW;
+
+	std::vector< std::unique_ptr<geos::geom::Polygon>> resPolygons;
+	std::unique_ptr<geos::geom::LinearRing> currRing;
+	std::vector< std::unique_ptr<geos::geom::LinearRing>> currInnerRings;
+
+	for (auto& ringInfo : rings)
+	{
+		if (ringInfo.isCW == outerOrientationCW)
+		{
+			if (currRing)
+			{
+				resPolygons.emplace_back(geos_factory()->createPolygon(std::move(currRing), std::move(currInnerRings)));
+				currInnerRings.clear();
+			}
+			currRing = std::move(ringInfo.ring);
 		}
 		else if (mustInsertInnerRings)
-		{
-			currInnerRings.emplace_back(std::move(helperRing));
-		}
+			currInnerRings.emplace_back(std::move(ringInfo.ring));
 	}
-	if (currRing && !currRing->isEmpty())
-		resPolygons.emplace_back(geos_factory()->createPolygon(std::move(currRing), std::move(currInnerRings)));
-
-	if (resPolygons.empty())
-		return {};
+	assert(currRing); // the largest ring is a shell
+	resPolygons.emplace_back(geos_factory()->createPolygon(std::move(currRing), std::move(currInnerRings)));
 
 	if (resPolygons.size() == 1)
 	{
@@ -891,28 +907,107 @@ struct geos_sym_difference_base {
 	}
 };
 
-inline void checkAndReportValidity(const geos::geom::Geometry* input)
+// *****************************************************************************
+//	repairing an invalid polygon (issue #1390)
+// *****************************************************************************
+
+// A polygon that GEOS finds invalid is repaired by the structure method, the one that
+// GEOSMakeValidWithParams calls GEOS_MAKE_VALID_STRUCTURE: every outer ring is repaired as a
+// shell, every inner ring as a hole, and the holes are subtracted from the shells. So the repair
+// never covers more than the outer rings do and never keeps what a hole takes out, whatever is
+// wrong with the rings.
+//
+// The linework method, geos::operation::valid::MakeValid, lacks that property, which is why it is
+// not used. It nodes all rings into one set of lines and rebuilds the faces from that set, each
+// face in or out by how deep it is nested. A stretch that a ring runs along twice, once each way,
+// cancels out in the polygon but becomes a single line of that set, and where such a line closes
+// off an area, the linework repair fills it (#1390). testcases/oper_geos_repair_bridge_ring.dms
+// shows it with a hole of eight points.
+
+#if GEOS_VERSION_MAJOR == 3 && GEOS_VERSION_MINOR < 10
+
+// GEOS before 3.10, the one that the GLOBIO flavour links, has no GeometryFixer. This is the
+// polygon part of it, made of the operations that GEOS 3.9 has. A ring is repaired by buffer(0) in
+// both orientations and the union of the two, because buffer(0) keeps only the lobes of a
+// self-crossing ring that run the way the ring as a whole runs.
+inline auto geos_fix_ring(const geos::geom::LinearRing* ring) -> std::unique_ptr<geos::geom::Geometry>
 {
-	geos::operation::valid::IsValidOp validator(input);
-	if (validator.isValid())
-		return;
-	auto* err = validator.getValidationError();
-	if (!err)
-		return;
-	auto coord = err->getCoordinate();
-	reportF(SeverityTypeID::ST_Warning, "GEOS fix failed. fail-reason=\"{}\" at ({:f}, {:f})."
-		, err->getMessage(), coord.x, coord.y);
+	std::unique_ptr<geos::geom::Polygon> poly(geos_factory()->createPolygon(*ring, {}));
+	auto forward  = poly->buffer(0);
+	auto backward = poly->reverse()->buffer(0);
+	return forward->Union(backward.get());
 }
 
+inline auto geos_fix_polygon_structure(const geos::geom::Polygon* poly) -> std::unique_ptr<geos::geom::Geometry>
+{
+	auto result = geos_fix_ring(poly->getExteriorRing());
+	if (result->isEmpty())
+		return result;
+
+	std::unique_ptr<geos::geom::Geometry> holes;
+	for (std::size_t i = 0, n = poly->getNumInteriorRing(); i != n; ++i)
+	{
+		auto hole = geos_fix_ring(poly->getInteriorRingN(i));
+		holes = holes ? holes->Union(hole.get()) : std::move(hole);
+	}
+	if (holes && !holes->isEmpty())
+		result = result->difference(holes.get());
+	return result;
+}
+
+inline auto geos_fix_structure(const geos::geom::Geometry* input) -> std::unique_ptr<geos::geom::Geometry>
+{
+	std::unique_ptr<geos::geom::Geometry> result;
+	for (std::size_t i = 0, n = input->getNumGeometries(); i != n; ++i)
+	{
+		// the operators that repair take polygons; anything else in a collection has no area to keep
+		auto poly = dynamic_cast<const geos::geom::Polygon*>(input->getGeometryN(i));
+		if (!poly)
+			continue;
+		auto part = geos_fix_polygon_structure(poly);
+		result = result ? result->Union(part.get()) : std::move(part);
+	}
+	if (!result)
+		return geos_factory()->createMultiPolygon();
+	return result;
+}
+
+#else
+
+inline auto geos_fix_structure(const geos::geom::Geometry* input) -> std::unique_ptr<geos::geom::Geometry>
+{
+	return geos::geom::util::GeometryFixer::fix(input);
+}
+
+#endif
+
+// Repairs an invalid polygon, with a warning that says what GEOS found wrong and where. The
+// repair is valid by construction; should it not be, the operation stops with an error rather
+// than go on with a shape that nothing guarantees.
 inline auto clean_geos_geometry(const geos::geom::Geometry* input) -> std::unique_ptr<geos::geom::Geometry>
 {
-	checkAndReportValidity(input);
+	assert(input);
+	geos::operation::valid::IsValidOp inputValidator(input);
+	if (!inputValidator.isValid())
+		if (auto* err = inputValidator.getValidationError())
+		{
+			auto coord = err->getCoordinate();
+			reportF(SeverityTypeID::ST_Warning, "GEOS repairs an invalid polygon: \"{}\" at ({:f}, {:f})."
+				, err->getMessage(), coord.x, coord.y);
+		}
 
-	geos::operation::valid::MakeValid fixer;
-	std::unique_ptr<geos::geom::Geometry> output = fixer.build(input);
+	auto output = geos_fix_structure(input);
 
-	checkAndReportValidity(output.get());
-
+	geos::operation::valid::IsValidOp outputValidator(output.get());
+	if (!outputValidator.isValid())
+	{
+		auto* err = outputValidator.getValidationError();
+		if (!err)
+			throwDmsErrF("GEOS could not repair an invalid polygon: the repaired polygon is still invalid.");
+		auto coord = err->getCoordinate();
+		throwDmsErrF("GEOS could not repair an invalid polygon: the repaired polygon still has \"{}\" at ({:f}, {:f})."
+			, err->getMessage(), coord.x, coord.y);
+	}
 	return output;
 }
 

@@ -150,7 +150,7 @@ auto geos_point_to_bg(const geos::geom::Coordinate& c) -> DPoint
 	return shp2dms_order(c.x, c.y);
 }
 
-// Rings that come back from GEOS (in particular from MakeValid) can be degenerate: collapsed
+// Rings that come back from GEOS (in particular from its repair) can be degenerate: collapsed
 // slivers, spikes and 'there and back' rings with a zero signed area. boost::geometry rejects
 // those with failure_wrong_topological_dimension (fewer than 4 distinct consecutive points) or
 // failure_wrong_orientation (ring_area not STRICTLY positive for an outer / negative for an
@@ -266,7 +266,7 @@ auto bg_from_geos_geometry(const geos::geom::Geometry* geometry) -> bg_multi_pol
 }
 
 
-// Full wrapper: fix Boost MultiPolygon using GEOSMakeValid
+// Full wrapper: fix Boost MultiPolygon using the GEOS repair of clean_geos_geometry
 auto fix_bg_polygons_with_GEOS(bg_multi_polygon_t&& input) -> bg_multi_polygon_t
 {
 	geos_create_linear_ring_helper_data<DPoint> tmp;
@@ -276,7 +276,7 @@ auto fix_bg_polygons_with_GEOS(bg_multi_polygon_t&& input) -> bg_multi_polygon_t
 		? bg_from_geos_mp(raw_input.get())
 		: bg_from_geos_geometry(clean_geos_geometry(raw_input.get()).get());
 
-	// GEOS validity ignores ring orientation and MakeValid output is not normalized, so restore
+	// GEOS validity ignores ring orientation and the repair output is not normalized, so restore
 	// the clockwise-outer / counterclockwise-inner order that boost::geometry requires (#1176).
 	fixWindingOrders(result);
 
