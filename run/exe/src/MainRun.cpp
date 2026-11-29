@@ -23,6 +23,7 @@
 #include "utl/Registry.h"
 #include "utl/scoped_exit.h"
 #include "utl/splitPath.h"
+#include "utl/RestrictedMode.h"
 #include "act/MainThread.h" // SetMainThreadID
 #include "xct/DmsException.h"
 
@@ -87,7 +88,7 @@ static void InstallHeadlessAssertHandlerIfNoDebugger()
 
 // ============== Main
 
-enum class itemCmd { commit, statistics, histogram, list, valueinfo };
+enum class itemCmd { commit, statistics, histogram, valueinfo };
 
 // Headless counterpart of the GUI's Value Info page (#612): render the same explanation for one
 // element of a data item, so that what that page says about a value -- in particular why it has no
@@ -175,7 +176,8 @@ static void DMS_CONV ReportFunctionDefinitionCheck(ClientHandle /*clientHandle*/
 // RTC_ParseRegStatusFlag, which owns the status-flag letters; the wiki page carries the full table.
 static void ReportUsage(std::ostream& out)
 {
-	out << "To (re)calculate a resulting item use:\n\n"
+	out << "GeoDmsRun of " << DMS_GetVersion() << "\n\n" // #1356: the MCP server reads the version here
+		<< "To (re)calculate a resulting item use:\n\n"
 		<< "   GeoDmsRun.exe [/L<LogFile>] [/S<X> /C<X> ...] <ConfigFile.dms> [<Item>|@<command> ...]\n\n"
 		<< "  /L<LogFile>   write a log file; must be the first argument\n"
 		<< "  /S<X>, /C<X>  set resp. clear status flag <X>; before the configuration file name.\n"
@@ -184,8 +186,10 @@ static void ReportUsage(std::ostream& out)
 		<< "  <Item>        tree item to update; results are committed to the storages configured\n"
 		<< "                for it. Naming a container updates its whole subtree\n"
 		<< "  @<command>    action for the items that follow: @commit (the default), @statistics,\n"
-		<< "                @valueinfo <row>, @sourcedescr <item>, @checkfunctions,\n"
-		<< "                @dumpconfig <file>, @file <file>\n\n"
+		<< "                @valueinfo <row>, @sourcedescr <item>, @list <depth> <item>,\n"
+		<< "                @checkfunctions, @dumpconfig <file>, @file <file>\n\n"
+		<< "With GEODMS_RestrictedMode=1 in its environment, a run executes no command line and writes\n"
+		<< "only in its LocalData folder and in the folder of GEODMS_directories_ExportDir.\n\n"
 		<< "for the complete list of options and status flags, see\n"
 		<< "https://github.com/ObjectVision/GeoDMS/wiki/Command-line-options\n\n";
 }
@@ -204,6 +208,155 @@ static bool ReportIfFailed(const TreeItem* item)
 		std::lock_guard lock(s_ConsoleSection);
 		std::cerr << std::endl << "Failure: " << fr->GetAsText() << std::endl;
 	}
+	return true;
+}
+
+// #1356: @list <depth> <item> lists the item and the items below it, down to <depth> levels, one line
+// of JSON per item, for a client that reads the tree without the GUI, such as the MCP server in
+// python/mcp. Meta-level, like @sourcedescr: the meta info of each item is updated, which is what
+// tells its domain unit and values unit, but no data is calculated and no storage is written. An
+// item whose meta info fails is listed with the reason. '/' names the root, which lists the whole tree.
+static void AppendJsonString(std::string& out, CharPtr s)
+{
+	out += '"';
+	for (; *s; ++s)
+	{
+		auto c = static_cast<unsigned char>(*s);
+		switch (c)
+		{
+		case '"':  out += "\\\""; break;
+		case '\\': out += "\\\\"; break;
+		case '\n': out += "\\n"; break;
+		case '\r': out += "\\r"; break;
+		case '\t': out += "\\t"; break;
+		default:
+			if (c < 0x20)
+			{
+				static const char hex[] = "0123456789abcdef";
+				out += "\\u00"; out += hex[c >> 4]; out += hex[c & 0xF];
+			}
+			else
+				out += char(c); // UTF-8 passes as it is
+		}
+	}
+	out += '"';
+}
+
+static void AppendJsonField(std::string& line, CharPtr key, const SharedStr& value)
+{
+	if (value.empty())
+		return;
+	line += ",\""; line += key; line += "\":";
+	AppendJsonString(line, value.c_str());
+}
+
+static SharedStr ListUnitName(const AbstrUnit* unit)
+{
+	if (!unit)
+		return {};
+	if (unit->IsDefaultUnit())
+		return SharedStr(unit->GetValueType()->GetNameID());
+	return unit->GetFullName();
+}
+
+static CharPtr ListKind(const TreeItem* item)
+{
+	if (item->IsFunctionItem())
+		return "function";
+	if (item->IsTemplate())
+		return "template";
+	if (IsDataItem(item))
+		return AsDataItem(item)->HasVoidDomainAsWritten() ? "parameter" : "attribute";
+	if (IsUnit(item))
+		return "unit";
+	return "container";
+}
+
+static std::string ListLine(const TreeItem* root, const TreeItem* item)
+{
+	SharedStr valueType, domainUnit, valuesUnit, expr, fail;
+	try
+	{
+		if (!item->IsFunctionItem() && !item->IsTemplate() && !item->InTemplate()) // a body is not instantiated
+		{
+			if (IsDataItem(item))
+			{
+				auto adi = AsDataItem(item);
+				if (auto avu = adi->GetAbstrValuesUnit())
+				{
+					valueType = SharedStr(avu->GetValueType()->GetNameID());
+					valuesUnit = ListUnitName(avu);
+				}
+				domainUnit = ListUnitName(adi->GetAbstrDomainUnit());
+			}
+			else if (IsUnit(item))
+				valueType = SharedStr(AsUnit(item)->GetValueType()->GetNameID());
+		}
+		expr = item->GetExpr();
+	}
+	catch (...)
+	{
+		fail = catchException(false)->GetAsText();
+	}
+	if (fail.empty() && item->IsFailed())
+		if (auto fr = item->GetFailReason())
+			fail = fr->GetAsText();
+
+	std::string line = "{\"path\":";
+	AppendJsonString(line, item == root ? "/" : item->GetFullName().c_str());
+	line += ",\"kind\":\""; line += ListKind(item); line += '"';
+	AppendJsonField(line, "value_type", valueType);
+	AppendJsonField(line, "domain_unit", domainUnit);
+	AppendJsonField(line, "values_unit", valuesUnit);
+	AppendJsonField(line, "expr", expr);
+	AppendJsonField(line, "fail", fail);
+	line += '}';
+	return line;
+}
+
+static void ListItems(std::ostream& out, const TreeItem* root, const TreeItem* item, UInt32 depth)
+{
+	std::string line = ListLine(root, item);
+	ProcessMainThreadOpers();
+	{
+		std::lock_guard lock(s_ConsoleSection);
+		out << line << std::endl;
+	}
+	if (!depth || item->IsFailed())
+		return;
+	for (auto sub = item->GetFirstSubItem(); sub; sub = sub->GetNextItem())
+		ListItems(out, root, sub, depth - 1);
+}
+
+// Lists what @list <depth> <item> names; returns false, after saying why, when itemPath names no item.
+static bool ListItemArg(std::ostream& out, const TreeItem* cfg, CharPtr itemPath, UInt32 depth)
+{
+	const TreeItem* item = nullptr;
+	SharedStr whyNot;
+	if (itemPath[0] == '/' && !itemPath[1])
+		item = cfg;
+	else
+	{
+		try
+		{
+			CheckTreeItemPath(itemPath);
+			item = DMS_TreeItem_GetItem(cfg, itemPath);
+			if (!item)
+				whyNot = SharedStr("there is no such item");
+		}
+		catch (...)
+		{
+			whyNot = catchException(false)->Why();
+		}
+	}
+	if (!item)
+	{
+		reportF(SeverityTypeID::ST_Error, "ErrorLevel up to 1 because @list cannot list '{}': {}", itemPath, whyNot.c_str());
+		std::lock_guard lock(s_ConsoleSection);
+		std::cerr << std::endl << "@list: '" << itemPath << "' names no item: " << whyNot.c_str() << std::endl;
+		return false;
+	}
+	ListItems(out, cfg, item, depth);
 	return true;
 }
 
@@ -281,7 +434,19 @@ int main2_without_SE(int argc, char** argv)
 			if (!stricmp(cmd, "histogram"))
 				currCmd = itemCmd::histogram;
 			if (!stricmp(cmd, "list"))
-				currCmd = itemCmd::list;
+			{
+				// #1356: @list <depth> <item>: takes the item as its argument and lists it immediately,
+				// as @sourcedescr describes its item, so that the item is described, not updated
+				if (argc > 2)
+				{
+					UInt32 depth = Convert<UInt32>(std::string_view(argv[1]));
+					CharPtr itemPath = argv[2];
+					argc -= 2, argv += 2;
+					if (!ListItemArg(std::cout, cfg, itemPath, depth))
+						result = 1;
+					ProcessMainThreadOpers();
+				}
+			}
 			if (!stricmp(cmd, "valueinfo"))
 			{
 				// @valueinfo <row>: the following items are reported as the Value Info page for that
@@ -328,6 +493,7 @@ int main2_without_SE(int argc, char** argv)
 						std::lock_guard lock(s_ConsoleSection);
 						std::cout << std::endl << "Dumping configuration to " << *argv << std::endl;
 					}
+					RestrictedMode_CallerChosenPath callerChosen; // #1356: the command line names this file, not the configuration
 					if (!DMS_TreeItem_Dump(cfg, *argv))
 					{
 						reportF(SeverityTypeID::ST_Error, "ErrorLevel up to 1 because the configuration dump to '{}' failed.", *argv);
@@ -444,13 +610,6 @@ int main2_without_SE(int argc, char** argv)
 			(*dataOut) << "@histogram is Not Yet Implemented" << std::endl;
 			break;
 		}
-		case itemCmd::list:
-		{
-			std::lock_guard lock(s_ConsoleSection);
-			(*dataOut) << "@list is Under Construction" << std::endl;
-			break;
-		}
-
 		case itemCmd::valueinfo:
 			DumpValueInfo(*dataOut, item, valueInfoIndex);
 			break;

@@ -1,0 +1,5 @@
+# The MCP Python SDK that python/mcp/tests/test_stdio.py drives the GeoDMS MCP server with (#1356),
+# pinned at the version tested under CPython 3.13. tools/make-and-test-wheels.ps1 installs it in
+# a venv of its own and makes that venv again when this file changes; making it downloads the
+# packages from PyPI, a venv that is up to date needs no network.
+mcp==2.3.0

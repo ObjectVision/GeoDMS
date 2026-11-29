@@ -1,0 +1,38 @@
+# The GeoDMS MCP server (#1356). tools/make-mcp-wheel.py reads this file to make the wheel
+# geodms_mcp-<version>-py3-none-any.whl that the release ships; the version comes from
+# rtc/dll/src/RtcVersionNumbers.h, so that the server and the GeoDMS it runs carry the same one.
+# For a run from the source tree: pip install -e python/mcp (then the version reads 0+source).
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "geodms-mcp"
+dynamic = ["version"]
+description = "An MCP server that gives AI agents GeoDMS as typed tools: load a configuration, list its tree, compute an item, explain a value"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+requires-python = ">=3.10"
+dependencies = ["mcp>=2.3,<3"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Topic :: Scientific/Engineering :: GIS",
+]
+
+[project.urls]
+Homepage = "https://www.geodms.nl"
+Documentation = "https://github.com/ObjectVision/GeoDMS/wiki/GeoDMS-MCP-server"
+Source = "https://github.com/ObjectVision/GeoDMS"
+Issues = "https://github.com/ObjectVision/GeoDMS/issues"
+
+[project.scripts]
+geodms-mcp = "geodms_mcp.server:main"
+
+[tool.setuptools]
+packages = ["geodms_mcp"]
+
+[tool.setuptools.dynamic]
+version = {attr = "geodms_mcp.__version__"}

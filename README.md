@@ -83,6 +83,8 @@ Many projects do not need the module and exchange data files instead. A configur
 
 GeoDMS is scriptable end to end: `GeoDmsRun.exe` installs unattended, calculates any item of a configuration headlessly, prints statistics, explains individual values, dumps configuration trees, and reports through exit codes, a tool contract that coding agents can drive directly. Ready-made agent skills (Claude Code / Codex `SKILL.md` format) for running GeoDMS, polygon simplification, discrete land-use allocation and travel-time calculation are catalogued at [GeoDMS AI skills](https://github.com/ObjectVision/GeoDMS/wiki/GeoDMS-AI-skills); the command-line reference is [User Guide GeoDMS Run](https://github.com/ObjectVision/GeoDMS/wiki/User-Guide-GeoDMS-Run).
 
+An agent without a shell can use GeoDMS through the [GeoDMS MCP server](https://github.com/ObjectVision/GeoDMS/wiki/GeoDMS-MCP-server), the wheel `geodms_mcp` among the release assets: tools to load a configuration, list its tree, compute an item and explain a value, each in a GeoDmsRun of its own that runs in [restricted mode](https://github.com/ObjectVision/GeoDMS/wiki/Restricted-mode), with no command lines and no writes outside its own folders.
+
 ## Verifying downloads
 
 All GeoDMS installers and packages are signed with the **Object Vision B.V.**
