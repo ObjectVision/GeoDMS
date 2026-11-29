@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Object Vision B.V.
+# License: GNU GPL 3
+
 """Lists the reports of gcc's undefined-behaviour checks that a test round wrote (#1385).
 
     python3 ubsan_reports.py <report folder> [--root <source folder>] [--frames <n>]
