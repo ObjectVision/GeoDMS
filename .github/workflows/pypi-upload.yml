@@ -1,19 +1,26 @@
-# Uploads the geodms wheels of a full GeoDMS release to PyPI (#1355).
+# Uploads the geodms wheels of a full GeoDMS release to PyPI (#1355), and the wheel of the GeoDMS
+# MCP server (#1356).
 #
-# batch\BuildSignAndCreateSetup.bat builds and tests the wheels together with the .m setup, and
-# batch\BuildSignAndCreateSetupGlobio.bat the wheel of the GLOBIO flavour (geodms_globio-*.whl)
-# together with the .g setup; the gh release create command of the geodms-release skill attaches
-# them to the GitHub release with the setups. When a release is published that is not a pre-release,
-# or a pre-release is turned into a release, this workflow downloads the wheel assets of that
-# release and uploads them through trusted publishing: the geodms wheels to the PyPI project geodms,
-# and the GLOBIO wheel, when the release has one, to the project geodms-globio. PyPI trusts this
-# workflow file of ObjectVision/GeoDMS in the environment pypi, so no token is stored anywhere.
+# batch\BuildSignAndCreateSetup.bat builds and tests the wheels together with the .m setup, the
+# wheel of the MCP server (geodms_mcp-*.whl) included, and batch\BuildSignAndCreateSetupGlobio.bat
+# the wheel of the GLOBIO flavour (geodms_globio-*.whl) together with the .g setup; the gh release
+# create command of the geodms-release skill attaches them to the GitHub release with the setups.
+# When a release is published that is not a pre-release, or a pre-release is turned into a release,
+# this workflow downloads the wheel assets of that release and uploads them through trusted
+# publishing: the geodms wheels to the PyPI project geodms, the GLOBIO wheel, when the release has
+# one, to the project geodms-globio, and the MCP wheel, when the release has one, to the project
+# geodms-mcp. PyPI trusts this workflow file of ObjectVision/GeoDMS in the environment pypi, so no
+# token is stored anywhere.
 #
-# Two settings outside this repository make that work. On PyPI, the projects geodms and
-# geodms-globio each have a trusted publisher with owner ObjectVision, repository GeoDMS, workflow
+# Two settings outside this repository make that work. On PyPI, the projects geodms, geodms-globio
+# and geodms-mcp each have a trusted publisher with owner ObjectVision, repository GeoDMS, workflow
 # pypi-upload.yml and environment pypi (for a project that does not exist yet, a pending publisher,
 # which the first upload turns into a project). On GitHub, the repository has an environment called
 # pypi (Settings, Environments), which can require that someone approves each run.
+#
+# A release event runs this file as it is in the commit that the tag points to. A release whose tag
+# points to a commit from before the MCP step (v20.30.0 and earlier) gets its MCP wheel by a run by
+# hand from main.
 #
 # A file on PyPI can never be replaced, not even after deleting it. A wheel that turns out wrong is
 # yanked, or repaired by a wheel with a build number in its file name.
@@ -57,7 +64,7 @@ jobs:
             echo "::error::$TAG is a pre-release or a draft; only full releases go to PyPI"
             exit 1
           fi
-          mkdir dist dist-globio
+          mkdir dist dist-globio dist-mcp
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'geodms-*.whl' --dir dist
           ls -l dist
           if ! ls dist/geodms-*.whl > /dev/null 2>&1; then
@@ -69,6 +76,12 @@ jobs:
           if [ "$n_globio" -gt 0 ]; then
             gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'geodms_globio-*.whl' --dir dist-globio
             ls -l dist-globio
+          fi
+          # The MCP wheel is optional too: releases before 20.30.0 have none.
+          n_mcp=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name | select(startswith("geodms_mcp-") and endswith(".whl"))] | length')
+          if [ "$n_mcp" -gt 0 ]; then
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'geodms_mcp-*.whl' --dir dist-mcp
+            ls -l dist-mcp
           fi
           version="${TAG#v}"
           for f in dist/*.whl; do
@@ -86,6 +99,15 @@ jobs:
             esac
           done
           echo "globio=$globio" >> "$GITHUB_OUTPUT"
+          mcp=false
+          for f in dist-mcp/*.whl; do
+            [ -e "$f" ] || continue
+            case "$(basename "$f")" in
+              "geodms_mcp-$version-py3-none-any.whl") mcp=true ;;
+              *) echo "::error::$f is not the MCP wheel of version $version"; exit 1 ;;
+            esac
+          done
+          echo "mcp=$mcp" >> "$GITHUB_OUTPUT"
 
       - name: Upload to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
@@ -98,4 +120,11 @@ jobs:
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: dist-globio
+          skip-existing: true
+
+      - name: Upload the MCP wheel to PyPI
+        if: steps.download.outputs.mcp == 'true'
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist-mcp
           skip-existing: true

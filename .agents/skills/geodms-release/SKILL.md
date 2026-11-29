@@ -314,10 +314,14 @@ gh release create v<ver> --draft --title "GeoDms <ver>" --notes-file doc\release
    the draft. A pre-release is not marked Latest. A full release, published as one or turned
    from a pre-release into one, also starts `.github\workflows\pypi-upload.yml`, which
    uploads the wheel assets of that release to PyPI: the `geodms-*` wheels to the project
-   `geodms`, and a `geodms_globio-*` wheel to the project `geodms-globio`. The wheel
-   `geodms_mcp-*` is not uploaded: there is no PyPI project for it yet. A file on PyPI can
-   never be replaced, so say so when asking for the go-ahead of a full release; a pre-release
-   stays off PyPI.
+   `geodms`, a `geodms_globio-*` wheel to the project `geodms-globio`, and a `geodms_mcp-*`
+   wheel to the project `geodms-mcp`. Each of the three projects needs a trusted publisher on
+   PyPI for this repository, the workflow `pypi-upload.yml` and the environment `pypi`. The
+   release event runs the workflow as it is in the commit the tag points to, so a release whose
+   tag points to a commit from before the MCP step (v20.30.0 and earlier) gets its MCP wheel
+   from a run by hand from `main` (`gh workflow run pypi-upload.yml -f tag=v<ver>`), which skips
+   the wheels that are already there. A file on PyPI can never be replaced, so say so when
+   asking for the go-ahead of a full release; a pre-release stays off PyPI.
 4. Check `gh release view v<ver>` afterwards: title, target, assets, pre-release flag.
 
 Never test what a release or asset operation does by writing placeholder text to a live

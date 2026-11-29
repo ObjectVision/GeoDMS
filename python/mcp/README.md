@@ -31,11 +31,14 @@ Only configurations under the folders named with `--config-root` can be loaded.
 
 ## Installing
 
-The wheel needs a GeoDMS of the same version, installed by its setup, and Python 3.10 or later:
+The server needs a GeoDMS of the same version, installed by its setup, and Python 3.10 or later.
+Pin the version of that GeoDMS:
 
-    pip install geodms_mcp-20.30.0-py3-none-any.whl
+    pip install geodms-mcp==20.30.0
 
-pip installs the MCP Python SDK (`mcp`) from PyPI with it. The server finds `GeoDmsRun` on `PATH`,
+PyPI has the full releases only. For a pre-release, install the wheel from the assets of its
+GitHub release, `pip install geodms_mcp-<version>-py3-none-any.whl`. pip installs the MCP Python
+SDK (`mcp`) from PyPI with it. The server finds `GeoDmsRun` on `PATH`,
 or else in the installation folder of the GeoDMS of its own version; `--geodmsrun` names another.
 
 ## Starting it from a client
