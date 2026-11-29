@@ -59,6 +59,11 @@
 # <OutDir>\LocalData, so that batteries run with different OutDirs at the same time neither read
 # nor overwrite each other's files.
 #
+# A case with a line '// RESTRICTED-MODE: <what it shows>' in its .dms runs in restricted mode
+# (#1356): with GEODMS_RestrictedMode=1 and GEODMS_directories_ExportDir=<OutDir>\Export, so that it
+# may write only in <OutDir>\LocalData and in that export folder, and runs no command line. Every
+# other case runs without either variable, whatever the caller's environment holds.
+#
 # Each case runs under the limits of case_guard.ps1: at most -MaxCommitGB of commit (default 8)
 # and -TimeoutSec of wall clock (default 300); 0 switches a limit off. A case that reaches one is
 # a failure, LIMIT(commit) or LIMIT(time), whatever its exit code and whether or not it is a
@@ -94,6 +99,13 @@ New-Item -ItemType Directory -Force $localDataDir | Out-Null
 $prevLocalDataDir = $env:GEODMS_directories_LocalDataDir
 $env:GEODMS_directories_LocalDataDir = $localDataDir -replace '\\', '/'
 
+# the export folder of the cases that run in restricted mode; no other case gets restricted mode
+$exportDir = Join-Path $OutDir 'Export'
+New-Item -ItemType Directory -Force $exportDir | Out-Null
+$prevRestrictedMode = $env:GEODMS_RestrictedMode
+$prevExportDir = $env:GEODMS_directories_ExportDir
+Remove-Item Env:GEODMS_RestrictedMode, Env:GEODMS_directories_ExportDir -ErrorAction SilentlyContinue
+
 $map = @{}
 $mapFile = Join-Path $here 'fnrun_itemmap.txt'
 if (Test-Path $mapFile) {
@@ -116,6 +128,7 @@ if (Test-Path $uncheckedFile) {
     }
 }
 $expectPattern = '^\s*//\s*EXPECT-FAILURE:(.*)$'        # a line of a case's .dms, in this case
+$restrictedPattern = '^\s*//\s*RESTRICTED-MODE:'         # a line of a case's .dms that runs it in restricted mode
 $errorPattern  = '^(Failure:|Last ErrMsg:|\[E\])'       # a line of its output that starts a message
 $msgEndPattern = '^(\[|\s*Context:|Update \[\[)'         # a line that ends the lines continuing a message
 $caughtMarker  = 'Caught at Main:'                       # what GeoDmsRun's exception translator writes before an error
@@ -153,10 +166,17 @@ try {
         $log  = Join-Path $OutDir "$stem.log"
         $out  = Join-Path $OutDir "$stem.out"
         $expects = @()
+        $restricted = $false
         foreach ($l in [IO.File]::ReadAllLines($cfg.FullName, $utf8)) {
             if ($l -cmatch $expectPattern) { $expects += $Matches[1].Trim() }
+            elseif ($l -cmatch $restrictedPattern) { $restricted = $true }
         }
-        $r = Invoke-GuardedRun $Exe (@("/L$log", $cfg.FullName) + $itemArgs) $out $MaxCommitGB $TimeoutSec $stem
+        if ($restricted) {
+            $env:GEODMS_RestrictedMode = '1'
+            $env:GEODMS_directories_ExportDir = $exportDir -replace '\\', '/'
+        }
+        try { $r = Invoke-GuardedRun $Exe (@("/L$log", $cfg.FullName) + $itemArgs) $out $MaxCommitGB $TimeoutSec $stem }
+        finally { Remove-Item Env:GEODMS_RestrictedMode, Env:GEODMS_directories_ExportDir -ErrorAction SilentlyContinue }
         $code = $r.ExitCode
         $isNeg = ($stem -match '_neg\d*(_|$)') -or ($stem -eq 'fn_test_defcheck')
         if ($isNeg) { $negSeen[$stem] = $true }
@@ -215,6 +235,8 @@ try {
 }
 finally {
     $env:GEODMS_directories_LocalDataDir = $prevLocalDataDir # leave the caller's session as it was
+    $env:GEODMS_RestrictedMode = $prevRestrictedMode
+    $env:GEODMS_directories_ExportDir = $prevExportDir
 }
 foreach ($stem in $unchecked.Keys | Sort-Object) {
     if (-not $negSeen.ContainsKey($stem)) {

@@ -24,6 +24,7 @@
 #include "utl/Environment.h"
 #include "utl/FileSystem.h"
 #include "utl/Registry.h"
+#include "utl/RestrictedMode.h"
 #include "utl/splitPath.h"
 #include "xct/DmsException.h"
 
@@ -1248,6 +1249,9 @@ void AbstrStorageManager::OpenForWrite(const StorageMetaInfo& smi) // PRECONDITI
 {
 	if (m_IsReadOnly)
 		throwItemError("Storage is read only - write request is denied");
+	// #1356: every write session of a storage starts here, that of an MMD store and of a GDAL dataset included
+	if (auto whyNot = RestrictedMode_WhyNotWritable(GetNameStr()); !whyNot.empty())
+		throwItemErrorF("Restricted mode: this storage may not be written: '{}'\n{}", GetNameStr(), whyNot);
 	assert(!m_CriticalSection.try_acquire());  // check that CS was already taken
 
 	if (m_IsOpen && m_IsOpenedForWrite)

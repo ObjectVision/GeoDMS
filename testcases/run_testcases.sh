@@ -9,6 +9,8 @@
 #   '// EXPECT-FAILURE: <fragment>' must occur in a message of their output, or they fail as
 #   WRONG-FAILURE. expect_failure_missing.txt lists the negatives that have no such line.
 #   Exit code 3 (a Debug assertion) is always a failure.
+#   A case with a line '// RESTRICTED-MODE: <what it shows>' runs in restricted mode (#1356), with
+#   GEODMS_RestrictedMode=1 and GEODMS_directories_ExportDir=<out-dir>/Export; no other case does.
 #   A case whose output has a line with 'Caught at Main:', where GeoDmsRun's exception translator
 #   writes an error to stderr and not to the /L log, fails as CAUGHT-AT-MAIN when it would otherwise
 #   pass: until #1384 that was how the Linux engine reported an error caught inside a nested call.
@@ -83,6 +85,10 @@ OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 # GeoDMS takes the environment variable GEODMS_directories_LocalDataDir before the LocalDataDir setting.
 mkdir -p "$OUT_DIR/LocalData"
 export GEODMS_directories_LocalDataDir="$OUT_DIR/LocalData"
+
+# the export folder of the cases that run in restricted mode; no other case gets restricted mode
+mkdir -p "$OUT_DIR/Export"
+unset GEODMS_RestrictedMode GEODMS_directories_ExportDir
 
 MAX_MEM_KB=$(awk -v g="$MAX_MEM_GB" 'BEGIN { printf "%d", g * 1048576 }')
 TIMEOUT_US=$(awk -v s="$TIMEOUT_SEC" 'BEGIN { printf "%d", s * 1000000 }')
@@ -229,7 +235,11 @@ for name in "${NAMES[@]}"; do
     # On a build with gcc's undefined-behaviour checks, batch/TestLinuxUbsan.sh names a log_path in
     # UBSAN_OPTIONS; each case adds its name to it, so that its reports say which case made them.
     if [[ -n "$UBSAN_LOG_PATH" ]]; then export UBSAN_OPTIONS="$UBSAN_OPTIONS_OF_CALLER:log_path=$UBSAN_LOG_PATH.$stem"; fi
-    run_guarded "$out" "$EXE" "/L$OUT_DIR/$stem.log" "$cfg" "${item_args[@]}"
+    run_env=()
+    if (( $(tag_lines RESTRICTED-MODE "$cfg" | wc -l) )); then
+        run_env=(env GEODMS_RestrictedMode=1 "GEODMS_directories_ExportDir=$OUT_DIR/Export")
+    fi
+    run_guarded "$out" "${run_env[@]}" "$EXE" "/L$OUT_DIR/$stem.log" "$cfg" "${item_args[@]}"
     code=$RG_CODE
     if (( RG_PEAK_KB > PEAK_KB )); then PEAK_KB=$RG_PEAK_KB; PEAK_CASE=$stem; fi
     if (( RG_US > LONGEST_US )); then LONGEST_US=$RG_US; LONGEST_CASE=$stem; fi

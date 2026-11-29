@@ -1,0 +1,31 @@
+// RESTRICTED-MODE: the storage of an item that consumer depends on is not written
+// EXPECT-FAILURE: Restricted mode: this item would be written to the storage
+// #1356: calculating an item writes the storages of the items it depends on, whatever asked for it.
+// Here consumer reads export/tab/a, which gdalwrite.vect stores in a .dbf in the folder above the
+// LocalData folder (%LocalDataDir%/..), outside the LocalData folder and the export folder. In
+// restricted mode, which the runner sets because of the RESTRICTED-MODE line above, that write is
+// refused before tab is calculated, and consumer fails with it. Without restricted mode the case
+// writes the .dbf beside the LocalData folder of the run and passes, which fails it as a negative.
+// Expected: exit nonzero on /checks.
+container restricted_supplier_write_neg
+{
+	unit<uint32> obj : nrofrows = 3
+	{
+		attribute<int32> a : [1, 2, 3];
+	}
+	container export
+	{
+		unit<uint32> tab := obj
+		,	StorageName = "%LocalDataDir%/../restricted_supplier_write_neg/supplier.dbf"
+		,	StorageType = "gdalwrite.vect"
+		{
+			attribute<int32> a := obj/a + obj/a;
+		}
+	}
+	attribute<int32> consumer (obj) := export/tab/a + obj/a;
+
+	container checks
+	{
+		parameter<bool> sum_ok := sum(consumer) == 18i, IntegrityCheck = "sum_ok == true";
+	}
+}

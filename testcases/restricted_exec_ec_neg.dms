@@ -1,0 +1,14 @@
+// RESTRICTED-MODE: exec_ec runs no command line
+// EXPECT-FAILURE: Restricted mode: exec_ec and the other operators that run a command line are switched off
+// #1356: in restricted mode exec_ec runs no command line. The runner starts this case with
+// GEODMS_RestrictedMode=1, because of the RESTRICTED-MODE line above. The program does not exist
+// either, so that a run without restricted mode fails as well, with another message, and starts
+// nothing. Expected: exit nonzero on /checks.
+container restricted_exec_ec_neg
+{
+	container checks
+	{
+		parameter<uint32> exitcode := exec_ec('no_such_program_i1356');
+		parameter<bool>   ran      := exitcode == 0, IntegrityCheck = "ran == true";
+	}
+}

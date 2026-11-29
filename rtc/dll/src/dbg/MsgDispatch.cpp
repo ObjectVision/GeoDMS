@@ -26,6 +26,7 @@
 #include "set/VectorFunc.h"
 #include "utl/Environment.h"
 #include "utl/Registry.h"
+#include "utl/RestrictedMode.h"
 #include "ptr/StaticPtr.h"
 #include "ser/DebugOutStream.h"
 #include "ser/MoreStreamBuff.h"
@@ -1095,8 +1096,10 @@ CDebugLog::CDebugLog(WeakStr name)
 	: CDebugLog(DatedName(name), true)
 {}
 
+// #1356: the log is a file that whoever starts the process names, so restricted mode lets it be written
+// wherever it is; the temporary lives until m_FileBuff is made, the end of its mem-initializer.
 CDebugLog::CDebugLog(WeakStr name, bool tag)
-	:	m_FileBuff(name, true, true), m_Stream(&m_FileBuff, FormattingFlags::ThousandSeparator)
+	:	m_FileBuff((RestrictedMode_CallerChosenPath(), name), true, true), m_Stream(&m_FileBuff, FormattingFlags::ThousandSeparator)
 {
 	DMS_ENTERS(ord_level_type::IndexedString, dms_shared_v);
 	bool isOpened = m_FileBuff.IsOpen();

@@ -12,6 +12,7 @@
 #include "set/VectorFunc.h"
 #include "utl/Environment.h"
 #include "utl/FileSystem.h"
+#include "utl/RestrictedMode.h"
 #include "vt/Conversions.h"
 #include "vt/StringArray.h"
 #include "mci/CompositeCast.h"
@@ -89,7 +90,8 @@ public:
 				SessionData::Curr()->GetConfigRoot().get()
 			,	GetTheCurrValue<SharedStr>(args[0])
 			);
-			
+			RestrictedMode_CheckWrite(dirName, "make the folder"); // #1356
+
 			MakeDirsForFile(dirName);
 			MakeDir(dirName);
 

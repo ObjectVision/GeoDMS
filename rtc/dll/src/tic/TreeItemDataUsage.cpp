@@ -38,6 +38,7 @@ bool Mmd_QualifiesAsRuleOnly(const TreeItem* storageHolder, const TreeItem* item
 #include "stg/AbstrStorageManager.h"
 #include "utl/Encodes.h"
 #include "utl/Environment.h"
+#include "utl/RestrictedMode.h"
 #include "utl/FileSystem.h"
 #include "utl/IncrementalLock.h"
 #include "utl/StrFormat.h"
@@ -586,6 +587,14 @@ bool TreeItem::CommitDataChanges() const
 
 	auto sm = storageHolder->GetStorageManager();
 	assert(sm); // guaranteed by IsStorable();
+
+	// #1356: in restricted mode, an item that would be written to a storage outside the allowed folders
+	// fails before it is calculated, whether it is asked for itself or for an item that depends on it
+	if (auto whyNot = RestrictedMode_WhyNotWritable(sm->GetNameStr()); !whyNot.empty())
+	{
+		Fail(mySSPrintF("Restricted mode: this item would be written to the storage '{}'\n{}", sm->GetNameStr(), whyNot), FailType::Committed);
+		return false;
+	}
 
 	if ((!IsCalculatingOrReady(GetCurrRangeItem().get()) && !PrepareDataUsage(DrlType::Suspendible)) || GetCurrRangeItem()->WasFailed(FailType::Committed))
 		// can have failed just because PrepareDataUsage suspended or failed; 

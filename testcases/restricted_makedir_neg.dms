@@ -1,0 +1,15 @@
+// RESTRICTED-MODE: makeDir makes no folder outside the allowed folders
+// EXPECT-FAILURE: Restricted mode: GeoDMS may not make the folder
+// #1356: in restricted mode, which the runner sets because of the RESTRICTED-MODE line above, the
+// operator makeDir makes no folder outside the LocalData folder and the export folder; this one
+// would be in the folder above the LocalData folder (%LocalDataDir%/..). Without restricted mode
+// the case makes the folder beside the LocalData folder of the run and passes, which fails it as a
+// negative. Expected: exit nonzero on /checks.
+container restricted_makedir_neg
+{
+	container checks
+	{
+		parameter<string> folder := makeDir('%LocalDataDir%/../restricted_makedir_neg');
+		parameter<bool>   made   := strlen(folder) > 0, IntegrityCheck = "made == true";
+	}
+}

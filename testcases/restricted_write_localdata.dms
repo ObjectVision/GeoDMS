@@ -1,0 +1,33 @@
+// RESTRICTED-MODE: storages in the LocalData folder are written
+// #1356: in restricted mode, which the runner sets because of the RESTRICTED-MODE line above, a
+// configuration still writes in the LocalData folder of the process. tab is stored with
+// gdalwrite.vect in a .dbf under %LocalDataDir% and consumer reads it; the store of an MMD folder
+// there is written as well. The restricted cases that fail are restricted_*_neg.dms.
+container restricted_write_localdata
+{
+	unit<uint32> obj : nrofrows = 3
+	{
+		attribute<int32> a : [1, 2, 3];
+	}
+	container export
+	{
+		unit<uint32> tab := obj
+		,	StorageName = "%LocalDataDir%/GeoDmsTestcases/restricted_write_localdata/tab.dbf"
+		,	StorageType = "gdalwrite.vect"
+		{
+			attribute<int32> a := obj/a + obj/a;
+		}
+	}
+	attribute<int32> consumer (obj) := export/tab/a + obj/a;
+
+	container store : StorageName = "%LocalDataDir%/GeoDmsTestcases/restricted_write_localdata.mmd"
+	{
+		attribute<int32> b (obj) := obj/a * 2i;
+	}
+
+	container checks
+	{
+		parameter<bool> consumer_ok := sum(consumer) == 18i, IntegrityCheck = "consumer_ok == true";
+		parameter<bool> store_ok    := sum(store/b) == 12i, IntegrityCheck = "store_ok == true";
+	}
+}

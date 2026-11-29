@@ -190,6 +190,7 @@
     <ClInclude Include="src\cpc\Types.h" />
     <ClInclude Include="src\utl\Environment.h" />
     <ClInclude Include="src\utl\FileSystem.h" />
+    <ClInclude Include="src\utl\RestrictedMode.h" />
     <ClInclude Include="src\utl\PlatformError.h" />
     <ClInclude Include="src\utl\TimeFmt.h" />
     <ClInclude Include="src\utl\IncrementalLock.h" />
@@ -349,6 +350,7 @@
     <ClCompile Include="src\utl\SourceLocation.cpp" />
     <ClCompile Include="src\xct\DmsException.cpp" />
     <ClCompile Include="src\utl\Environment.cpp" />
+    <ClCompile Include="src\utl\RestrictedMode.cpp" />
     <ClCompile Include="src\utl\StrFormat.cpp" />
     <ClCompile Include="src\utl\splitPath.cpp" />
     <ClCompile Include="src\utl\Quotes.cpp" />

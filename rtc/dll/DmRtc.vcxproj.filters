@@ -451,6 +451,9 @@
     <ClInclude Include="src\utl\Environment.h">
       <Filter>Utility Files</Filter>
     </ClInclude>
+    <ClInclude Include="src\utl\RestrictedMode.h">
+      <Filter>Utility Files</Filter>
+    </ClInclude>
     <ClInclude Include="src\utl\FileSystem.h">
       <Filter>Utility Files</Filter>
     </ClInclude>
@@ -1221,6 +1224,9 @@
       <Filter>Set oriented functions&amp;classes</Filter>
     </ClCompile>
     <ClCompile Include="src\utl\Environment.cpp">
+      <Filter>Utility Files</Filter>
+    </ClCompile>
+    <ClCompile Include="src\utl\RestrictedMode.cpp">
       <Filter>Utility Files</Filter>
     </ClCompile>
     <ClCompile Include="src\utl\StrFormat.cpp">

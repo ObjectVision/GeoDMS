@@ -1,0 +1,25 @@
+// RESTRICTED-MODE: an MMD store outside the allowed folders is not written
+// EXPECT-FAILURE: Restricted mode: this item would be written to the storage
+// #1356: an MMD store is a folder that a container is stored in, with a file per item and a
+// dictionary, and the engine writes it on another path than a storage of one file. In restricted
+// mode, which the runner sets because of the RESTRICTED-MODE line above, a store outside the
+// LocalData folder and the export folder is not written either: this one lies in the folder above
+// the LocalData folder (%LocalDataDir%/..), and store/b fails before it is calculated. Without
+// restricted mode the case writes the store beside the LocalData folder of the run and passes,
+// which fails it as a negative. Expected: exit nonzero on /checks.
+container restricted_write_mmd_neg
+{
+	unit<uint32> obj : nrofrows = 3
+	{
+		attribute<int32> a : [1, 2, 3];
+	}
+	container store : StorageName = "%LocalDataDir%/../restricted_write_mmd_neg.mmd"
+	{
+		attribute<int32> b (obj) := obj/a * 2i;
+	}
+
+	container checks
+	{
+		parameter<bool> sum_ok := sum(store/b) == 12i, IntegrityCheck = "sum_ok == true";
+	}
+}

@@ -15,6 +15,7 @@
 #include "utl/Environment.h"
 #include "utl/FileSystem.h"
 #include "utl/PlatformError.h"
+#include "utl/RestrictedMode.h"
 #include "utl/Registry.h"
 #include "utl/TimeFmt.h"
 #include "utl/MgFormat.h"
@@ -1430,6 +1431,7 @@ bool IsFileOrDirWritable(WeakStr fileOrDirName)
 
 void GetWritePermission(WeakStr fileName)
 {
+	RestrictedMode_CheckWrite(fileName, "write the file"); // #1356
 	if (IsFileOrDirAccessible(fileName))
 	{
 		if (!IsFileOrDirWritable(fileName))
@@ -1722,6 +1724,8 @@ namespace {
 
 DWORD ExecuteChildProcess(CharPtr moduleName, Char * cmdLine, CharPtr currentDir)
 {
+	RestrictedMode_CheckExec(moduleName, cmdLine); // #1356: before anything of the child exists
+
 	// #659: one inheritable pipe carries both stdout and stderr of the child. Failing
 	// to create it is not fatal; the child then inherits our std handles, as before.
 	scoped_handle outputRead, outputWrite;
@@ -2260,6 +2264,7 @@ bool IsFileOrDirWritable(WeakStr fileOrDirName)
 
 void GetWritePermission(WeakStr fileName)
 {
+	RestrictedMode_CheckWrite(fileName, "write the file"); // #1356
 	if (IsFileOrDirAccessible(fileName))
 	{
 		if (!IsFileOrDirWritable(fileName))
@@ -2476,6 +2481,8 @@ namespace {
 
 DWORD ExecuteChildProcess(CharPtr moduleName, Char* cmdLine, CharPtr currentDir)
 {
+	RestrictedMode_CheckExec(moduleName, cmdLine); // #1356: before anything of the child exists
+
 	// #659: one pipe carries both stdout and stderr of the child, and the wait polls
 	// so that the pipe is drained while the child runs; see the MSVC section above.
 	// Failing to create the pipe is not fatal: the child then inherits our std

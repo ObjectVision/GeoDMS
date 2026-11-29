@@ -50,6 +50,15 @@ reason, and they are judged on the exit code only. A negative without a line tha
 fails as `NO-EXPECT`, so a new negative comes with its message, and a listed one that has a line
 fails as `LISTED-HAS-EXPECT`, so a name leaves the list once its case has a line.
 
+**A case with a line `// RESTRICTED-MODE: <what it tests>` runs in restricted mode** (#1356): both
+runners start its GeoDmsRun with `GEODMS_RestrictedMode=1` and with `GEODMS_directories_ExportDir`
+on the folder `Export` in the output folder of the round, and no other case gets either variable.
+In that mode the engine runs no command line and writes only in its LocalData folder and the export
+folder (`rtc/dll/src/utl/RestrictedMode.cpp`; the wiki page `Restricted-mode`). The negatives among
+them write in `%LocalDataDir%/..`, which is the output folder of the round (the runners set the
+LocalData folder to its `LocalData`), so that without the mode the write succeeds and the negative
+fails.
+
 A case whose output has a line with `Caught at Main:` fails as `CAUGHT-AT-MAIN`, a positive as well
 as a negative, unless it failed already for another reason. Those words come from GeoDmsRun's
 exception translator (`reportMsg` in `run/exe/src/MainRun.cpp`), which writes the error to stderr
