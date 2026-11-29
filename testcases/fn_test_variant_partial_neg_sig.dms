@@ -1,0 +1,20 @@
+// EXPECT-FAILURE: variant set '/OnlyFloat' bound to parameter 'f': none of its variants fits the declared signature '/un1'
+container fn_test_variant_partial_neg_sig
+{
+	// #1375: a set of variants passed whole for a parameter with a signature fits when one of
+	// its variants does; here neither takes and returns a uint32
+
+	un1 = (parameter<uint32> x) -> parameter<uint32>;
+
+	function OnlyFloat
+	{
+		variant f64(parameter<float64> x) -> parameter<float64> := x + 1.0;
+		variant f32(parameter<float32> x) -> parameter<float32> := x + float32(1);
+	}
+	function ApplyTwice(f: un1; parameter<uint32> x) -> parameter<uint32> := f(f(x));
+
+	container checks
+	{
+		parameter<uint32> c := ApplyTwice(OnlyFloat, 5u), IntegrityCheck = "c == 7";
+	}
+}

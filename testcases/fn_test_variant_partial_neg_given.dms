@@ -1,0 +1,21 @@
+// EXPECT-FAILURE: partial application of variant set '/AddK': no variant accepts the arguments that it gives (variants: u32, f64); the argument types are AddK(int32, _)
+container fn_test_variant_partial_neg_given
+{
+	// #1375: a partial application of a set of variants stays a set until its holes are filled,
+	// but a given argument that no variant takes is refused where it is given: here an int32 k,
+	// where the variants take a uint32 or a float64
+
+	un1 = (parameter<uint32> x) -> parameter<uint32>;
+
+	function AddK
+	{
+		variant u32(parameter<uint32> k; parameter<uint32> x) -> parameter<uint32> := x + k;
+		variant f64(parameter<float64> k; parameter<float64> x) -> parameter<float64> := x + k;
+	}
+	function ApplyTwice(f: un1; parameter<uint32> x) -> parameter<uint32> := f(f(x));
+
+	container checks
+	{
+		parameter<uint32> c := ApplyTwice(AddK(int32(1), _), 5u), IntegrityCheck = "c == 7";
+	}
+}

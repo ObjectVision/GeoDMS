@@ -108,11 +108,17 @@ extern StaticTokenID t_Dot;              // §5.9 current-domain reference in me
 	// a function value: the function plus one slot per declared parameter. A slot with
 	// isHole is unbound; applying the binding fills the holes left-to-right. `env` is
 	// the captured closure environment when the function was returned as a result.
+	// #1375: when funcItem is a set of variants, which has no parameters of its own, the
+	// slots are the arguments as the partial application wrote them, given ones and holes,
+	// and the variant is chosen once they are all given (ChooseVariantBinding). A bare
+	// reference to a set has no slots and `openArity`: it takes as many arguments as the
+	// application that fills it gives.
 	struct FunctionBinding
 	{
 		SharedTreeItem       funcItem;
 		std::vector<CallArg> slots;
 		std::shared_ptr<ClosureEnv> env;
+		bool                 openArity = false;
 		UInt32 NrHoles() const { UInt32 n = 0; for (const auto& s : slots) if (s.isHole) ++n; return n; }
 	};
 
@@ -209,7 +215,8 @@ std::shared_ptr<ContainerLiteralArg> BuildContainerLiteral(LispPtr litExpr, cons
 bool IsFunctionResultMetaCall(LispPtr expr);
 void RejectNestedFunctionResultMetaCall(LispPtr expr);
 
-// a plain function reference is a binding with every slot a hole
+// a plain function reference is a binding with every slot a hole; a reference to a set of
+// variants is a binding with open arity (#1375)
 std::shared_ptr<FunctionBinding> MakeAllHoles(SharedTreeItem func);
 
 // #1166: is `callee` nested in `outer`'s body, so that it is applied in the enclosing
@@ -219,8 +226,17 @@ bool IsNestedInside(const TreeItem* callee, const TreeItem* outer);
 // fill the holes of `b` with `holeFills` left-to-right
 FunctionBinding MergeBinding(const FunctionBinding& b, const std::vector<CallArg>& holeFills);
 
+// #1375: the binding of the variant that a call of the set `complete.funcItem` with the
+// arguments `complete.slots`, none of them a hole, chooses; the errors are those of a call
+FunctionBinding ChooseVariantBinding(const FunctionBinding& complete, SubstitutionBuffer* substBuff, SharedTreeItem errorHolder);
+
+// a partial application as an argument value. #1375: for a set of variants, refuse it when
+// no variant accepts the arguments that it gives; the holes are not chosen on
+CallArg PartialBindingArg(FunctionBinding&& partial, SharedTreeItem errorHolder);
+
 // §5.10: reduce a fully-bound application to its VALUE -- a data key, or a closure
-// binding when the applied function has a function-typed result
+// binding when the applied function has a function-typed result. #1375: a binding of a
+// set of variants is applied to the variant that its arguments choose
 CallArg ReduceMergedValue(const FunctionBinding& merged, const FunctionApplication* parent, SubstitutionBuffer* substBuff, SharedTreeItem errorHolder);
 LispRef ReduceMerged(const FunctionBinding& merged, const FunctionApplication* parent, SubstitutionBuffer* substBuff, SharedTreeItem errorHolder
 	, std::shared_ptr<const StructuredFunctionResult>* structuredResult = nullptr);

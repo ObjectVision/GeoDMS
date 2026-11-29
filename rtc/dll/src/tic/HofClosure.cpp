@@ -161,6 +161,11 @@ StaticTokenID t_Dot(".");
 	{
 		auto b = std::make_shared<FunctionBinding>();
 		b->funcItem = func;
+		if (TreeItem_IsFunctionVariantSet(func.get()))
+		{
+			b->openArity = true; // #1375: its variants have the parameters, chosen at the application
+			return b;
+		}
 		UInt32 n = TreeItem_GetFunctionParamCount(func.get());
 		b->slots.resize(n);
 		for (auto& s : b->slots) s.isHole = true;
@@ -182,9 +187,16 @@ StaticTokenID t_Dot(".");
 	}
 
 	// fill the holes of `b` with `holeFills` left-to-right; the counts must match --
-	// except for a '...x' rest function, whose LAST hole absorbs all surplus fills
+	// except for a '...x' rest function, whose LAST hole absorbs all surplus fills, and a
+	// set of variants with open arity, whose fills become its arguments as they are (#1375)
 	FunctionBinding MergeBinding(const FunctionBinding& b, const std::vector<CallArg>& holeFills)
 	{
+		if (b.openArity)
+		{
+			FunctionBinding r; r.funcItem = b.funcItem; r.env = b.env;
+			r.slots = holeFills;
+			return r;
+		}
 		bool hasRest = b.funcItem && b.funcItem->IsFunctionItem() && TreeItem_HasFunctionRestParam(b.funcItem.get());
 		if (hasRest ? holeFills.size() < b.NrHoles() : holeFills.size() != b.NrHoles())
 			throwErrorF("ExprParser", "'{}': function expects {}{} argument(s); {} provided"
@@ -202,6 +214,11 @@ StaticTokenID t_Dot(".");
 	// binding when the applied function has a function-typed result
 	CallArg ReduceMergedValue(const FunctionBinding& merged, const FunctionApplication* parent, SubstitutionBuffer* substBuff, SharedTreeItem errorHolder)
 	{
+		// #1375: the place where a set of variants that is applied, directly or as a function
+		// value, becomes the variant that its arguments choose; fold and fold_c choose the
+		// variant of their step before (ApplyFoldVariant)
+		if (TreeItem_IsFunctionVariantSet(merged.funcItem.get()))
+			return ReduceMergedValue(ChooseVariantBinding(merged, substBuff, errorHolder), parent, substBuff, errorHolder);
 		FunctionApplication appl;
 		appl.m_FuncItem = merged.funcItem.get();
 		appl.m_Parent = parent;
@@ -253,8 +270,8 @@ StaticTokenID t_Dot(".");
 		// step would let the state change its type halfway, where fold assumes that each step
 		// returns what the next one takes; so every later application checks that its
 		// arguments choose the same variant, and a state that chooses another one, or none, is
-		// an error that says so. A set of variants has no parameters of its own, so its
-		// binding leaves nothing filled: the arguments are exactly the ones that fold passes.
+		// an error that says so. The arguments are those that fold passes and, for a partial
+		// application of the set (#1375), the ones that it gives, in the places it gives them.
 		struct FoldVariant
 		{
 			SharedTreeItem  set;            // the set of variants; null until the first application
@@ -267,9 +284,10 @@ StaticTokenID t_Dot(".");
 			bool first = !fv.set;
 			if (first)
 				fv.set = fb.funcItem;
+			FunctionBinding full = MergeBinding(fb, args); // all arguments of this application
 			std::vector<const ValueClass*> argVCs;
-			argVCs.reserve(args.size());
-			for (const auto& a : args)
+			argVCs.reserve(full.slots.size());
+			for (const auto& a : full.slots)
 				argVCs.push_back(ArgValueClass(a.key, errorHolder));
 			std::pair<const TreeItem*, const TreeItem*> tie;
 			SharedStr candidates;
@@ -280,14 +298,16 @@ StaticTokenID t_Dot(".");
 				if (substBuff)
 					registerSupplier(*substBuff, fv.chosen);
 				CheckFunctionDefinition(fv.chosen);
-				auto env = fb.env;
-				fb = *MakeAllHoles(make_shared_tree(fv.chosen, existing_obj{}));
-				fb.env = std::move(env);
+				// the chosen variant with the arguments that the set was given, and holes where fold passes its own
+				auto chosenAll = MakeAllHoles(make_shared_tree(fv.chosen, existing_obj{}));
+				FunctionBinding chosen = fb.openArity ? *chosenAll : MergeBinding(*chosenAll, fb.slots);
+				chosen.env = fb.env;
+				fb = std::move(chosen);
 				return;
 			}
 			if (v && v == fv.chosen)
 				return;
-			const ValueClass* stateVC = argVCs.empty() ? nullptr : argVCs.back(); // the state is the last argument
+			const ValueClass* stateVC = args.empty() ? nullptr : ArgValueClass(args.back().key, errorHolder); // fold passes the state last
 			SharedStr stateType = stateVC ? SharedStr(stateVC->GetNameID()) : SharedStr("an unknown type");
 			SharedStr choice = v ? mySSPrintF("chooses the variant '{}'", v->GetNameID())
 				: tie.first ? mySSPrintF("matches the variants '{}' and '{}', of which neither is more specific", tie.first->GetNameID(), tie.second->GetNameID())
@@ -322,7 +342,7 @@ StaticTokenID t_Dot(".");
 			throwErrorF("ExprParser", "{}: the initial state must be a value, not a function", foldSig);
 		FunctionBinding step = *stepArg.binding; // a copy: a set of variants becomes the variant it chooses (#1367)
 		bool stepIsSet = TreeItem_IsFunctionVariantSet(step.funcItem.get());
-		if (!stepIsSet && step.NrHoles() != 2)
+		if (!step.openArity && step.NrHoles() != 2) // the variants of a set passed whole decide (#1375)
 			throwErrorF("ExprParser", "{}: the step '{}' must take two arguments, an element of the domain and the state; it leaves {} open"
 				, foldSig, step.funcItem->GetFullName().c_str(), step.NrHoles());
 
@@ -495,10 +515,10 @@ StaticTokenID t_Dot(".");
 		FunctionBinding cond = *condArg.binding;
 		bool stepIsSet = TreeItem_IsFunctionVariantSet(step.funcItem.get());
 		bool condIsSet = TreeItem_IsFunctionVariantSet(cond.funcItem.get());
-		if (!stepIsSet && step.NrHoles() != 2)
+		if (!step.openArity && step.NrHoles() != 2) // the variants of a set passed whole decide (#1375)
 			throwErrorF("ExprParser", "{}: the step '{}' must take two arguments, the number of the step and the state; it leaves {} open"
 				, foldSig, step.funcItem->GetFullName().c_str(), step.NrHoles());
-		if (!condIsSet && cond.NrHoles() != 1)
+		if (!cond.openArity && cond.NrHoles() != 1)
 			throwErrorF("ExprParser", "{}: the condition '{}' must take one argument, the state; it leaves {} open"
 				, foldSig, cond.funcItem->GetFullName().c_str(), cond.NrHoles());
 
@@ -632,7 +652,7 @@ StaticTokenID t_Dot(".");
 				FunctionBinding merged = MergeBinding(*fnVal.binding, outer);
 				if (merged.NrHoles() == 0)
 					return ReduceMergedValue(merged, nullptr, substBuff, errorHolder);
-				CallArg a; a.binding = std::make_shared<FunctionBinding>(std::move(merged)); return a;
+				return PartialBindingArg(std::move(merged), errorHolder);
 			}
 
 			// #1347: fold(...) or fold_c(...) as an argument: its value, including the
@@ -657,18 +677,12 @@ StaticTokenID t_Dot(".");
 					std::vector<CallArg> sub;
 					for (LispPtr a = argExpr.Right(); !a.EndP(); a = a.Right())
 						sub.push_back(ResolveCallerArg(a.Left(), resolveData, findItem, substBuff, errorHolder));
-					// §5.7: variant sets dispatch by argument type on nested calls too
-					if (TreeItem_IsFunctionVariantSet(callee.get()))
-					{
-						auto variant = ResolveVariant(callee.get(), sub, errorHolder);
-						callee = make_shared_tree(variant, existing_obj{});
-						if (substBuff) registerSupplier(*substBuff, variant);
-						CheckFunctionDefinition(variant);
-					}
+					// §5.7: a set of variants chooses by the types of all its arguments once they are
+					// all given, in ReduceMergedValue; a partial application of it stays a set (#1375)
 					FunctionBinding merged = MergeBinding(*MakeAllHoles(callee), sub);
 					if (merged.NrHoles() == 0)
 						return ReduceMergedValue(merged, nullptr, substBuff, errorHolder); // §5.10: data key OR closure binding
-					CallArg a; a.binding = std::make_shared<FunctionBinding>(std::move(merged)); return a;
+					return PartialBindingArg(std::move(merged), errorHolder);
 				}
 			}
 		}
@@ -749,6 +763,31 @@ StaticTokenID t_Dot(".");
 		return tie.first ? nullptr : best;
 	}
 
+	namespace {
+		// #1375: the types of the arguments of a call of a set of variants, written as the call,
+		// AddK(uint32, _), for its errors; an argument without a value type by what it is
+		SharedStr DescribeArgTypes(const TreeItem* setItem, const std::vector<CallArg>& args, const std::vector<const ValueClass*>& argVCs)
+		{
+			SharedStr result = SharedStr(setItem->GetNameID()) + SharedStr("(");
+			for (SizeT i = 0; i != args.size(); ++i)
+			{
+				if (i)
+					result = result + SharedStr(", ");
+				if (args[i].isHole)
+					result = result + SharedStr("_");
+				else if (argVCs[i])
+					result = result + SharedStr(argVCs[i]->GetNameID());
+				else if (args[i].binding)
+					result = result + SharedStr("function");
+				else if (args[i].literal)
+					result = result + SharedStr("container literal");
+				else
+					result = result + SharedStr("item");
+			}
+			return result + SharedStr(")");
+		}
+	}
+
 	const TreeItem* ResolveVariant(const TreeItem* setItem, const std::vector<CallArg>& callArgs, SharedTreeItem errorHolder)
 	{
 		std::vector<const ValueClass*> argVCs;
@@ -760,12 +799,59 @@ StaticTokenID t_Dot(".");
 		SharedStr candidates;
 		const TreeItem* best = SelectVariant(setItem, argVCs, &tie, &candidates);
 		if (tie.first)
-			throwErrorF("ExprParser", "call to variant set '{}': the arguments match variants '{}' and '{}' and neither is more specific"
-				, setItem->GetFullName().c_str(), tie.first->GetNameID(), tie.second->GetNameID());
+			throwErrorF("ExprParser", "call to variant set '{}': the arguments match variants '{}' and '{}' and neither is more specific; the argument types are {}"
+				, setItem->GetFullName().c_str(), tie.first->GetNameID(), tie.second->GetNameID()
+				, DescribeArgTypes(setItem, callArgs, argVCs).c_str());
 		if (!best)
-			throwErrorF("ExprParser", "call to variant set '{}': no variant matches the argument types (variants: {})"
-				, setItem->GetFullName().c_str(), candidates.c_str());
+			throwErrorF("ExprParser", "call to variant set '{}': no variant matches the argument types (variants: {}); the argument types are {}"
+				, setItem->GetFullName().c_str(), candidates.c_str(), DescribeArgTypes(setItem, callArgs, argVCs).c_str());
 		return best;
+	}
+
+	FunctionBinding ChooseVariantBinding(const FunctionBinding& complete, SubstitutionBuffer* substBuff, SharedTreeItem errorHolder)
+	{
+		const TreeItem* variant = ResolveVariant(complete.funcItem.get(), complete.slots, errorHolder);
+		if (substBuff)
+			registerSupplier(*substBuff, variant);
+		CheckFunctionDefinition(variant); // the definition check of a variant runs at its first application
+		FunctionBinding chosen = MergeBinding(*MakeAllHoles(make_shared_tree(variant, existing_obj{})), complete.slots);
+		chosen.env = complete.env;
+		return chosen;
+	}
+
+	CallArg PartialBindingArg(FunctionBinding&& partial, SharedTreeItem errorHolder)
+	{
+		const TreeItem* setItem = partial.funcItem.get();
+		if (TreeItem_IsFunctionVariantSet(setItem))
+		{
+			// #1375: no variant is chosen while a hole is open: the arguments that fill the holes
+			// can decide, as in a call with all arguments given. Refused here is only a partial
+			// application whose given arguments no variant accepts, whatever fills its holes.
+			std::vector<const ValueClass*> argVCs;
+			std::vector<bool> isOpen;
+			argVCs.reserve(partial.slots.size());
+			isOpen.reserve(partial.slots.size());
+			for (const auto& s : partial.slots)
+			{
+				isOpen.push_back(s.isHole);
+				argVCs.push_back(s.isHole ? nullptr : ArgValueClass(s.key, errorHolder));
+			}
+			bool accepted = false;
+			SharedStr candidates;
+			for (const TreeItem* v = setItem->_GetFirstSubItem(); v; v = v->GetNextItem())
+			{
+				if (!v->IsFunctionItem())
+					continue;
+				if (!candidates.empty())
+					candidates = candidates + SharedStr(", ");
+				candidates = candidates + SharedStr(v->GetNameID());
+				accepted = accepted || TreeItem_VariantMatches(v, argVCs, &isOpen);
+			}
+			if (!accepted)
+				throwErrorF("ExprParser", "partial application of variant set '{}': no variant accepts the arguments that it gives (variants: {}); the argument types are {}"
+					, setItem->GetFullName().c_str(), candidates.c_str(), DescribeArgTypes(setItem, partial.slots, argVCs).c_str());
+		}
+		CallArg a; a.binding = std::make_shared<FunctionBinding>(std::move(partial)); return a;
 	}
 
 	// structural compatibility of a bound function against a declared signature

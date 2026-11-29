@@ -520,7 +520,7 @@ namespace {
 
 } // anonymous namespace
 
-bool TreeItem_VariantMatches(const TreeItem* variant, const std::vector<const ValueClass*>& argVCs)
+bool TreeItem_VariantMatches(const TreeItem* variant, const std::vector<const ValueClass*>& argVCs, const std::vector<bool>* isOpen)
 {
 	UInt32 np = TreeItem_GetFunctionParamCount(variant);
 	// a '...x' rest variant binds one-or-more trailing arguments through its LAST
@@ -531,6 +531,8 @@ bool TreeItem_VariantMatches(const TreeItem* variant, const std::vector<const Va
 	auto info = GetVariantMatchInfo(variant);
 	for (SizeT i = 0; i != argVCs.size(); ++i)
 	{
+		if (isOpen && (*isOpen)[i])
+			continue; // #1375: a hole, filled later; the variant is chosen on its value then
 		const auto& acceptSet = info.sets[std::min<SizeT>(i, info.sets.size() - 1)]; // rest tail: the last param's set
 		if (!argVCs[i])
 		{

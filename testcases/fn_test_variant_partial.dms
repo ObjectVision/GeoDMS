@@ -1,0 +1,87 @@
+container fn_test_variant_partial
+{
+	// #1375: a set of variants used as a function value, passed whole or partially applied,
+	// stays a set until it is applied with all its arguments; the variant is then chosen as a
+	// call with those arguments chooses it. So AddK(1u, _) applied to 5u is AddK(1u, 5u), and
+	// AddOne passed for f and applied as f(5u) is AddOne(5u).
+
+	un1 = (parameter<uint32> x) -> parameter<uint32>;
+	unf = (parameter<float64> x) -> parameter<uint32>;
+
+	function AddK
+	{
+		variant u32(parameter<uint32> k; parameter<uint32> x) -> parameter<uint32> := x + k;
+		variant f64(parameter<float64> k; parameter<float64> x) -> parameter<float64> := x + k;
+	}
+	function AddOne
+	{
+		variant u32(parameter<uint32> x) -> parameter<uint32> := x + 1u;
+		variant f64(parameter<float64> x) -> parameter<float64> := x + 1.0;
+	}
+	function ApplyTwice(f: un1; parameter<uint32> x) -> parameter<uint32> := f(f(x));
+	function ApplyOnceF(f: unf; parameter<float64> x) -> parameter<uint32> := f(x);
+
+	// the same applications in a function body
+	function PartialInBody(parameter<uint32> x) -> parameter<uint32> := ApplyTwice(AddK(1u, _), x);
+	function WholeInBody(parameter<uint32> x) -> parameter<uint32> := ApplyTwice(AddOne, x);
+
+	// both variants take a uint32 for k: only the arguments that fold passes can choose
+	unit<uint32> D : nrofrows = 3;
+	function AddK2
+	{
+		variant u32(parameter<uint32> k; parameter<uint32> e; parameter<uint32> acc) -> parameter<uint32> := acc + e + k;
+		variant f64(parameter<uint32> k; parameter<uint32> e; parameter<float64> acc) -> parameter<float64> := acc + float64(e + k);
+	}
+	function Below
+	{
+		variant u32(parameter<uint32> lim; parameter<uint32> acc) -> parameter<bool> := acc < lim;
+		variant f64(parameter<float64> lim; parameter<float64> acc) -> parameter<bool> := acc < lim;
+	}
+
+	// a variant whose parameter at the hole takes values of every type (a values unit that is
+	// not a value type), beside a more specific one: the argument that fills the hole chooses
+	// the more specific variant, as in the call with all arguments given
+	unit<float64> Meter;
+	function PickSoft
+	{
+		variant soft(parameter<uint32> k; parameter<Meter> x) -> parameter<uint32> := k + 100u;
+		variant f64(parameter<uint32> k; parameter<float64> x) -> parameter<uint32> := k + 200u;
+	}
+	function PickAny
+	{
+		variant gen<V: any>(parameter<uint32> k; parameter<V> x) -> parameter<uint32> := k + 100u;
+		variant f64(parameter<uint32> k; parameter<float64> x) -> parameter<uint32> := k + 200u;
+	}
+
+	// a signature with a type variable: a set binds no type variable, so Vx comes from the
+	// other arguments, or from none, as in ComposeG
+	gun = function<Vx: numerics>(parameter<Vx> x) -> parameter<Vx>;
+	function ApplyTwiceG<Vx: numerics>(f: gun<Vx>; parameter<Vx> x) -> parameter<Vx> := f(f(x));
+	function ComposeG<Vx: numerics>(f: gun<Vx>; g: gun<Vx>) -> gun<Vx>
+	{
+		function result(parameter<Vx> x) -> parameter<Vx> := f(g(x));
+	}
+
+	container checks
+	{
+		parameter<uint32>  full_u32      := AddK(1u, 5u), IntegrityCheck = "full_u32 == 6";
+		parameter<float64> full_f64      := AddK(1.0, 5.0), IntegrityCheck = "full_f64 == 6.0";
+		// 5 -> 6 -> 7 by the variant u32
+		parameter<uint32>  partial       := ApplyTwice(AddK(1u, _), 5u), IntegrityCheck = "partial == 7";
+		parameter<uint32>  hole_first    := ApplyTwice(AddK(_, 1u), 5u), IntegrityCheck = "hole_first == 7";
+		parameter<uint32>  partial_body  := PartialInBody(5u), IntegrityCheck = "partial_body == 7";
+		parameter<uint32>  whole         := ApplyTwice(AddOne, 5u), IntegrityCheck = "whole == 7";
+		parameter<uint32>  whole_body    := WholeInBody(5u), IntegrityCheck = "whole_body == 7";
+		// 0 -> 1 -> 3 -> 6, by the variant that the initial state chooses
+		parameter<uint32>  fold_u32      := fold(D, AddK2(1u, _, _), 0u), IntegrityCheck = "fold_u32 == 6";
+		parameter<float64> fold_f64      := fold(D, AddK2(1u, _, _), 0.0), IntegrityCheck = "fold_f64 == 6.0";
+		parameter<uint32>  foldc         := fold_c(AddK2(1u, _, _), Below(6u, _), 10, 0u), IntegrityCheck = "foldc == 6";
+		parameter<uint32>  soft_full     := PickSoft(1u, 2.0), IntegrityCheck = "soft_full == 201";
+		parameter<uint32>  soft_partial  := ApplyOnceF(PickSoft(1u, _), 2.0), IntegrityCheck = "soft_partial == soft_full";
+		parameter<uint32>  any_full      := PickAny(1u, 2.0), IntegrityCheck = "any_full == 201";
+		parameter<uint32>  any_partial   := ApplyOnceF(PickAny(1u, _), 2.0), IntegrityCheck = "any_partial == any_full";
+		parameter<float64> gsig_whole    := ApplyTwiceG(AddOne, 5.0), IntegrityCheck = "gsig_whole == 7.0";
+		parameter<float64> gsig_partial  := ApplyTwiceG(AddK(1.0, _), 5.0), IntegrityCheck = "gsig_partial == 7.0";
+		parameter<uint32>  gsig_compose  := ComposeG(AddOne, AddOne)(5u), IntegrityCheck = "gsig_compose == 7";
+	}
+}

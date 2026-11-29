@@ -108,8 +108,11 @@ TIC_CALL bool    TreeItem_IsFunctionVariantSet(const TreeItem* functionItem);
 TIC_CALL bool    IsKnownGenericConstraint(TokenID constraintName);
 bool    MatchesGenericConstraint(const ValueClass* vc, TokenID constraintName);
 
-// §5.7 v2: variant match sets over the closed value-class universe
-bool    TreeItem_VariantMatches(const TreeItem* variant, const std::vector<const ValueClass*>& argVCs);
+// §5.7 v2: variant match sets over the closed value-class universe. A null class is an
+// argument without a value type (a function value, a container literal), which only a
+// position that accepts every class takes. #1375: a position for which `isOpen` holds is a
+// hole of a partial application, which every position takes.
+bool    TreeItem_VariantMatches(const TreeItem* variant, const std::vector<const ValueClass*>& argVCs, const std::vector<bool>* isOpen = nullptr);
 int     TreeItem_CompareVariantSpecificity(const TreeItem* a, const TreeItem* b); // -1/+1: strictly more specific side; 0: identical; 2: incomparable
 TIC_CALL void    TreeItem_CheckVariantSetDisjointness(const TreeItem* setItem); // throws on identical/incomparable overlapping coverage
 

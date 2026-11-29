@@ -169,22 +169,27 @@ namespace hof {
 						, declaredSig->GetFullName().c_str());
 				// a partial application's residual arity must match; the full structural
 				// check applies only to plain (all-holes) function references (WP3.1 v1)
-				UInt32 residualArity = m_ArgBindings[i]->NrHoles();
+				const FunctionBinding& bound = *m_ArgBindings[i];
+				bool boundIsSet = TreeItem_IsFunctionVariantSet(bound.funcItem.get());
+				UInt32 residualArity = bound.NrHoles();
 				UInt32 requiredArity = TreeItem_GetFunctionParamCount(declaredSig.get());
-				if (residualArity == TreeItem_GetFunctionParamCount(m_ArgBindings[i]->funcItem.get()))
-				{
-					SharedStr childName(child->GetNameID()); // materialized (#1233 P16/B6): a TokenStr temporary as an argument lives to the end of the full expression, i.e. across the call
-					CheckFunctionSignature(m_ArgBindings[i]->funcItem.get(), declaredSig.get(), childName.c_str());
-				}
+				SharedStr childName(child->GetNameID()); // materialized (#1233 P16/B6): a TokenStr temporary as an argument lives to the end of the full expression, i.e. across the call
+				if (bound.openArity)
+					// #1375: a set of variants passed whole fits when one of its variants does; which
+					// one applies is chosen where the body applies it, on the arguments there
+					CheckVariantSetSignature(bound.funcItem.get(), declaredSig.get(), childName.c_str());
+				else if (!boundIsSet && residualArity == TreeItem_GetFunctionParamCount(bound.funcItem.get()))
+					CheckFunctionSignature(bound.funcItem.get(), declaredSig.get(), childName.c_str());
 				else if (residualArity != requiredArity)
 					throwErrorF("ExprParser", "'{}': partial application bound to parameter '{}' has {} remaining argument(s); signature '{}' requires {}"
-						, m_FuncItem->GetFullName().c_str(), child->GetNameID()
+						, m_FuncItem->GetFullName().c_str(), childName.c_str()
 						, residualArity, declaredSig->GetFullName().c_str(), requiredArity);
 
 				// WP4.1: enforce the type application 'sig<V, D>' -- the bound function's
 				// CONCRETE positions constrain this application's type variables, shared
-				// with (and checked against) the data-argument bindings below
-				if (auto sigTypeArgs = TreeItem_GetFunctionParamSigTypeArgs(m_FuncItem, i))
+				// with (and checked against) the data-argument bindings below; a set of
+				// variants has no positions of its own until a variant is chosen (#1375)
+				if (auto sigTypeArgs = boundIsSet ? nullptr : TreeItem_GetFunctionParamSigTypeArgs(m_FuncItem, i))
 					if (auto sigVars = TreeItem_GetFunctionTypeVars(declaredSig.get()); sigVars && sigTypeArgs->size() == sigVars->size())
 						sigConstraints.push_back({ i, declaredSig, m_ArgBindings[i]->funcItem, sigVars, sigTypeArgs });
 			}
@@ -547,14 +552,6 @@ namespace hof {
 			}
 			args.push_back(ResolveBodyArg(refScope, ae));
 		}
-		// §5.7: a set of variants chooses by the types of the arguments, as a call does
-		if (!paramBinding && TreeItem_IsFunctionVariantSet(headFn.get()))
-		{
-			auto variant = ResolveVariant(headFn.get(), args, m_ErrorHolder);
-			headFn = make_shared_tree(variant, existing_obj{});
-			if (m_SubstBuff) registerSupplier(*m_SubstBuff, variant);
-			CheckFunctionDefinition(variant);
-		}
 		FunctionBinding calleeBinding = paramBinding ? *paramBinding : *MakeAllHoles(headFn);
 		if (!paramBinding && !calleeBinding.env && IsNestedInside(headFn.get(), m_FuncItem))
 			calleeBinding.env = MakeCurrentEnv(); // #1166: a nested function sees the enclosing parameters
@@ -562,6 +559,9 @@ namespace hof {
 		if (merged.NrHoles() != 0)
 			throwErrorF("ExprParser", "'{}': 'instantiate {}(...)' leaves {} argument(s) open; a copy of a function takes all its arguments (body of function '{}')"
 				, bodyItem->GetFullName().c_str(), calleeID, merged.NrHoles(), m_FuncItem->GetFullName().c_str());
+		// §5.7: a set of variants, named or bound to a parameter, chooses by the types of the arguments, as a call does
+		if (TreeItem_IsFunctionVariantSet(merged.funcItem.get()))
+			merged = ChooseVariantBinding(merged, m_SubstBuff, m_ErrorHolder);
 
 		auto instance = std::make_shared<FunctionApplication>();
 		instance->m_FuncItem = merged.funcItem.get(); // a function of the configuration, which outlives this reduction
@@ -737,15 +737,9 @@ namespace hof {
 						holeFills.push_back(ResolveBodyArg(refScope, a));
 					}
 
-					// §5.7: a variant set called from a body dispatches by argument type, exactly
-					// like the direct-call site (also reached by '...x' recursive fold steps)
-					if (!paramBinding && TreeItem_IsFunctionVariantSet(headFn.get()))
-					{
-						auto variant = ResolveVariant(headFn.get(), holeFills, m_ErrorHolder);
-						headFn = make_shared_tree(variant, existing_obj{});
-						if (m_SubstBuff) registerSupplier(*m_SubstBuff, variant);
-						CheckFunctionDefinition(variant);
-					}
+					// §5.7: a variant set called from a body, by name or through a parameter,
+					// dispatches by argument type in ReduceMerged, exactly like the direct-call
+					// site (also reached by '...x' recursive fold steps)
 					FunctionBinding calleeBinding = paramBinding ? *paramBinding : *MakeAllHoles(headFn);
 					if (!paramBinding && !calleeBinding.env && IsNestedInside(headFn.get(), m_FuncItem))
 						calleeBinding.env = MakeCurrentEnv(); // #1166: nested callee sees the enclosing parameters
@@ -1425,7 +1419,7 @@ namespace hof {
 					RejectNestedFunctionResultMetaCall(result.key);
 					return result;
 				}
-				CallArg a; a.binding = std::make_shared<FunctionBinding>(std::move(merged)); return a;
+				return PartialBindingArg(std::move(merged), m_ErrorHolder);
 			}
 
 			// #1347: fold(...) as an argument: its value, including the declared sub-items
@@ -1460,14 +1454,8 @@ namespace hof {
 					}
 					sub.push_back(ResolveBodyArg(refScope, ae));
 				}
-				// §5.7: variant sets dispatch by argument type on nested calls too
-				if (!pb && TreeItem_IsFunctionVariantSet(headFn.get()))
-				{
-					auto variant = ResolveVariant(headFn.get(), sub, m_ErrorHolder);
-					headFn = make_shared_tree(variant, existing_obj{});
-					if (m_SubstBuff) registerSupplier(*m_SubstBuff, variant);
-					CheckFunctionDefinition(variant);
-				}
+				// §5.7: a set of variants chooses by the types of all its arguments once they are
+				// all given, in ReduceMergedValue; a partial application of it stays a set (#1375)
 				FunctionBinding calleeBinding = pb ? *pb : *MakeAllHoles(headFn);
 				if (!pb && !calleeBinding.env && IsNestedInside(headFn.get(), m_FuncItem))
 					calleeBinding.env = MakeCurrentEnv(); // #1166: nested callee sees the enclosing parameters
@@ -1478,7 +1466,7 @@ namespace hof {
 					RejectNestedFunctionResultMetaCall(result.key);
 					return result;
 				}
-				CallArg a; a.binding = std::make_shared<FunctionBinding>(std::move(merged)); return a;
+				return PartialBindingArg(std::move(merged), m_ErrorHolder);
 			}
 		}
 		CallArg a; a.key = SubstituteBodyExpr(refScope, argExpr);

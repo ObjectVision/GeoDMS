@@ -1478,8 +1478,8 @@ LispRef AbstrCalculator::SubstituteExpr_impl(SubstitutionBuffer& substBuff, Lisp
 					if (!holder)
 						throwTaskCanceled();
 
-					// WP3.4 definition-time check runs after variant resolution (a variant set
-					// itself has no body); see below.
+					// WP3.4 definition-time check: see below (a variant set itself has no body,
+					// its chosen variant is checked where it is chosen)
 					auto resolveData = [&](LispPtr e) { return SubstituteExpr_impl(substBuff, LispRef(e), metainfo_policy_flags::subst_allowed); };
 					auto findItem = [&](TokenID t) -> SharedTreeItem { return FindItem(t); };
 
@@ -1491,18 +1491,11 @@ LispRef AbstrCalculator::SubstituteExpr_impl(SubstitutionBuffer& substBuff, Lisp
 							return {};
 					}
 
-					// §5.7: a variant set dispatches to the matching variant by argument type
-					SharedTreeItem callee = templateItem;
-					if (TreeItem_IsFunctionVariantSet(templateItem.get()))
-					{
-						auto variant = ResolveVariant(templateItem.get(), callArgs, holder);
-						callee = make_shared_tree(variant, existing_obj{});
-						registerSupplier(substBuff, variant);
-					}
+					// validate the function body once; a variant set dispatches to the matching
+					// variant by argument type in ReduceMergedValue, which checks that variant (#1375)
+					CheckFunctionDefinition(templateItem.get());
 
-					CheckFunctionDefinition(callee.get()); // validate the (chosen) function body once
-
-					FunctionBinding merged = MergeBinding(*MakeAllHoles(callee), callArgs);
+					FunctionBinding merged = MergeBinding(*MakeAllHoles(templateItem), callArgs);
 					if (merged.NrHoles() != 0)
 						throwErrorF("ExprParser", "'{}': a partial application can only be passed as an argument, not bound to an item"
 							, head.GetSymbStr().c_str());

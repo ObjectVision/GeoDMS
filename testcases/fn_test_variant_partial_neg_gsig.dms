@@ -1,0 +1,21 @@
+// EXPECT-FAILURE: call to variant set '/IncU': no variant matches the argument types (variants: u32, i32); the argument types are IncU(float64)
+container fn_test_variant_partial_neg_gsig
+{
+	// #1375: a set of variants passed for a parameter whose signature has a type variable binds
+	// no type variable; Vx comes from x, a float64, and the set, which has no variant for a
+	// float64, is refused where its variant is chosen
+
+	gun = function<Vx: numerics>(parameter<Vx> x) -> parameter<Vx>;
+
+	function IncU
+	{
+		variant u32(parameter<uint32> x) -> parameter<uint32> := x + 1u;
+		variant i32(parameter<int32> x) -> parameter<int32> := x + 1i;
+	}
+	function ApplyTwiceG<Vx: numerics>(f: gun<Vx>; parameter<Vx> x) -> parameter<Vx> := f(f(x));
+
+	container checks
+	{
+		parameter<float64> c := ApplyTwiceG(IncU, 5.0), IntegrityCheck = "c == 7.0";
+	}
+}

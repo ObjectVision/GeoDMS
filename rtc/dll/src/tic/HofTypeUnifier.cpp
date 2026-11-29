@@ -157,12 +157,12 @@ namespace hof {
 			boundFn->GetConstSubTreeItemByID(TreeItem_GetFunctionResultName(boundFn)).get());
 	}
 
-	void CheckFunctionSignature(const TreeItem* boundFn, const TreeItem* sigExemplar, CharPtr paramName)
+	SharedStr FunctionSignatureMismatch(const TreeItem* boundFn, const TreeItem* sigExemplar, CharPtr paramName)
 	{
 		UInt32 nrSigParams = TreeItem_GetFunctionParamCount(sigExemplar);
 		UInt32 nrFnParams = TreeItem_GetFunctionParamCount(boundFn);
 		if (nrSigParams != nrFnParams)
-			throwErrorF("ExprParser", "function '{}' bound to parameter '{}' has {} parameter(s); its declared signature '{}' requires {}"
+			return mySSPrintF("function '{}' bound to parameter '{}' has {} parameter(s); its declared signature '{}' requires {}"
 				, boundFn->GetFullName().c_str(), paramName
 				, nrFnParams, sigExemplar->GetFullName().c_str(), nrSigParams);
 
@@ -216,7 +216,7 @@ namespace hof {
 			if (sigCls == TreeItem::GetStaticClass())
 				continue; // wildcard position
 			if (fnParam->GetDynamicClass() != sigCls)
-				throwErrorF("ExprParser", "function '{}' bound to parameter '{}': parameter {} is a {} but its declared signature '{}' requires a {}"
+				return mySSPrintF("function '{}' bound to parameter '{}': parameter {} is a {} but its declared signature '{}' requires a {}"
 					, boundFn->GetFullName().c_str(), paramName, i + 1
 					, fnParam->GetDynamicClass()->GetNameID()
 					, sigExemplar->GetFullName().c_str()
@@ -226,19 +226,19 @@ namespace hof {
 				auto sigADI = AsDataItem(sigParam);
 				auto fnADI = AsDataItem(fnParam);
 				if (sigADI->GetValueComposition() != fnADI->GetValueComposition())
-					throwErrorF("ExprParser", "function '{}' bound to parameter '{}': parameter {} differs in value composition from its declared signature '{}'"
+					return mySSPrintF("function '{}' bound to parameter '{}': parameter {} differs in value composition from its declared signature '{}'"
 						, boundFn->GetFullName().c_str(), paramName, i + 1
 						, sigExemplar->GetFullName().c_str());
 				// a signature-side reference naming one of the signature's generic
 				// variables is a wildcard position in v1 (kind-level checking, §5.10)
 				if (!IsGenericVarOf(sigExemplar, sigADI->DomainUnitToken())
 					&& !sameUnitRef(sigADI->DomainUnitToken(), fnADI->DomainUnitToken()))
-					throwErrorF("ExprParser", "function '{}' bound to parameter '{}': the domain of parameter {} does not match the domain relationship required by signature '{}'"
+					return mySSPrintF("function '{}' bound to parameter '{}': the domain of parameter {} does not match the domain relationship required by signature '{}'"
 						, boundFn->GetFullName().c_str(), paramName, i + 1
 						, sigExemplar->GetFullName().c_str());
 				if (!IsGenericVarOf(sigExemplar, sigADI->ValuesUnitToken())
 					&& !sameUnitRef(sigADI->ValuesUnitToken(), fnADI->ValuesUnitToken()))
-					throwErrorF("ExprParser", "function '{}' bound to parameter '{}': the values unit of parameter {} does not match signature '{}'"
+					return mySSPrintF("function '{}' bound to parameter '{}': the values unit of parameter {} does not match signature '{}'"
 						, boundFn->GetFullName().c_str(), paramName, i + 1
 						, sigExemplar->GetFullName().c_str());
 			}
@@ -248,11 +248,35 @@ namespace hof {
 		auto fnResult = boundFn->GetConstSubTreeItemByID(TreeItem_GetFunctionResultName(boundFn));
 		if (sigResult && fnResult && sigResult->GetDynamicClass() != TreeItem::GetStaticClass()
 			&& fnResult->GetDynamicClass() != sigResult->GetDynamicClass())
-			throwErrorF("ExprParser", "function '{}' bound to parameter '{}': its result is a {} but the declared signature '{}' requires a {}"
+			return mySSPrintF("function '{}' bound to parameter '{}': its result is a {} but the declared signature '{}' requires a {}"
 				, boundFn->GetFullName().c_str(), paramName
 				, fnResult->GetDynamicClass()->GetNameID()
 				, sigExemplar->GetFullName().c_str()
 				, sigResult->GetDynamicClass()->GetNameID());
+		return {};
+	}
+
+	void CheckFunctionSignature(const TreeItem* boundFn, const TreeItem* sigExemplar, CharPtr paramName)
+	{
+		auto mismatch = FunctionSignatureMismatch(boundFn, sigExemplar, paramName);
+		if (!mismatch.empty())
+			throwErrorD("ExprParser", mismatch.c_str());
+	}
+
+	void CheckVariantSetSignature(const TreeItem* setItem, const TreeItem* sigExemplar, CharPtr paramName)
+	{
+		SharedStr reasons;
+		for (const TreeItem* v = setItem->_GetFirstSubItem(); v; v = v->GetNextItem())
+		{
+			if (!v->IsFunctionItem())
+				continue;
+			auto mismatch = FunctionSignatureMismatch(v, sigExemplar, paramName);
+			if (mismatch.empty())
+				return;
+			reasons = reasons + SharedStr(reasons.empty() ? "" : "; ") + mismatch;
+		}
+		throwErrorF("ExprParser", "variant set '{}' bound to parameter '{}': none of its variants fits the declared signature '{}': {}"
+			, setItem->GetFullName().c_str(), paramName, sigExemplar->GetFullName().c_str(), reasons.c_str());
 	}
 
 	// K11a-3: instantiation-point contract check for a structured / by-example unit

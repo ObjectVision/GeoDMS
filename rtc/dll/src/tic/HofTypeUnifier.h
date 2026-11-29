@@ -388,8 +388,13 @@ void LinkSignatureBinding(TypeUnifier& u, const TreeItem* sig, const TreeItem* b
 	const std::function<SizeT(TokenID)>& targetUnitNode,
 	UInt32 boundInstance, const SharedStr& bindSource);
 
-// structural compatibility of a bound function against a declared signature exemplar
+// structural compatibility of a bound function against a declared signature exemplar:
+// what does not fit, or an empty string; the check throws that as an error
+SharedStr FunctionSignatureMismatch(const TreeItem* boundFn, const TreeItem* sigExemplar, CharPtr paramName);
 void CheckFunctionSignature(const TreeItem* boundFn, const TreeItem* sigExemplar, CharPtr paramName);
+// #1375: a set of variants passed whole for a parameter with a signature fits when one of its
+// variants does; the error says for each variant what does not fit
+void CheckVariantSetSignature(const TreeItem* setItem, const TreeItem* sigExemplar, CharPtr paramName);
 
 // K11a-3: validate one structured / by-example parameter contract at the call boundary,
 // resp. all of them for an 'apply'/'instantiate' item call

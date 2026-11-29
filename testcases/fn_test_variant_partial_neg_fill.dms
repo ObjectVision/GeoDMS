@@ -1,0 +1,20 @@
+// EXPECT-FAILURE: call to variant set '/PickF': no variant matches the argument types (variants: u32, f64); the argument types are PickF(uint32, int32)
+container fn_test_variant_partial_neg_fill
+{
+	// #1375: the given uint32 k fits both variants, so the partial application is accepted; the
+	// int32 that fills its hole, where the variants take a uint32 or a float64, fits neither
+
+	uni = (parameter<int32> x) -> parameter<uint32>;
+
+	function PickF
+	{
+		variant u32(parameter<uint32> k; parameter<uint32> x) -> parameter<uint32> := k + x;
+		variant f64(parameter<uint32> k; parameter<float64> x) -> parameter<uint32> := k + uint32(x);
+	}
+	function ApplyOnceI(f: uni; parameter<int32> x) -> parameter<uint32> := f(x);
+
+	container checks
+	{
+		parameter<uint32> c := ApplyOnceI(PickF(1u, _), int32(2)), IntegrityCheck = "c == 3";
+	}
+}
