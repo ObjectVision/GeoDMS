@@ -1,0 +1,11 @@
+// EXPECT-FAILURE: ErrorLevel up to 1 because the specified item path '/' is not valid: it names the root of the configuration
+// #1326: an item argument that names the root, '/' or an empty argument, is reported like an item
+// that is not found, with the reason, and the run exits 1. Run as '@statistics /' (fnrun_itemmap.txt).
+// Before #1326 CheckTreeItemPath threw for '/', which a path may not end with, the exception left the
+// item loop of GeoDmsRun, and the run ended with exit code 2 and the message
+// 'OS Structured Exception: 0xE06D7363 raised: Unknown ExceptionCode'; trans_SE2DMSfunc, which wrote
+// it, asserts that it never gets that code.
+container run_itempath_root_neg
+{
+	parameter<uint32> Report := 42;
+}

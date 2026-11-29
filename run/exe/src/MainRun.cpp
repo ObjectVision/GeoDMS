@@ -38,7 +38,9 @@
 
 #include <iostream>
 #include <algorithm>
+#include <cctype>
 #include <mutex>
+#include <string>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -128,18 +130,50 @@ static void DumpValueInfo(std::ostream& out, const TreeItem* item, SizeT index)
 	}
 }
 
+// The item that an item argument of the command line names, or null. With null, whyNot is empty when
+// the argument is an item path that names no item, and says otherwise why it is no item path.
+// An empty argument and '/' would name the root, which is not taken as an item: either comes from a
+// script that went wrong, such as an unset variable in "%item%", or the first character of a list of
+// one line that came back as a string (#1326), and an empty argument used to compute the whole
+// configuration. CheckTreeItemPath throws for an invalid path; that exception used to leave
+// main2_without_SE, and the run ended with exit code 2 and a message that said only "Unknown ExceptionCode".
+static const TreeItem* FindItemArg(const TreeItem* cfg, CharPtr itemPath, std::string& whyNot)
+{
+	whyNot.clear();
+	if (!*itemPath || (itemPath[0] == '/' && !itemPath[1]))
+	{
+		whyNot = "it names the root of the configuration, not an item in it; name the items below it";
+		return nullptr;
+	}
+	try
+	{
+		CheckTreeItemPath(itemPath);
+	}
+	catch (...)
+	{
+		whyNot = catchException(false)->Why().c_str();
+		if (isalpha(static_cast<unsigned char>(itemPath[0])) && itemPath[1] == ':')
+			whyNot += "; a Windows path in place of an item path is what Git Bash makes of an argument that starts with '/', which MSYS_NO_PATHCONV=1 prevents";
+		return nullptr;
+	}
+	return DMS_TreeItem_GetItem(cfg, itemPath);
+}
+
 // Headless counterpart of the GUI's Source Description page (#975): report which storages an item
 // is read from or written to, without starting the GUI. All four modes of that page are reported in
 // one go, so a single invocation can be logged and diffed. This is meta-level only: unlike the item
 // arguments, the item named here is described, not updated.
 static void DumpSourceDescr(std::ostream& out, const TreeItem* cfg, CharPtr itemPath)
 {
-	CheckTreeItemPath(itemPath);
-	const TreeItem* item = DMS_TreeItem_GetItem(cfg, itemPath);
+	std::string whyNot;
+	const TreeItem* item = FindItemArg(cfg, itemPath, whyNot);
 	if (!item)
 	{
 		std::lock_guard lock(s_ConsoleSection);
-		out << "@sourcedescr: item " << itemPath << " not found" << std::endl;
+		if (whyNot.empty())
+			out << "@sourcedescr: item " << itemPath << " not found" << std::endl;
+		else
+			out << "@sourcedescr: item path '" << itemPath << "' is not valid: " << whyNot << std::endl;
 		return;
 	}
 
@@ -524,14 +558,23 @@ int main2_without_SE(int argc, char** argv)
 		else
 		{
 			reportF(SeverityTypeID::ST_MajorTrace, "Item {}", *argv);
-			CheckTreeItemPath(*argv);
-			const TreeItem* item = DMS_TreeItem_GetItem(cfg, *argv);
-			if (!item)
+			std::string whyNot;
+			const TreeItem* item = FindItemArg(cfg, *argv, whyNot);
+			if (!item && whyNot.empty())
 			{
 				reportF(SeverityTypeID::ST_Error, "ErrorLevel up to 1 because the specified item '{}' was not found.", *argv);
 				{
 					std::lock_guard lock(s_ConsoleSection);
 					std::cerr << std::endl << "Item " << *argv << " not found" << std::endl;
+				}
+				result = 1;
+			}
+			else if (!item)
+			{
+				reportF(SeverityTypeID::ST_Error, "ErrorLevel up to 1 because the specified item path '{}' is not valid: {}", *argv, whyNot.c_str());
+				{
+					std::lock_guard lock(s_ConsoleSection);
+					std::cerr << std::endl << "Item path '" << *argv << "' is not valid: " << whyNot << std::endl;
 				}
 				result = 1;
 			}

@@ -1,0 +1,14 @@
+// EXPECT-FAILURE: ErrorLevel up to 1 because the specified item path 'C:/Git/Report' is not valid:
+// EXPECT-FAILURE: Illegal character ':' in item-path 'C:/Git/Report'
+// EXPECT-FAILURE: what Git Bash makes of an argument that starts with '/'
+// #1326: an item argument that is no item path is reported like an item that is not found, with the
+// reason, and the run exits 1. Run as '@statistics C:/Git/Report' (fnrun_itemmap.txt): Git Bash
+// turns an argument '/Report' into such a path, and the message says so.
+// Before #1326 CheckTreeItemPath threw for the ':', the exception left the item loop of GeoDmsRun,
+// and the run ended with exit code 2 and the message
+// 'OS Structured Exception: 0xE06D7363 raised: Unknown ExceptionCode'; trans_SE2DMSfunc, which wrote
+// it, asserts that it never gets that code.
+container run_itempath_drive_neg
+{
+	parameter<uint32> Report := 42;
+}

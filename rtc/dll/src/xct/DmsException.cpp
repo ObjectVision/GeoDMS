@@ -864,6 +864,16 @@ int signalHandling(unsigned int u, _EXCEPTION_POINTERS* pExp, bool passBorlandEx
 {
 	if (passBorlandException && u == EXCEPTION_BORLAND_ERROR)
 			return EXCEPTION_CONTINUE_SEARCH;
+
+	// A C++ throw travels as the structured exception DMS_SE_CPP. The guard of a callback,
+	// DMS_SE_CALLBACK_END (passBorlandException false), passes it on to the C++ handler of its caller,
+	// as a build without these guards does: taken here, it lost its message, since trans_SE2DMSfunc
+	// knows only the code. GeoDmsRun then reported an exception that left its item loop as
+	// "OS Structured Exception: 0xE06D7363 raised: Unknown ExceptionCode", with exit code 2 (#1326).
+	// The halting guard of DMS_SE_CALL_END keeps taking it: no C++ handler above it would.
+	if (!passBorlandException && u == DMS_SE_CPP)
+		return EXCEPTION_CONTINUE_SEARCH;
+
 	g_StructuredExceptionCode = u;
 
 	// The handler runs after the unwind, when the EXCEPTION_RECORD that pExp names lies in released
