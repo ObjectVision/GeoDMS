@@ -1,6 +1,6 @@
 # Performance tests of the regression rounds, from 20.22.0 on
 
-*Status (2026-11-27): a measurement log of the full.py regression rounds from 20.22.0 on, per machine,
+*Status (2026-11-30): a measurement log of the full.py regression rounds from 20.22.0 on, per machine,
 followed by the known causes of differences between versions. The rounds of 20.20.0 and 20.21.x, which
 measured the deferral of commits and IntegrityChecks of #1259 that was removed again (a7127224f,
 92eaa7150), moved on 2026-10-06 to
@@ -24,7 +24,9 @@ db151676e in an A/B; the local builds of 20.29.0 give 27 of 27 with the same res
 `point_in_polygon` (#1320, e5944a676) makes t060 17 to 19 s faster, the run boxes of #1334 (98974d5fa) make hestia's
 `connect_info` 14 to 17 times faster, and the nearest-first search of #1334 and #1337 (6019e78bd) makes t410 38 to 40 %
 faster; the pre-release v20.29.0 (a0a454738) gives 21 of 21 in `.l` and 27 of 27 in `.c` and `.m` with the same results,
-and is faster on t060, t405.1, t405.2, t405.3 and t410 in all three flavours and slower on nothing. Two small losses
+and is faster on t060, t405.1, t405.2, t405.3 and t410 in all three flavours and slower on nothing; the release v20.30.0
+(1fc34f29b) gives 26 of 27 in `.m`: t641.2 differs through #1390, and GeoDMS-Test bee1972 moves its reference; an A/B
+against 20.29.0 does not confirm the slower t101, t405.2 and t720 of its round, which ran under a Remote Desktop session. Two small losses
 stay open: `dist_info_eq` with a filter that refuses most nearby arcs is 30 % slower on short arcs since 6019e78bd
 (#1337, a probe; no regression experiment shows it), and `Pand_rel` in t2000 is 0.64 s slower since #1320, in a t2000
 that is faster as a whole. The 9 to 12 % that the same binary lost in the A/B of 2026-10-22 belonged to that measuring session,
@@ -2318,6 +2320,113 @@ finding.
   not have. And `Pand_rel` in t2000, 0.64 s slower since #1320, inside a t2000 that is faster on the whole.
 - Memory: the peak commit of the A/B is level, t2000's 1 GB more on 20.29.0 included, which is within its spread.
 
+## Results (OVSRV05), the release v20.30.0 (tag `1fc34f29b`), `.m`
+
+`GeoDms20.30.0.m-Setup-x64.exe`, fetched from the distribution folder of Object Vision on SharePoint a few hours before the
+release was published on GitHub, has the sha256 of the release's asset (`180c2824...`) and a valid signature of Object Vision B.V.;
+installed in `C:\Program Files\ObjectVision`, kept as `release_1fc34f29b_m`. Against 20.29.0 the release adds, among others,
+#1390 (`43f63c73d`, invalid GEOS polygons repaired by structure), #1399 (`0839fb9eb`, the `proximity` loop), #1398
+(`point_in_all_polygons` in blocks), #1395 and #1402 (alternative impedances on an empty link set or a network without
+links), #1396 (`GetArgs` holds every argument it calculates for its whole loop) and #1394 (a Debug check removed).
+GeoDMS-Test at `4a9ea15`, as for 20.29.0. One round from a scheduled task (`scratch\launch_perf_20300_release.cmd`),
+2026-11-29 16:50 to 19:54, threshold 60, put back to 95, no reuse. Running on the machine, from 37 five-minute samples
+(`scratch\perf_ovsrv05\machine_watch_20300_release.txt`): the Chrome Remote Desktop host 1 756 s of CPU, which did not
+run during the rounds of 20.29.0, and the Claude desktop app and its Claude Code sessions 1 460 s. In the same account the
+OneDrive synchronisation of a SharePoint library was being set up twice during the round: from 16:55 to 17:03, during the end of t060 and t100 to t300, and from
+19:18 to 19:29, with two restarts of OneDrive, during the end of t641.2, its indicator step, t710 and t720.
+
+| flavour | report header | 20.29.0 | experiment logs | 20.29.0 | verdict |
+|---|---|---|---|---|---|
+| `.m` | 3:00:51 | 2:50:29 | 181.3 min | 170.7 min | 26 of 27 `ok` |
+
+t641.2 differs from its reference on two of its 14 indicators: 2050 Woningen is 9 590 334 on 20.30.0 against 9 590 344 in
+the reference, and 2050 Vermogen Zon 9 444.477 MW against 9 443.801 MW; 20.29.0 matched the reference, which dates from
+20.25.0. Of the base data that
+t641.1 writes and t641.2 reads, only `BaseData\Grondgebruik\ZonneLadder\Landbouw_Nederland.tif` differs: 127 cells of 100 m
+more, none fewer, in 12 clusters. That raster is the BBG 2020 class 51 (`NBBG20`, other agricultural use) after
+`geos_buffer_multi_polygon(geometry, 1d, 4b)`, `geos_split_union_polygon` and `poly2grid`. A probe over the 184 BBG polygons
+whose bounding box touches a cluster (`scratch\t641_probe\`) finds ten polygons, 60.7 ha together, whose first ring is a
+hole: 20.29.0 keeps 4 to 25 m² of each after the buffer, 20.30.0 the whole polygon plus its margin of 1 m. That is the
+case of #1390. A bisect of t641 on this machine (2026-11-30, `C:\LocalData\GeoDMS_Test_Results\_Temp\bisect_t641_2_20300`)
+puts the change at `43f63c73d`, the commit of #1390. `d05a8c542`, the last commit before it that the bisect built, gives all
+14 indicators of 20.29.0, and `43f63c73d` and `1fc34f29b` give those of 20.30.0. Among the sources of GeoDmsRun only
+`geo/dll/src` changes between `d05a8c542` and `43f63c73d`; the two commits between them change only the MCP server, its
+wheel and a skill. Whether #1390
+moves the two indicators through this raster alone is not shown: t641.2 itself applies `geos_` operators to source data,
+whose results stay in memory. GeoDMS-Test `bee1972` adds the 20.30.0 reference of t641.2. Every other result equals that
+of 20.29.0.m.
+
+Rows that move by more than 3 % and 3 s against 20.29.0.m, by the durations of full.py's report, with the range of the
+`.m` rounds of the five releases 20.25.0 to 20.29.0 on this machine (the wall times of the logs differ from these by up to
+4 s):
+
+| test | 20.29.0 | 20.30.0 | range of 20.25.0 to 20.29.0 |
+|---|---|---|---|
+| t020 | 0:03:46 | 0:04:08 | 0:03:46 to 0:04:07 |
+| t060 | 0:01:23 | 0:01:37 | 0:01:23 to 0:01:54 |
+| t101 | 0:03:18 | 0:03:50 | 0:03:11 to 0:03:34 |
+| t405.2 | 0:13:40 | 0:15:27 | 0:13:40 to 0:18:19 |
+| t405.3 | 0:13:46 | 0:14:44 | 0:13:46 to 0:18:13 |
+| t410 | 0:02:25 | 0:02:30 | 0:02:25 to 0:04:01 |
+| t641.1 | 0:48:50 | 0:52:36 | 0:48:50 to 0:53:08 |
+| t710 | 0:01:02 | 0:01:18 | 0:01:01 to 0:01:04 |
+| t720 | 0:07:18 | 0:07:59 | 0:07:02 to 0:09:56 |
+| t2000 | 0:16:09 | 0:16:50 | 0:16:09 to 0:18:47 |
+
+Every row is slower and none faster. Above the range lie t101, which ran from 16:57 to 17:01, during the first setting up
+of OneDrive, t710, which ran during the first restart of OneDrive, and t020 by 1 s. t810 took 4:56 against 4:49 by the
+same report (4:55 and 4:48 by the logs; see the known cause of `proximity` below). The peak commit of full.py's report
+exceeds the range of the five releases only on t641.2, 191.74 GB against at most 191.36 GB; t200, t301 and t720 lie below
+it.
+
+### Interleaved A/B: 20.29.0 against 20.30.0
+
+The A/B took t101, which lay above the range, and t405.2 and t720, which lay within the range but were 57 and 42 s slower than in
+the round of the local build `79284c387` of 25 to 26 November under the same Remote Desktop session (not recorded here).
+t641.1, 32 s slower there, was left out; a run of it takes 50 minutes. 2026-11-29 21:05 to 22:58, threshold 60, put back
+to 95, started once the Chrome Remote Desktop host had been idle for three minutes (`scratch\perf_ovsrv05\ab_20300.cmd`).
+A = `release_a0a454738_m`, B = `release_1fc34f29b_m`, A B A B per test, t405.1 and t405.2 as one chain. Seconds:
+
+| test | A1 | B1 | A2 | B2 |
+|---|---|---|---|---|
+| t101 | 210 | 212 | 213 | 221 |
+| t405.1 | 227 | 155 | 155 | 169 |
+| t405.2 | 857 | 843 | 847 | 842 |
+| t720 | 433 | 438 | 468 | 438 |
+
+From about 22:41 the Remote Desktop host was active again (41, 120 and 26 s of CPU in the samples of 22:46, 22:51 and
+22:56, `scratch\perf_ovsrv05\machine_watch_ab_20300.txt`), during both runs of t720's second pair, which therefore does
+not count. t405.1's A1, the first run of t405 in the A/B, is 58 to 72 s slower than the three after it. Unlike the earlier A/Bs
+above, this one did not read its inputs once beforehand, so A1 read the source data of t405 first; whether that explains
+its time is not measured.
+
+`PeakPagefileUsage` per run, GB:
+
+| test | A1 | B1 | A2 | B2 |
+|---|---|---|---|---|
+| t101 | 1.75 | 1.78 | 1.74 | 1.78 |
+| t405.1 | 11.75 | 11.75 | 11.75 | 11.75 |
+| t405.2 | 52.54 | 52.08 | 52.65 | 52.43 |
+| t720 | 26.81 | 24.63 | 24.36 | 23.99 |
+
+t101 has 16 532 356 OD cells with an `n_diff` of 0 in all four runs, and the four metrics of t720 are equal in all runs and
+to both rounds. The chain of t405 ran without its indicator step, so it gives no result to compare; each t405.2 log has 13
+`[E]` lines, as in both rounds.
+
+### Reading
+
+- Correct: 26 of 27, and t641.2 differs through #1390, which keeps ten BBG polygons whose first ring is a hole;
+  GeoDMS-Test `bee1972` moves its reference.
+- Not slower: the round's +32, +107 and +41 s of t101, t405.2 and t720 do not return in the A/B. t405.2 is 14 and 5 s
+  faster on 20.30.0 in its two pairs, t720 5 s slower in its one quiet pair. t101 is 2 and 8 s slower in both pairs,
+  about the 9 s between the two runs of 20.30.0; not measured further. On 2026-10-02 t101 was 3 to 5 % slower in two
+  pairs of 20.22.0 against 20.22.1 here too, which vanished in the two pairs after them (above). Of the commits between
+  the releases that change the code of `impedance_matrix` or `GetArgs`, only #1396 changes the work of t101; it fixes a
+  stop of the Linux Debug build.
+- Not in the A/B: t020, t060, t405.3, t410, t641.1, t710 and t2000. They lie within the range of the five previous
+  releases, except t710, which ran during a restart of OneDrive, and t020, 1 s above it.
+- Memory: level in the A/B; t101 is 0.03 to 0.04 GB higher on 20.30.0 in both pairs, t405.2 and t720 are lower.
+
 # Known causes of differences between versions
 
 Changes found in the code history that explain why a figure differs between versions, recorded here so
@@ -2358,8 +2467,10 @@ rows, and `proximity` takes `std::max`, which MSVC compiles to `maxss`. The Floa
 instructions, with no branch on the data and no store; in the build of 2026-11-27 it starts at 32 mod 64 and ends within
 the same block. With the probe of #1399 on OVSRV10, three interleaved runs per build while a model was also running on the
 machine, `/prox` took 3.1 s (median) against medians of 5.2 and 5.3 s on two kept builds with the old loop at 0 and 16, and
-7.3 and 8.1 s on two with it at 32 and 48. So t810 should be faster from that commit on than on any build before it; t810
-itself has not run on it yet. Whether the new loop still depends on its place is not measured; at 48 it would cross a
+7.3 and 8.1 s on two with it at 32 and 48. So t810 should be faster from that commit on than on any build before it. On OVSRV05
+t810 has run on it once, in the round of the release v20.30.0.m (above), under a Remote Desktop session: 4:56
+against 4:49 for 20.29.0.m, whose loop starts at 16, by full.py's report (4:55 and 4:48 by the logs). That round does not show the gain; t810 was not in its A/B and was not
+split per item. Whether the new loop still depends on its place is not measured; at 48 it would cross a
 boundary, as 48 + 28 > 64.
 
 ## FixedAlloc's free stacks: which sizes they keep, and since when
