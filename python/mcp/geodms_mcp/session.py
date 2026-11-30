@@ -8,12 +8,20 @@ it holds. Each request is one exchange with the worker under the wall-clock limi
 is under the memory limit, so the results that a session holds count against it. The session names each
 held result (h1, h2, ...), and the client releases it by that name.
 
-When a request reaches a limit, or the worker ends without an answer, the session starts a new worker,
-loads the configuration again and makes the same changes again, in the same order, so that the client
-keeps its items. It holds the same items again under the same names, without calculating them: what was
-calculated before is calculated again when it is asked for. The result of that request says so. When the
-new worker does not get that far within the limits, the session is closed and the result says that
-load_config starts a new one.
+A held result stays held as long as its worker lives. A worker that reaches the memory limit on Windows
+can live on: the allocation was refused inside it (runner.py), and the engine keeps the held results,
+but refuses every large allocation from then on (s_BlockNewAllocations in the engine), so the session
+reports that with every call until the client loads the configuration again. Or the worker ends, mostly
+with a stack overflow; or the engine hangs until the wall-clock limit ends it, unless it crashes first. Each happens, at the call
+that reaches the limit or at a later one.
+
+When the worker is killed at a limit (the wall-clock limit, or the memory limit on Linux), or ends
+without an answer, the session starts a new worker, loads the configuration again and makes the same
+changes again, in the same order, so that the client keeps its items: every expression that the engine
+took, also one with which the item fails. It holds the same items again under the same names, without
+calculating them, and each says why its result was lost ('lost') until a call calculates it again. The
+result of that request says so. When the new worker does not get that far within the limits, the
+session is closed and the result says that load_config starts a new one.
 """
 
 from __future__ import annotations
@@ -35,6 +43,11 @@ REPLAYED = CHANGES + ('hold',)  # what a new worker does again, in the order in 
 QUIT_GRACE_SEC = 10.0          # how long a worker gets to end when the session asks it to
 QUIT = json.dumps({'op': 'quit'})
 GB = 1024 ** 3
+TOOLS = {'compute': 'compute', 'values': 'get_values', 'explain': 'explain_value', 'hold': 'hold_result',
+         'add': 'add_item', 'set_expr': 'set_expr', 'list': 'list_items', 'info': 'item_info'}  # what the client called
+REFUSED = ('A calculation that needs memory now fails with "memory allocation failed", also after release_handle, '
+           'or ends or hangs the worker; the held results stay readable. load_config loads the configuration in a new worker, without the held '
+           'results, the added items and the changed expressions of this one.')
 
 
 class SessionClosed(Exception):
@@ -53,6 +66,19 @@ def split_messages(reply: dict) -> tuple[list[str], list[str]]:
         if text and not any(text in earlier for earlier in target):
             target.append(text)
     return errors[:MAX_MESSAGES], warnings[:MAX_MESSAGES]
+
+
+def took(op: str, reply: dict) -> bool:
+    """Whether the worker made the change of the request, so that a new worker has to make it again: a
+    successful one, or a set_expr whose expression the engine took although the item fails with it."""
+    if reply.get('ok'):
+        return True
+    return op == 'set_expr' and bool((reply.get('result') or {}).get('changed'))
+
+
+def describe_request(op: str, args: dict) -> str:
+    what = TOOLS.get(op, op)
+    return f"{what} of {args['item']}" if args.get('item') else what
 
 
 def describe(change: dict) -> str:
@@ -82,15 +108,19 @@ class Session:
         self.holds = 0    # results that this session held, for the name of the next one
         self.handles: list[dict] = []  # the held results and their state, as the last reply of the worker gave them
         self.memory_bytes = 0          # what the worker had in memory after its last reply
+        self.refused = ''              # since when the engine of this worker refuses large allocations, if it does
         self.closed = False
         self.lock = threading.Lock()
 
     def info(self) -> dict:
         alive = self.process is not None and self.process.alive()
-        return {'loads': self.loads, 'changes': sum(c['op'] in CHANGES for c in self.changes),
+        info = {'loads': self.loads, 'changes': sum(c['op'] in CHANGES for c in self.changes),
                 'handles': self.handles if alive else [], 'worker_pid': self.process.pid if alive else None,
                 'memory_gb': round(self.memory_bytes / GB, 3) if alive else 0, 'max_memory_gb': self.max_memory_gb,
                 'closed': self.closed}
+        if alive and self.refused:
+            info['allocations_refused'] = self.refused
+        return info
 
     def _note_reply(self, reply: dict | None) -> None:
         if reply:
@@ -141,6 +171,7 @@ class Session:
         if reply is not None and reply.get('ok'):
             self.loads += 1
         self.handles = []
+        self.refused = ''
         self._note_reply(reply)
         return ex, reply
 
@@ -154,10 +185,10 @@ class Session:
             return f'{why}; a new worker could not load the configuration again ({reason}), so the session is closed: load_config starts a new one'
         self._note_reply(reply)
         for change in self.changes:
-            if change['op'] == 'hold':
-                change = {**change, 'calculate': False}  # what made the worker reach a limit is not calculated again unasked
+            if change['op'] == 'hold':  # what made the worker reach a limit is not calculated again unasked
+                change = {**change, 'calculate': False, 'lost': why}
             ex, reply = self._send(change, self.timeout_sec)
-            if reply is None or not reply.get('ok') or ex.limit:
+            if reply is None or not took(change['op'], reply) or ex.limit:
                 reason = f'LIMIT({ex.limit})' if ex.limit else (reply or {}).get('error') or ex.note
                 self._close()
                 return (f'{why}; a new worker loaded the configuration again, but the change {describe(change)} could not be '
@@ -166,8 +197,8 @@ class Session:
         nr_changes = sum(c['op'] in CHANGES for c in self.changes)
         nr_holds = len(self.changes) - nr_changes
         changes = f'made the {nr_changes} changes again' if nr_changes else 'had no changes to make again'
-        holds = (f'; it holds the {nr_holds} held results again under the same names, but they are not calculated: '
-                 f'the next call that reads one calculates it again') if nr_holds else ''
+        holds = (f'; it holds the {nr_holds} held results again under the same names, but their results were lost '
+                 f'with the old worker and are not calculated: the next call that reads one calculates it again') if nr_holds else ''
         return (f'{why}; a new worker loaded the configuration again and {changes}, in the same order{holds}; '
                 f'what was calculated before is calculated again when it is asked for')
 
@@ -218,14 +249,18 @@ class Session:
                 self.changes = [c for c in self.changes if not (c['op'] == 'hold' and c['id'] == args.get('id'))]
             ex, reply = self._send(request, self.timeout_sec)
             result = self._result(ex, reply)
-            if ex.limit or reply is None:
-                why = f'the worker was killed at LIMIT({ex.limit})' if ex.limit else ex.note
-                if self.process is not None and self.process.alive():
-                    self.process.kill()
+            if reply is None or not self.process.alive():
+                why = f'LIMIT({ex.limit}): {ex.note}' if ex.limit else ex.note
                 note = self._restart(why)
             else:
                 self._note_reply(reply)
-                if reply.get('ok') and op in REPLAYED:
+                if ex.limit:  # the memory limit on Windows: refused inside the worker, which goes on
+                    self.refused = self.refused or (
+                        f'{describe_request(op, args)} reached the memory limit at {time.strftime("%H:%M:%S")}; '
+                        f'from then on GeoDMS refuses every large allocation in this worker. {REFUSED}')
+                    note = (f'the memory limit refused an allocation of this call, so it failed; the worker goes on with '
+                            f'its held results. {REFUSED}')
+                if op in REPLAYED and took(op, reply):
                     self.changes.append(request)
                     if op == 'hold':
                         self.holds += 1

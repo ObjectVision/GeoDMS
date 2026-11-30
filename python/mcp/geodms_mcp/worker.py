@@ -21,7 +21,12 @@ The engine is sure to keep a calculated result only while something has an inter
 one of more than 128 bytes when the last interest goes, so that a request that reads it usually calculates
 it again; now and then the result outlives the request.
 A held result, a DataHandle of the geodms module, keeps that interest from hold to release: requests that
-read the item, or calculate something from it, use it, until something it depends on changes.
+read the item, or calculate something from it, use it, until something it depends on changes. Freed
+memory the engine keeps in part for its next calculations (pieces of 8 KB to 1 MB), so memory_bytes need
+not fall when a result is released. When an allocation is refused at the memory limit of the job on
+Windows, the engine fails that calculation, keeps the held results and refuses every large allocation
+after it, and the worker goes on; or the process ends, mostly with a stack overflow, or the engine
+hangs.
 
 The operations:
 
@@ -34,9 +39,11 @@ The operations:
     add       parent, name, kind, value_type, domain, values_unit, composition, expr, storage, storage_type
                                               adds an item to the loaded tree with the builders of geodms,
                                               with the storage that it is written to when it is calculated
-    set_expr  item, expr                      changes the expression of an item
-    hold      item, id, calculate             calculates the item and keeps its result under the name id;
-                                              with calculate false it is kept from its next calculation on
+    set_expr  item, expr                      changes the expression of an item; ok false with changed true
+                                              when the item fails with the expression that the engine took
+    hold      item, id, calculate, lost       calculates the item and keeps its result under the name id;
+                                              with calculate false it is kept from its next calculation on,
+                                              and lost says why an earlier worker lost it
     handles                                   the records of the held results
     release   id                              releases a held result
     quit                                      ends the worker
@@ -64,6 +71,15 @@ COMPOSITIONS = {'': 'Single', 'single': 'Single', 'polygon': 'Polygon', 'sequenc
 
 class RequestError(Exception):
     """A request that cannot be done as asked, reported to the client as it is."""
+
+
+class Failed(RequestError):
+    """A request that did what it asked, but whose item fails afterwards: the reply has ok false, the reason as its
+    error, and the result as well, such as a set_expr whose expression the engine took (changed: true)."""
+
+    def __init__(self, message: str, result: dict):
+        super().__init__(message)
+        self.result = result
 
 
 def memory_bytes() -> int:
@@ -132,6 +148,7 @@ class Worker:
         self.root = None
         self.loads = 0
         self.handles: dict = {}  # the held results by the name that the server gave them, DataHandles of geodms
+        self.lost: dict = {}     # per held result that an earlier worker lost: why, until it is calculated again
 
     # ----------------------------------------------------------------------------- helpers
 
@@ -191,6 +208,17 @@ class Worker:
             record['fail'] = fail
         return record
 
+    def with_lost(self, record: dict) -> dict:
+        """Adds why an earlier worker lost the result, for as long as it is not calculated again: also when it is
+        stale, because a change that the new worker made again after the hold made it so."""
+        name = record['handle']
+        if name in self.lost:
+            if record['state'] in ('not calculated', 'stale'):
+                record['lost'] = self.lost[name]
+            else:
+                del self.lost[name]
+        return record
+
     def handle_record(self, name: str) -> dict:
         """The record of a held result: its name, item and state, and for a current one of a data item its
         number of elements and value type."""
@@ -209,7 +237,7 @@ class Worker:
         except RuntimeError as e:
             record.setdefault('state', 'failed')
             record['fail'] = str(e)
-        return record
+        return self.with_lost(record)
 
     def handle_state(self, name: str) -> dict:
         h = self.handles[name]
@@ -217,7 +245,7 @@ class Worker:
             state = h.state()
         except RuntimeError:
             state = 'failed'
-        return {'handle': name, 'item': h.full_name(), 'state': state}
+        return self.with_lost({'handle': name, 'item': h.full_name(), 'state': state})
 
     def held(self, it) -> list[dict]:
         """What a read of it uses: the handles that hold it, each made current first. A handle whose result was
@@ -288,6 +316,10 @@ class Worker:
             ok = it.update()
             return self.with_held({'item': self.record(it), 'updated': ok, 'results': []}, held)
         statistics = it.asDataItem().statistics()  # raises, with the reason, when the item fails
+        if statistics.get('Count', '0') != '0' and '#Values' not in statistics:
+            # an error while the values are read, such as an allocation that the memory limit refused, stops the
+            # statistics page after the rows it wrote, without failing the item; the error is among the messages
+            raise RequestError(f'the statistics of {item} stopped before its values were read; the errors say why')
         return self.with_held({'results': [{'item': it.full_name(), 'statistics': statistics}]}, held)
 
     def op_values(self, item: str, start: int, count: int) -> dict:
@@ -311,11 +343,13 @@ class Worker:
         pages = parse.value_info(page)
         return self.with_held({'explanation': pages[0] if pages else parse.html_to_text(page)}, held)
 
-    def op_hold(self, item: str, id: str, calculate: bool = True) -> dict:
+    def op_hold(self, item: str, id: str, calculate: bool = True, lost: str = '') -> dict:
         if id in self.handles:
             raise RequestError(f'this worker has a held result {id} already')
         it = self.find(item)
         self.handles[id] = it.hold(calculate)  # raises, with the reason, for a container or an item that fails
+        if lost:
+            self.lost[id] = lost
         return {'handle': self.handle_record(id)}
 
     def op_handles(self) -> dict:
@@ -325,6 +359,7 @@ class Worker:
         h = self.handles.pop(id, None)
         if h is None:
             raise RequestError(f'there is no held result {id}; list_handles lists them')
+        self.lost.pop(id, None)
         h.release()
         return {'released': {'handle': id, 'item': h.full_name()}}
 
@@ -369,12 +404,27 @@ class Worker:
         return {'item': self.record(added)}
 
     def op_set_expr(self, item: str, expr: str) -> dict:
+        """The engine takes any expression that it is given, also one that it cannot read or that does not fit
+        the item; the item then fails, and so does every item calculated from it, until another set_expr. So
+        changed says that the expression is the item's now, and ok that the item works with it."""
         it = self.find(item)
         if it is self.root:
             raise RequestError('the root of a configuration has no expression to change')
-        it.set_expr(expr)
-        it.update_metainfo()
-        return {'item': self.record(it)}
+        try:
+            it.set_expr(expr)
+        except RuntimeError:
+            # for an item that something holds, the engine reads the expression at once and raises for one that
+            # fails, after it took it; whether it did, the expression of the item says
+            if it.expr() != expr:
+                raise  # it did not: nothing changed
+        try:
+            it.update_metainfo()
+        except RuntimeError:
+            pass  # the reason is the failure of the item, which its record gives
+        result = {'changed': True, 'item': self.record(it)}
+        if 'fail' in result['item']:
+            raise Failed(result['item']['fail'], result)
+        return result
 
     # ----------------------------------------------------------------------------- the loop
 
@@ -386,6 +436,8 @@ class Worker:
             if handler is None:
                 raise RequestError(f"unknown operation '{op}'")
             reply = {'ok': True, 'result': handler(**request)}
+        except Failed as e:
+            reply = {'ok': False, 'error': str(e), 'result': e.result}
         except (RequestError, RuntimeError, KeyError, IndexError, TypeError, ValueError) as e:
             reply = {'ok': False, 'error': str(e) or type(e).__name__}
         reply['handles'] = [self.handle_state(name) for name in self.handles]

@@ -16,9 +16,14 @@ beyond the number of configurations that the server keeps loaded is refused unti
 closes one. A result held with hold_result, a sort of 10 million values, is read by compute and
 get_values, and an item is calculated from it, in a fraction of the time that holding it took; after
 set_expr of a supplier it is stale and the next read calculates it again; release_handle releases it.
-A call over the memory limit returns LIMIT(commit) on Windows or LIMIT(memory) on Linux, after which
-the server has loaded the configuration again, made the added items again and held the held result
-again, not calculated; a call over the time limit returns LIMIT(time). A request with a path outside the configuration folders,
+set_expr into an expression with an unknown name changes it and fails. A call over the memory limit
+returns LIMIT(commit) on Windows, after which the worker goes on with its held result, but refuses a
+calculation that needs memory until load_config loads the configuration afresh; or GeoDMS ended at
+the limit, or hung until the time limit ended it, at that call or at the next one that needs memory,
+and the worker was replaced as when it is killed. Each of these happens, so the test accepts each.
+On Linux such a call returns LIMIT(memory), and a call over the time limit LIMIT(time), after which
+the server has loaded the configuration again, made the added items and the changed expressions
+again, also one that fails, and held the held result again, not calculated and with why it was lost. A request with a path outside the configuration folders,
 an item path that is not one, a name that is not one or a storage outside the export folder is
 refused with a message that says why.
 
@@ -88,6 +93,22 @@ container replay
 	{
 		attribute<float64> a : [1.0, 2.0, 3.0];
 	}
+}
+'''
+
+# a sort of 50 million values that takes longer than the time limit of 2 s, beside two small items
+TIME = '''\
+container time
+{
+	unit<uint32> obj : nrofrows = 3
+	{
+		attribute<float64> a : [1.0, 2.0, 3.0];
+	}
+	parameter<float64> total_a := sum(obj/a);
+	attribute<float64> broken (obj) := obj/a * 2.0;
+	unit<uint32> cell := range(uint32, 0u, 50000000u);
+	attribute<float64> r (cell) := rnd_uniform(1u, cell, range(float64, 0.0, 1.0));
+	parameter<float64> total := sum(sort(r));
 }
 '''
 
@@ -202,13 +223,63 @@ async def held_checks(session: ClientSession, held_dms: str) -> None:
           'hold_result of a unit calculates it and holds it as h3', data)
 
     data, error = await call(session, 'set_expr', config=held_dms, item='/after_sort', expr='sorted * no_such_item')
-    check(not error and data.get('ok') is False and any('no_such_item' in e for e in data.get('errors', [])),
-          'set_expr into an expression with an unknown name is refused with the name', data)
+    check(not error and data.get('ok') is False and data.get('changed') is True
+          and (data.get('item') or {}).get('expr') == 'sorted * no_such_item'
+          and any('no_such_item' in e for e in data.get('errors', [])),
+          'set_expr into an expression with an unknown name changes it (changed: true), and fails with the name', data)
     data, error = await call(session, 'list_handles', config=held_dms)
     h2 = next((h for h in data.get('handles', []) if h.get('handle') == 'h2'), {}) if not error else {}
     check(h2.get('state') == 'failed' and 'no_such_item' in h2.get('fail', ''),
           'list_handles gives the held /after_sort as failed, with the reason', data)
     check(worker(data)[1] == 1, 'all of it in one worker, which loaded held.dms once', data.get('session'))
+
+
+async def refused_checks(session: ClientSession, config: str, data: dict, pid: int | None) -> None:
+    """On Windows the memory limit refuses the allocation inside the worker, which goes on with its held result h1 of
+    /total_a; GeoDMS then refuses every large allocation in it, until load_config loads the configuration afresh."""
+    check(data.get('result') == 'LIMIT(commit)' and data.get('ok') is False
+          and any('memory allocation failed' in e for e in data.get('errors', [])),
+          'a call over the memory limit returns LIMIT(commit), with the failed allocation', data)
+    check(worker(data)[0] == pid and handle_states(data) == {'h1': 'current'}
+          and 'allocations_refused' in (data.get('session') or {}) and 'goes on' in data.get('session_note', ''),
+          'the worker goes on, h1 stays current, and the session record says that allocations are refused', data)
+    data, error = await call(session, 'compute', config=config, item='/total_a')
+    check(not error and data.get('ok') and statistic(data, 'sum') == 12
+          and data.get('held') == [{'handle': 'h1', 'state': 'current', 'recalculated': False}],
+          'the held /total_a is read as it is: 12', data)
+    data, error = await call(session, 'compute', config=config, item='/x')
+    if worker(data)[0] == pid:
+        check(not error and data.get('ok') is False and any('memory allocation failed' in e for e in data.get('errors', [])),
+              'a calculation that needs memory now fails in the same worker', data)
+    else:  # the worker is still at its limit, and GeoDMS ended there this time, or hung until the time limit
+        print('  (the next calculation ended the worker: ' + data.get('limit_note', '') + ')')
+        check(not error and data.get('result') in ('LIMIT(commit)', 'LIMIT(time)') and handle_states(data) == {'h1': 'not calculated'},
+              'a calculation that needs memory ended the worker, and the server holds h1 again in a new one', data)
+    data, error = await call(session, 'load_config', config=config)
+    check(not error and data.get('ok') and worker(data)[0] != pid and 'allocations_refused' not in (data.get('session') or {})
+          and handle_states(data) == {}, 'load_config loads the configuration afresh in a new worker, without h1', data)
+
+
+async def lost_checks(session: ClientSession, config: str, data: dict, pid: int | None, limit: str, changes: str,
+                      held_item: str, held_sum: float) -> None:
+    """A limit at which the worker is killed: the new worker made the changes again and holds h1 again, not
+    calculated, with why its result was lost, until a read calculates it again."""
+    check(data.get('result') == limit, f'a call over the limit returns {limit}', data)
+    check(changes in data.get('session_note', '') and 'holds the 1 held results again under the same names' in data.get('session_note', ''),
+          f'after the limit the server loaded the configuration again, {changes} and held h1 again', data)
+    handles = (data.get('session') or {}).get('handles', [])
+    check(handle_states(data) == {'h1': 'not calculated'} and limit in (handles[0].get('lost', '') if handles else ''),
+          f'h1 is held again, not calculated, and says it was lost at {limit}', data.get('session'))
+    data, error = await call(session, 'compute', config=config, item=held_item)
+    check(not error and data.get('ok') and statistic(data, 'sum') == held_sum
+          and data.get('held') == [{'handle': 'h1', 'state': 'not calculated', 'recalculated': True}],
+          f'{held_item} still works after the limit: {held_sum:g}, calculated again for h1', data)
+    new_pid, loads = worker(data)
+    handles = (data.get('session') or {}).get('handles', [])
+    check(new_pid != pid and loads == 2 and handles and 'lost' not in handles[0],
+          'in a new worker, which loaded the configuration for the second time; h1 no longer says lost', data.get('session'))
+    data, error = await call(session, 'release_handle', config=config, handle='h1')
+    check(not error and data.get('ok') and handle_states(data) == {}, 'h1 is released in the new worker', data)
 
 
 def server_parameters(args, roots: list[Path], export: Path, work: Path, extra: list[str]) -> StdioServerParameters:
@@ -411,20 +482,39 @@ async def main_checks(args, examples: Path, configs: Path, export: Path, work: P
             data, error = await call(session, 'hold_result', config=replay_dms, item='/total_a')
             check(not error and data.get('ok') and handle_states(data) == {'h1': 'current'}, 'hold_result holds /total_a as h1', data)
             data, error = await call(session, 'compute', config=replay_dms, item='/total_x')
-            expected = 'LIMIT(commit)' if sys.platform == 'win32' else 'LIMIT(memory)'
-            check(data.get('result') == expected, f'a call over the memory limit returns {expected}', data)
-            check('made the 5 changes again' in data.get('session_note', '')
-                  and 'holds the 1 held results again under the same names' in data.get('session_note', ''),
-                  'after the limit the server loaded replay.dms again, made the five changes again and held h1 again', data)
-            check(handle_states(data) == {'h1': 'not calculated'}, 'h1 is held again, not calculated', data.get('session'))
-            data, error = await call(session, 'compute', config=replay_dms, item='/total_a')
-            check(not error and data.get('ok') and statistic(data, 'sum') == 2 * (1 + 2 + 3)
-                  and data.get('held') == [{'handle': 'h1', 'state': 'not calculated', 'recalculated': True}],
-                  'the added /total_a, with its changed expression, still works after the limit: 12, calculated again for h1', data)
-            new_pid, loads = worker(data)
-            check(new_pid != pid and loads == 2, 'in a new worker, which loaded replay.dms for the second time', data.get('session'))
-            data, error = await call(session, 'release_handle', config=replay_dms, handle='h1')
-            check(not error and data.get('ok') and handle_states(data) == {}, 'h1 is released in the new worker', data)
+            if sys.platform != 'win32':
+                await lost_checks(session, replay_dms, data, pid, 'LIMIT(memory)', 'made the 5 changes again', '/total_a', 12)
+            elif worker(data)[0] == pid:
+                print('  (the worker went on after the refused allocation)')
+                await refused_checks(session, replay_dms, data, pid)
+            elif data.get('result') == 'LIMIT(time)':  # GeoDMS hung at the limit, until the time limit ended it
+                print('  (the worker hung at the limit: ' + data.get('limit_note', '') + ')')
+                await lost_checks(session, replay_dms, data, pid, 'LIMIT(time)', 'made the 5 changes again', '/total_a', 12)
+            else:  # the worker ended at the limit, mostly with a stack overflow
+                print('  (the worker ended at the limit: ' + data.get('limit_note', '') + ')')
+                await lost_checks(session, replay_dms, data, pid, 'LIMIT(commit)', 'made the 5 changes again', '/total_a', 12)
+
+    # 2 s: less than the sort of 50 million values in time_dms takes (5.2 s on the machine where this test was
+    # written), and more than a new worker needs to start and load replay.dms again
+    async with stdio_client(server_parameters(args, [configs], export, work,
+                                              ['--max-commit-gb', '4', '--timeout-sec', '2'])) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            time_dms = str(configs / 'time.dms')
+            data, error = await call(session, 'load_config', config=time_dms)
+            pid, _ = worker(data)
+            check(not error and data.get('ok'), 'load_config loads time.dms under a time limit of 2 s', data)
+            data, error = await call(session, 'hold_result', config=time_dms, item='/total_a')
+            check(not error and data.get('ok') and handle_states(data) == {'h1': 'current'}, 'hold_result holds /total_a as h1', data)
+            data, error = await call(session, 'set_expr', config=time_dms, item='/broken', expr='obj/a * no_such_item')
+            check(not error and data.get('ok') is False and data.get('changed') is True,
+                  'set_expr gives /broken an expression with an unknown name: changed, and failing', data)
+            data, error = await call(session, 'compute', config=time_dms, item='/total')
+            await lost_checks(session, time_dms, data, pid, 'LIMIT(time)', 'made the 1 changes again', '/total_a', 6)
+            data, error = await call(session, 'item_info', config=time_dms, item='/broken')
+            check(not error and (data.get('item') or {}).get('expr') == 'obj/a * no_such_item'
+                  and 'no_such_item' in (data.get('item') or {}).get('fail', ''),
+                  'the new worker made the set_expr of /broken again, with which /broken fails as before', data)
 
     # 10 ms: less than a worker needs to start, so that every machine reaches the limit
     async with stdio_client(server_parameters(args, [examples], export, work,
@@ -452,6 +542,7 @@ def main() -> int:
         (configs / 'supplier_write_export.dms').write_text(SUPPLIER_WRITE.format(folder=export.as_posix()), encoding='utf-8')
         (configs / 'exec.dms').write_text(EXEC_EC, encoding='utf-8')
         (configs / 'replay.dms').write_text(REPLAY, encoding='utf-8')
+        (configs / 'time.dms').write_text(TIME, encoding='utf-8')
         (configs / 'held.dms').write_text(HELD, encoding='utf-8')
         (outside / 'elsewhere.dms').write_text('container elsewhere { parameter<int32> x := 1; }\n', encoding='utf-8')
         asyncio.run(main_checks(args, examples, configs, export, work, outside))

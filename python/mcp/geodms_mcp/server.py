@@ -15,11 +15,16 @@ server found. Every worker runs
   configuration says;
 - under a memory limit for the whole worker and a wall-clock limit for each call (runner.py), with the
   defaults of testcases/case_guard.ps1: 8 GB and 300 s. A call that reaches one returns LIMIT(commit),
-  LIMIT(memory) on Linux, or LIMIT(time); the server then starts a new worker, loads the configuration
-  again and makes the changes of the client again.
+  LIMIT(memory) on Linux, or LIMIT(time). At LIMIT(commit) the worker goes on, with its held results,
+  but stays at its limit, and GeoDMS refuses every large allocation in it from then on; or GeoDMS
+  crashes; or it hangs until the time limit ends it, unless GeoDMS crashes first. At the other two the
+  worker is killed. After a kill, or when GeoDMS crashed, the server starts a new worker, loads the
+  configuration again, makes the changes
+  of the client again and holds the held results again, each with why its result was lost.
 
 A client can hold a result (hold_result), which the worker then keeps calculated for the calls that
-follow, until it releases it (release_handle); GeoDMS itself keeps a result only while a call reads it.
+follow, until it releases it (release_handle); GeoDMS itself is sure to keep a result only while a call
+reads it.
 
 Only configurations under the folders named with --config-root can be loaded, and at most
 --max-sessions of them at a time. The version tool still runs GeoDmsRun, once.
@@ -74,9 +79,12 @@ storage of one item, compute calculates an item and gives its statistics, get_va
 explain_value how one value came about. add_item adds a container, unit, attribute or parameter to
 the loaded tree, with an expression that is read relative to the container it is added to, and
 optionally with a storage, a file in the export folder that the item is written to when it is
-calculated; set_expr changes the expression of an item. Such changes hold until the configuration is loaded
-again or closed with close_config; they are not written to the .dms file. A call on a configuration
-that is not loaded loads it first.
+calculated; set_expr changes the expression of an item. GeoDMS takes any expression that it is given,
+also one that it cannot read or that does not fit the item: set_expr then says changed: true with
+ok: false and the reason, and the item fails, and so does every item calculated from it, until set_expr
+gives it an expression that works. Such changes hold until the configuration is loaded again or closed
+with close_config; they are not written to the .dms file. A call on a configuration that is not loaded
+loads it first.
 
 GeoDMS is sure to keep a calculated result only while something holds it, unless the configuration sets
 KeepData on the item, so a result of more than a few values is usually calculated again by every call that
@@ -89,15 +97,27 @@ set_expr changed the expression of the item or of an item it depends on, it is '
 call that reads it calculates it again, so a read of a held result gives the values of the
 configuration as it is now. list_handles lists the held results and their state; the session record of every call lists
 them as well, with what the configuration has in memory against its memory limit, which the held
-results count against.
+results count against. That memory also counts what GeoDMS freed and keeps for its next calculations:
+it keeps freed pieces of 8 KB to 1 MB, such as the tiles of a result, and hands part of them back
+only on Windows, once the process has allocated 8 GB in pieces of 4 KB or more and the RAM use of
+the computer passes its MemoryFlushThreshold, so memory_gb need not fall when a result is released.
 
 GeoDMS runs in restricted mode: it runs no command line and writes only in a folder of its own and
 in the export folder, so an item that would write a storage elsewhere, itself or through an item it
 depends on, fails with a message that says so. A loaded configuration has a memory limit and each
-call a time limit. A call that reaches one returns LIMIT(commit), LIMIT(memory) or LIMIT(time), and
-the server then loads the configuration again and makes the same changes again, so that added items
-remain, and holds the same items again under the same names; but what was calculated before, held
-results included, is calculated again when it is asked for."""
+call a time limit. A call that reaches the memory limit on Windows returns LIMIT(commit) and fails.
+Then the configuration stays loaded with its held results, which stay readable; or GeoDMS crashes;
+or it hangs until the time limit ends it, which returns LIMIT(time), unless GeoDMS crashes first.
+When the configuration stays loaded, its worker stays at its limit: GeoDMS
+refuses every large allocation in it, so a calculation that needs memory fails with "memory
+allocation failed", or ends or hangs the worker as above. The session record says so under
+allocations_refused until load_config loads the configuration afresh. A call that reaches the time
+limit returns LIMIT(time), and one that reaches the memory limit on Linux LIMIT(memory); GeoDMS
+cannot be stopped in the middle of a calculation, so the server then ends it, loads the configuration
+again and makes the same changes again, so that added items remain, and holds the same items again
+under the same names. Their
+results were lost: each held result says why under 'lost' until a call calculates it again. The same
+happens when GeoDMS ends or hangs at LIMIT(commit)."""
 
 
 class Settings:
@@ -444,7 +464,13 @@ def make_server(settings: Settings, sessions: Sessions):
     def set_expr(config: str, item: str, expr: str) -> dict:
         """Change the expression of an item of the loaded configuration, and return its record. What
         depends on the item is calculated again when it is asked for. The change holds until the
-        configuration is loaded again or closed.
+        configuration is loaded again or closed. GeoDMS takes any expression, also one with an
+        unknown name, a syntax error, another value type or another domain than the item has:
+        changed: true then comes with ok: false and the reason, and the item fails, and every item
+        calculated from it, until another set_expr. An error without changed means that nothing
+        changed. One exception: GeoDMS does not see a cycle through an item that a handle holds;
+        set_expr then returns ok, and every read of the item ends the worker, also the new one,
+        until release_handle of that handle and one more read, or load_config.
 
         expr: the new expression, read relative to the container of the item."""
         return run(config, 'set_expr', item=check_item(item), expr=check_expr(expr))
@@ -467,8 +493,10 @@ def make_server(settings: Settings, sessions: Sessions):
         a current result of an attribute or parameter its number of elements and value type.
         current: calculated, and valid for the configuration as it is now. stale: something it
         depends on changed after it was calculated; the next call that reads it calculates it
-        again. not calculated: held again after a limit, or never read since; the next call that
-        reads it calculates it. failed: its calculation failed, for the reason in 'fail'."""
+        again. not calculated: held again after a limit ended its worker, or never read since; the
+        next call that reads it calculates it. failed: its calculation failed, for the reason in
+        'fail'. After a limit ended its worker, 'lost' says why the result is gone, until a call
+        calculates it again."""
         return run(config, 'handles')
 
     @server.tool()

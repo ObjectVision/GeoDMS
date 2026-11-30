@@ -19,6 +19,13 @@ those of testcases/case_guard.ps1 and testcases/run_testcases.sh, with the same 
 - At the wall-clock limit the child (on Windows the job, on Linux its process group) is killed,
   reported as 'time'. For a worker the limit holds for each request, and the memory limit for the
   whole life of the worker: a worker keeps what it calculated.
+
+A worker is killed at a limit only where nothing else stops it: at the wall-clock limit, since the
+engine cannot be interrupted from outside, and at the memory limit on Linux, where nothing refuses
+the allocation. On Windows the job refuses it; the engine reports the calculation as failed, keeps
+the results that were held, and refuses every large allocation after it, and the worker goes on.
+Or it ends, mostly with a stack overflow (0xC00000FD), as a killed worker would. Or the engine hangs, until
+the wall-clock limit kills it, unless it crashes first. Each happens.
 """
 
 from __future__ import annotations
@@ -304,8 +311,10 @@ def _die_with_parent() -> None:
 
 class GuardedProcess:
     """A worker under the memory limit that lives from request to request, each request under the wall-clock
-    limit. At a limit the worker is killed: the engine cannot be interrupted, and a worker in which an
-    allocation failed is not trusted to go on."""
+    limit. At the wall-clock limit the worker is killed, since the engine cannot be interrupted from outside,
+    and so it is at the memory limit on Linux, which nothing there refuses. On Windows the job refuses the
+    allocation, and the worker answers and goes on: the exchange reports the limit, but the worker lives;
+    or the engine ends at the limit, mostly with a stack overflow, or it hangs until the wall-clock limit, unless it crashes first."""
 
     def __init__(self, args: list[str], env: dict[str, str], cwd: str, log_file: str, max_memory_gb: float):
         self.max_memory_gb = max_memory_gb
@@ -341,9 +350,11 @@ class GuardedProcess:
             pass
         self._lines.put(None)
 
-    def _memory_note(self) -> str:
+    def _memory_note(self, then: str) -> str:
+        """then: 'killed', 'goes on', or how the worker ended by itself."""
         what = 'commit' if sys.platform == 'win32' else 'resident memory'
-        return f'memory limit of {self.max_memory_gb:g} GB per worker reached (peak {what} {_gb(self.peak_bytes)} GB), worker killed'
+        then = {'killed': 'worker killed', 'goes on': 'the allocation was refused, and the worker goes on'}.get(then, f'the worker {then}')
+        return f'memory limit of {self.max_memory_gb:g} GB per worker reached (peak {what} {_gb(self.peak_bytes)} GB), {then}'
 
     def _over_memory(self) -> bool:
         if not self.max_bytes:
@@ -372,15 +383,21 @@ class GuardedProcess:
                 elapsed = time.monotonic() - started
                 if sys.platform != 'win32' and self._over_memory():  # on Windows the job refuses the allocation itself
                     self.kill()
-                    return Exchange(None, elapsed, limit_name, self._memory_note())
+                    return Exchange(None, elapsed, limit_name, self._memory_note('killed'))
                 if timeout_sec > 0 and elapsed >= timeout_sec:
                     self.kill()
                     return Exchange(None, elapsed, 'time', f'wall-clock limit of {timeout_sec:g} s reached, worker killed')
                 continue
             seconds = time.monotonic() - started
             if self._over_memory():
+                if sys.platform == 'win32':
+                    if answer is not None:  # refused inside the worker, which answered
+                        return Exchange(answer.rstrip('\r\n'), seconds, limit_name, self._memory_note('goes on'))
+                    # the engine ended at the limit, mostly with a stack overflow (0xC00000FD)
+                    self.proc.wait()
+                    return Exchange(None, seconds, limit_name, self._memory_note(f'ended with exit code {self.proc.returncode}'))
                 self.kill()
-                return Exchange(answer, seconds, limit_name, self._memory_note())
+                return Exchange(answer, seconds, limit_name, self._memory_note('killed'))
             if answer is None:
                 self.proc.wait()
                 return Exchange(None, seconds, '', f'the worker ended with exit code {self.proc.returncode}')

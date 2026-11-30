@@ -17,10 +17,19 @@ Every worker
 - gets a LocalData folder of its own, made for the worker and removed after it;
 - is held to a memory limit (8 GB of commit on Windows, of resident memory on Linux), and each
   call to a wall-clock limit (300 s). A call that reaches one returns `LIMIT(commit)`,
-  `LIMIT(memory)` or `LIMIT(time)` instead of a result. The server then starts a new worker,
-  loads the configuration again, adds the same items, changes the same expressions and holds the
-  same results again, so that the agent keeps its items and handles; what was calculated before,
-  held results included, is calculated again when it is asked for.
+  `LIMIT(memory)` or `LIMIT(time)` instead of a result. On Windows the memory limit refuses the
+  allocation inside the worker, and then one of three things happens, each of which does occur.
+  The worker goes on with its held results; or GeoDMS crashes; or it hangs
+  until the time limit ends it, which returns `LIMIT(time)`, unless GeoDMS crashes first.
+  A worker that went on stays at its limit: GeoDMS refuses every large allocation in it, so a
+  calculation that needs memory fails, or ends or hangs the worker in the same way, until
+  `load_config` loads the configuration afresh; every result says so under `allocations_refused`.
+  GeoDMS cannot be stopped in the middle of a calculation, so at the time limit, and at the memory
+  limit on Linux, the server ends the worker. After that, or when GeoDMS crashed, the
+  server starts a new one, loads the configuration again, adds the same items, changes the same
+  expressions and holds the same results again, so that the agent keeps its items and handles. The
+  held results were lost with the old worker: each says why under `lost` until a call calculates it
+  again.
 
 GeoDMS is sure to keep a calculated result of more than 128 bytes only while something holds it, unless
 the configuration marks the item with KeepData, so without a handle the next call that reads it usually
@@ -29,7 +38,18 @@ under a name such as `h1`, until `release_handle` releases it or the configurati
 the calls in between, and the calculation of every item from it, use it. A held result is
 `current`, or `stale` once `set_expr` changed something it depends on, and then the next read
 calculates it again. The held results count against the memory limit, and every result lists
-them with their state, next to the memory of the worker.
+them with their state, next to the memory of the worker. That memory also counts what GeoDMS freed
+and keeps for its next calculations: freed pieces of 8 KB to 1 MB, such as the tiles of a result,
+which it hands back in part only on Windows, once the process has allocated 8 GB in pieces of 4 KB
+or more and the RAM use of the computer passes its MemoryFlushThreshold.
+
+GeoDMS takes any expression that `set_expr` gives it, also one with a syntax error, an unknown
+name, or another value type or domain than the item has. `set_expr` then returns `changed: true`
+with `ok: false` and the reason, and the item fails, and so does every item calculated from it,
+until another `set_expr` gives it an expression that works. The exception is a cycle through an
+item that a handle holds, which GeoDMS does not see: `set_expr` returns `ok: true`, and every read
+of the item ends the worker, also the new worker, which makes the change again. After
+`release_handle` one more read ends the worker, and from then on a read fails with the recursion.
 
 Only configurations under the folders named with `--config-root` can be loaded, and at most two
 at a time unless `--max-sessions` says otherwise.
@@ -47,7 +67,7 @@ at a time unless `--max-sessions` says otherwise.
 | `get_values` | calculates an attribute or parameter and returns its values as text, at most 1000 per call |
 | `explain_value` | the Value Info page of one value: its expression and the values it came from |
 | `add_item` | adds a container, unit, attribute or parameter, with an expression, to the loaded configuration, and with a storage in the export folder when it should be written there |
-| `set_expr` | changes the expression of an item of the loaded configuration |
+| `set_expr` | changes the expression of an item of the loaded configuration, and says whether the item works with it |
 | `hold_result` | calculates an attribute, parameter or unit and holds its result under a name such as `h1` |
 | `list_handles` | the held results of a configuration, with their state |
 | `release_handle` | releases a held result |
