@@ -35,6 +35,7 @@
 #include "DataLocks.h"
 #include "DbgInterface.h"     // DMS_RegisterMsgCallback, MsgData
 #include "Explain.h"          // the Value Info page
+#include "ItemLocks.h"        // IsDataCurrReady: whether the result that a DataHandle holds is calculated
 #include "OperationContext.h" // tg_maintainer: manages the global operation-context task group
 #include "SessionData.h"      // SessionData: per-configuration session context
 #include "TreeItemFlags.h"    // TSF_HasConfigData
@@ -243,6 +244,116 @@ namespace py_geodms
 	static tg_maintainer* s_taskGroup = nullptr; // created by the first Engine, deleted by ShutDown(); see Engine()
 	static bool s_isShutDown = false;
 
+	//----------------------------------------------------------------------
+	// Held results (#1356)
+	//
+	// The data of a calculated item lives as long as the engine has an interest in the item. Each reader of
+	// this binding takes that interest for the duration of its call only, and when the last interest goes,
+	// the engine frees the data of a calculated item that takes more than KEEPMEM_MAX_NR_BYTES (128 bytes,
+	// AbstrDataItem::TryCleanupMemImpl), so that the next call calculates it again. A DataHandle, which hold()
+	// returns, keeps an interest from hold() until release(), as a view of the GUI does for as long as it
+	// shows an item. In between, the result stays calculated, and a read of the item, or the calculation of
+	// an item from it, uses it.
+	//
+	// The engine invalidates a held result when something that it depends on changes, such as the expression
+	// of a supplier: GetLastChangeTS runs DetermineState, which compares the last change of the suppliers with
+	// that of the item. The state of a handle asks that first and then whether the data is ready, as the
+	// tree view of the GUI does to colour an item (IsDataCurrReady), so that a handle never calls a result
+	// current that the configuration as it is now would calculate otherwise.
+	//
+	// A handle holds its configuration loaded, as an item does. The configuration keeps a weak list of its
+	// handles and releases them before it closes, because closing waits until no item has an interest left
+	// (DrainSessionUsageOrReport in TreeItem::EnableAutoDelete), and because the interest owns its item.
+	//----------------------------------------------------------------------
+
+	constexpr CharPtr releasedByCallMsg = "released by release() or at the end of its with-block";
+	constexpr CharPtr releasedByCloseMsg = "the configuration was closed";
+
+	struct HoldState
+	{
+		HoldState(const TreeItem* item)
+			: m_interest(item) // takes the interest; StartInterest determines the meta info of the item
+			, m_fullName(item->GetFullName().AsStdString())
+		{}
+		HoldState(const HoldState&) = delete;
+		HoldState& operator =(const HoldState&) = delete;
+
+		bool IsHeld() const noexcept { return m_interest.has_ptr(); }
+
+		auto Item() const -> const TreeItem*
+		{
+			if (!IsHeld())
+				throwErrorF("DataHandle", "the handle of {} has been released: {}", m_fullName.c_str(), m_releaseReason);
+			return m_interest.get_ptr();
+		}
+
+		// Calculates the item while the interest is held, as a read of the GUI does (PreparedDataReadLock), and
+		// raises with the reason when it fails.
+		void Calculate()
+		{
+			const TreeItem* item = Item();
+			if (auto adi = AsDynamicDataItem(item))
+			{
+				PreparedDataReadLock lock(adi, "geodms::DataHandle");
+			}
+			else
+			{
+				// PrepareDataUsage of a unit starts the calculation of its range and returns while that
+				// waits to run; whoever reads the range waits for it (Unit<V>::GetCurrSegmInfo), as the read
+				// lock of a data item does. Without the wait, hold() of a unit calculated nothing.
+				AsUnit(item)->PrepareDataUsage(DrlType::CertainOrThrow);
+				auto rangeItem = item->GetCurrRangeItem();
+				if (!WaitReady(rangeItem.get()) && rangeItem->WasFailed())
+					rangeItem->ThrowFail();
+			}
+			if (item->WasFailed())
+				item->ThrowFail();
+			m_baseTS = item->GetLastChangeTS();
+		}
+
+		// current: the result is calculated and valid for the configuration as it is now; stale: something that
+		// it depends on changed after the handle calculated it or took it; not calculated: neither, as after
+		// hold(calculate=False); failed: the last calculation failed; released.
+		auto State() const -> CharPtr
+		{
+			if (!IsHeld())
+				return "released";
+			const TreeItem* item = m_interest.get_ptr();
+			TimeStamp ts = item->GetLastChangeTS(); // invalidates the result when a supplier changed since it was calculated
+			if (item->WasFailed())
+				return "failed";
+			if (IsDataCurrReady(item->GetCurrRangeItem().get()))
+				return "current";
+			return ts != m_baseTS ? "stale" : "not calculated";
+		}
+
+		// Calculates the result when it is not current; true when it did.
+		bool Refresh()
+		{
+			if (std::string_view(State()) == "current")
+			{
+				m_baseTS = Item()->GetLastChangeTS();
+				return false;
+			}
+			Calculate();
+			return true;
+		}
+
+		void Release(CharPtr reason) noexcept
+		{
+			if (!IsHeld())
+				return;
+			m_releaseReason = reason;
+			SharedTreeItemInterestPtr released;
+			released.swap(m_interest); // released goes at the end of this block, and the interest with it
+		}
+
+		SharedTreeItemInterestPtr m_interest; // owns the item; empty once released
+		std::string m_fullName;
+		TimeStamp   m_baseTS = 0;  // the last change of the item when the handle last calculated it, or took it
+		CharPtr     m_releaseReason = "";
+	};
+
 	struct ConfigState
 	{
 		explicit ConfigState(std::shared_ptr<Engine> engine)
@@ -262,9 +373,16 @@ namespace py_geodms
 		// End the session of this configuration and release its tree; does nothing when it is closed already.
 		void Close();
 
+		void AddHold(std::shared_ptr<HoldState> hold)
+		{
+			std::erase_if(m_holds, [](const std::weak_ptr<HoldState>& h) { return h.expired(); });
+			m_holds.push_back(std::move(hold));
+		}
+
 		std::shared_ptr<Engine>      m_engine;  // the first member, so it is released last
 		SharedMutableTreeItem        m_root;    // owns the tree; null once the configuration is closed
 		std::shared_ptr<SessionData> m_session; // set for a configuration made by create_config_root
+		std::vector<std::weak_ptr<HoldState>> m_holds; // the handles of its results, released by Close()
 		bool                         m_hasConfigObject = false; // a Python Config object refers to this configuration
 	};
 
@@ -279,6 +397,9 @@ namespace py_geodms
 		auto curr = s_currConfig.lock();
 		if (!curr || curr.get() == this)
 			s_currConfig.reset();
+		for (const auto& weakHold : std::exchange(m_holds, {})) // before the teardown, which waits until no interest is left
+			if (auto hold = weakHold.lock())
+				hold->Release(releasedByCloseMsg);
 		root->EnableAutoDelete(); // cancels and drains the workers, resets interest and configuration data, and lets SessionData release the root
 		session.reset();
 		root.reset(); // the items hold the tree weakly, so it is destroyed here
@@ -305,6 +426,9 @@ namespace py_geodms
 			if (m_config && !m_config->IsOpen())
 				throwDmsErrD(closedItemMsg);
 		}
+
+		// the configuration of the item; null for a default unit of the engine
+		auto Config() const -> const std::shared_ptr<ConfigState>& { return m_config; }
 
 	private:
 		std::shared_ptr<ConfigState> m_config; // the configuration of the item, which holds the engine
@@ -423,6 +547,59 @@ namespace py_geodms
 		using ItemRef<AbstrDataItem>::ItemRef;
 		auto asDataItem() const -> DataItem { return DataItem(*this); }
 	};
+
+	//----------------------------------------------------------------------
+	// DataHandle: the Python object that hold() returns, a held result (see HoldState above)
+	//----------------------------------------------------------------------
+	class DataHandle
+	{
+	public:
+		DataHandle(ItemOwner owner, std::shared_ptr<HoldState> state)
+			: m_owner(std::move(owner))
+			, m_state(std::move(state))
+		{}
+
+		auto Item() const -> ConstTreeItem
+		{
+			const TreeItem* item = m_state->Item(); // raises when released
+			return ConstTreeItem(m_owner, item);
+		}
+		auto FullName() const -> std::string { return m_state->m_fullName; }
+		bool IsHeld() const { return m_state->IsHeld(); }
+		auto State() const -> std::string { return m_state->State(); }
+		bool IsCurrent() const { return std::string_view(m_state->State()) == "current"; }
+		bool Refresh() { return m_state->Refresh(); }
+		void Release() { m_state->Release(releasedByCallMsg); }
+		auto ReleaseReason() const -> std::string { return m_state->IsHeld() ? std::string() : std::string(m_state->m_releaseReason); }
+		auto InterestCount() const -> std::size_t { return m_state->IsHeld() ? std::size_t(m_state->m_interest->GetInterestCount()) : 0; }
+
+	private:
+		ItemOwner                  m_owner; // the first member, so the configuration outlives the interest
+		std::shared_ptr<HoldState> m_state;
+	};
+
+	// Takes an interest in the item and, with calculate, calculates it; raises when that fails, and then
+	// holds nothing.
+	auto Hold(const ItemOwner& owner, const TreeItem* item, bool calculate) -> DataHandle
+	{
+		const auto& config = owner.Config();
+		if (!config)
+			throw py::type_error(mgFormat2string("hold: {} is a default unit of the engine, which belongs to no configuration and is never calculated"
+				, item->GetFullName().c_str()));
+		if (!IsDataItem(item) && !IsUnit(item))
+			throw py::type_error(mgFormat2string("hold: {} is a container; hold() keeps the result of an attribute, a parameter or a unit"
+				, item->GetFullName().c_str()));
+		if (item->InTemplate())
+			throw py::type_error(mgFormat2string("hold: {} lies in a template, whose items are not calculated", item->GetFullName().c_str()));
+
+		auto state = std::make_shared<HoldState>(item);
+		if (calculate)
+			state->Calculate(); // when it raises, state goes, and the interest with it
+		else
+			state->m_baseTS = item->GetLastChangeTS();
+		config->AddHold(state);
+		return DataHandle(owner, std::move(state));
+	}
 
 	//----------------------------------------------------------------------
 	// Config: the Python object that load_config and create_config_root return. Its ConfigState can
@@ -818,6 +995,13 @@ auto treeitem_update(const Wrapper& self) -> bool {
 	auto item = self.Get();
 	DMS_TreeItem_Update(item.get());
 	return !item->WasFailed();
+}
+
+// Keep the result of this item calculated until the handle is released (#1356); see HoldState.
+template <typename Wrapper>
+auto treeitem_hold(const Wrapper& self, bool calculate) -> py_geodms::DataHandle {
+	auto item = self.Get();
+	return py_geodms::Hold(self.Owner(), item.get(), calculate);
 }
 
 template <typename Wrapper>
@@ -1455,6 +1639,11 @@ PYBIND11_MODULE(geodms, m) {
 	const char* takeMessagesDoc = "The warnings and errors that the engine reported since the previous call, oldest first, as (severity, text) tuples, and forgets them; "
 		"the severity is 'C' (a deprecation), 'W' (a warning), 'E' (an error), 'F' (a fatal error) or 'D' (an error that the GUI shows in a dialog)";
 
+	// A held result (#1356).
+	const char* holdDoc = "Calculate this attribute, parameter or unit and keep its result until the returned DataHandle is released, "
+		"so that later reads of it, and calculations from it, use it instead of calculating it again; "
+		"with calculate=False the result is kept from its first calculation on. Raises when the item fails";
+
 	m.doc() = "Python bindings for the GeoDMS Data & Model Server: read/query a configuration, "
 	          "set parameter values, build an in-memory configuration without a model script, "
 	          "and query results via Primary Data Access.";
@@ -1523,6 +1712,31 @@ PYBIND11_MODULE(geodms, m) {
 			"Close the configuration at the end of a with-block", deliver)
 		;
 
+	// a held result, which hold() returns (#1356)
+	py::class_<py_geodms::DataHandle>(m, "DataHandle",
+		"A held result: keeps the result of an item of a loaded configuration calculated from hold() until release(), "
+		"the end of its with-block or the close of the configuration")
+		.def("item", &py_geodms::DataHandle::Item, "The held item, read-only; raises once the handle is released", deliver)
+		.def("full_name", &py_geodms::DataHandle::FullName, "The path of the held item", deliver)
+		.def("is_held", &py_geodms::DataHandle::IsHeld, "False once the handle is released or its configuration closed", deliver)
+		.def("state", &py_geodms::DataHandle::State,
+			"'current' when the result is calculated and valid for the configuration as it is now; 'stale' when something it depends on "
+			"changed after the handle calculated it, so that the next read or refresh() calculates it again; 'not calculated' after "
+			"hold(calculate=False) until something reads it; 'failed'; or 'released'", deliver)
+		.def("is_current", &py_geodms::DataHandle::IsCurrent, "True when state() is 'current'", deliver)
+		.def("refresh", &py_geodms::DataHandle::Refresh,
+			"Calculate the result again when it is not current, and return True when it did; raises when the item fails or the handle is released", deliver)
+		.def("release", &py_geodms::DataHandle::Release,
+			"Release the result, which the engine may then free; releasing a released handle does nothing", deliver)
+		.def("release_reason", &py_geodms::DataHandle::ReleaseReason, "Why the handle is no longer held; empty while it is held", deliver)
+		.def("interest_count", &py_geodms::DataHandle::InterestCount,
+			"The interests that the engine has in the held item: one for each handle and each read that holds it now, "
+			"and those of the engine itself, such as of an item calculated from it; 0 once the handle is released", deliver)
+		.def("__enter__", [](py::object self) { return self; }, deliver)
+		.def("__exit__", [](py_geodms::DataHandle& self, py::args) -> bool { self.Release(); return false; },
+			"Release the result at the end of a with-block", deliver)
+		;
+
 	// non-mutable treeitem
 	py::class_<ConstTreeItem>(m, "ConstTreeItem")
 		.def("is_null", &ConstTreeItem::IsNull, deliver)
@@ -1542,6 +1756,7 @@ PYBIND11_MODULE(geodms, m) {
 		.def("is_template", &treeitem_is_template<ConstTreeItem>,
 			"True for the template item itself", deliver)
 		.def("update", &treeitem_update<ConstTreeItem>, updateDoc, deliver)
+		.def("hold", &treeitem_hold<ConstTreeItem>, holdDoc, py::arg("calculate") = true, deliver)
 		.def("isDataItem", &treeitem_is_data_item<ConstTreeItem>, deliver)
 		.def("asDataItem", &treeitem_AsDataItem_const, deliver)
 		.def("isUnitItem", &treeitem_is_unit_item<ConstTreeItem>, deliver)
@@ -1568,6 +1783,7 @@ PYBIND11_MODULE(geodms, m) {
 		.def("is_template", &treeitem_is_template<MutableTreeItem>,
 			"True for the template item itself", deliver)
 		.def("update", &treeitem_update<MutableTreeItem>, updateDoc, deliver)
+		.def("hold", &treeitem_hold<MutableTreeItem>, holdDoc, py::arg("calculate") = true, deliver)
 		.def("set_expr", [](const MutableTreeItem& self, const std::string& str) { self.Get()->SetExpr(SharedStr(str)); }, "Set the calculation expression of this item", deliver)
 		.def("set_descr", [](const MutableTreeItem& self, const std::string& str) { self.Get()->SetDescr(SharedStr(str)); }, "Set the description property of this item", deliver)
 		// configuration building
@@ -1606,6 +1822,7 @@ PYBIND11_MODULE(geodms, m) {
 		.def("fail_reason", &treeitem_fail_reason<UnitItem>, failReasonDoc, deliver)
 		.def("update_metainfo", &treeitem_update_metainfo<UnitItem>, updateMetaInfoDoc, deliver)
 		.def("update", &treeitem_update<UnitItem>, updateDoc, deliver)
+		.def("hold", &treeitem_hold<UnitItem>, holdDoc, py::arg("calculate") = true, deliver)
 		.def("value_type", &unit_value_type<UnitItem>, valueTypeDoc, deliver)
 		;
 
@@ -1624,6 +1841,7 @@ PYBIND11_MODULE(geodms, m) {
 		.def("fail_reason", &treeitem_fail_reason<MutableUnitItem>, failReasonDoc, deliver)
 		.def("update_metainfo", &treeitem_update_metainfo<MutableUnitItem>, updateMetaInfoDoc, deliver)
 		.def("update", &treeitem_update<MutableUnitItem>, updateDoc, deliver)
+		.def("hold", &treeitem_hold<MutableUnitItem>, holdDoc, py::arg("calculate") = true, deliver)
 		.def("value_type", &unit_value_type<MutableUnitItem>, valueTypeDoc, deliver)
 		;
 
@@ -1639,6 +1857,7 @@ PYBIND11_MODULE(geodms, m) {
 		.def("value_composition", &dataitem_value_composition<DataItem>, deliver)
 		.def("size", &dataitem_size<DataItem>, "Number of values (= domain unit count)", deliver)
 		.def("update", &treeitem_update<DataItem>, updateDoc, deliver)
+		.def("hold", &treeitem_hold<DataItem>, holdDoc, py::arg("calculate") = true, deliver)
 		.def("fail_reason", &treeitem_fail_reason<DataItem>, failReasonDoc, deliver)
 		.def("update_metainfo", &treeitem_update_metainfo<DataItem>, updateMetaInfoDoc, deliver)
 		// Primary Data Access (scalar)
@@ -1664,6 +1883,7 @@ PYBIND11_MODULE(geodms, m) {
 		.def("value_composition", &dataitem_value_composition<MutableDataItem>, deliver)
 		.def("size", &dataitem_size<MutableDataItem>, deliver)
 		.def("update", &treeitem_update<MutableDataItem>, updateDoc, deliver)
+		.def("hold", &treeitem_hold<MutableDataItem>, holdDoc, py::arg("calculate") = true, deliver)
 		.def("fail_reason", &treeitem_fail_reason<MutableDataItem>, failReasonDoc, deliver)
 		.def("update_metainfo", &treeitem_update_metainfo<MutableDataItem>, updateMetaInfoDoc, deliver)
 		.def("set_expr", [](const MutableDataItem& self, const std::string& str) { self.Get()->SetExpr(SharedStr(str)); }, "Set the calculation expression of this data item", deliver)

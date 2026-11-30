@@ -3,8 +3,8 @@
 geodms-mcp is an [MCP](https://modelcontextprotocol.io) server that lets an AI agent, such as
 Claude Code or Claude Desktop, work with GeoDMS configurations without a shell. The agent can
 load a configuration (`.dms`), list its tree, read what an item is, add items and change
-expressions, compute an item and get its statistics or values, and ask how one value came about.
-The server talks to its client over stdio.
+expressions, compute an item and get its statistics or values, hold intermediate results for the
+calls that follow, and ask how one value came about. The server talks to its client over stdio.
 
 The server keeps each configuration that the agent loads loaded, in a worker process of its own,
 so that the items the agent adds stay there from call to call and nothing is loaded again. The
@@ -18,9 +18,18 @@ Every worker
 - is held to a memory limit (8 GB of commit on Windows, of resident memory on Linux), and each
   call to a wall-clock limit (300 s). A call that reaches one returns `LIMIT(commit)`,
   `LIMIT(memory)` or `LIMIT(time)` instead of a result. The server then starts a new worker,
-  loads the configuration again and adds the same items and changes the same expressions again,
-  so that the agent keeps its items; what was calculated before is calculated again when it is
-  asked for.
+  loads the configuration again, adds the same items, changes the same expressions and holds the
+  same results again, so that the agent keeps its items and handles; what was calculated before,
+  held results included, is calculated again when it is asked for.
+
+GeoDMS keeps a calculated result of more than 128 bytes only while something holds it, unless the
+configuration marks the item with KeepData, so without a handle the next call that reads it
+calculates it again. `hold_result` holds it in the worker
+under a name such as `h1`, until `release_handle` releases it or the configuration is closed, and
+the calls in between, and the calculation of every item from it, use it. A held result is
+`current`, or `stale` once `set_expr` changed something it depends on, and then the next read
+calculates it again. The held results count against the memory limit, and every result lists
+them with their state, next to the memory of the worker.
 
 Only configurations under the folders named with `--config-root` can be loaded, and at most two
 at a time unless `--max-sessions` says otherwise.
@@ -31,7 +40,7 @@ at a time unless `--max-sessions` says otherwise.
 |---|---|
 | `version` | the GeoDMS version that the server runs, its folders, its limits and the loaded configurations |
 | `load_config` | loads a configuration, or loads it afresh, and returns the errors and warnings of loading it |
-| `close_config` | closes a loaded configuration, with the items that were added to it |
+| `close_config` | closes a loaded configuration, with the items that were added to it and its held results |
 | `list_items` | per item below a given item: path, kind, value type, domain unit, values unit, expression and failure reason |
 | `item_info` | the same for one item, with its properties and the description of the storages and items its value comes from |
 | `compute` | calculates an item and returns its statistics: count, minimum, maximum, sum, average, nulls and the like |
@@ -39,6 +48,9 @@ at a time unless `--max-sessions` says otherwise.
 | `explain_value` | the Value Info page of one value: its expression and the values it came from |
 | `add_item` | adds a container, unit, attribute or parameter, with an expression, to the loaded configuration, and with a storage in the export folder when it should be written there |
 | `set_expr` | changes the expression of an item of the loaded configuration |
+| `hold_result` | calculates an attribute, parameter or unit and holds its result under a name such as `h1` |
+| `list_handles` | the held results of a configuration, with their state |
+| `release_handle` | releases a held result |
 
 A call on a configuration that is not loaded loads it first. Added items and changed expressions
 are not written to the `.dms` file.

@@ -2,16 +2,18 @@
 # License: GNU GPL 3
 """A configuration that the GeoDMS MCP server keeps loaded (#1356).
 
-A Session holds one worker (worker.py) that loaded one configuration, and the list of the changes that
-the client made to it: the items it added and the expressions it changed. Each request is one exchange
-with the worker under the wall-clock limit; the worker as a whole is under the memory limit, so what a
-session calculated and still holds counts against it.
+A Session holds one worker (worker.py) that loaded one configuration, and the list of what the client did
+to it that a new worker has to do again: the items it added, the expressions it changed and the results
+it holds. Each request is one exchange with the worker under the wall-clock limit; the worker as a whole
+is under the memory limit, so the results that a session holds count against it. The session names each
+held result (h1, h2, ...), and the client releases it by that name.
 
 When a request reaches a limit, or the worker ends without an answer, the session starts a new worker,
 loads the configuration again and makes the same changes again, in the same order, so that the client
-keeps its items; what was calculated before is calculated again when it is asked for. The result of that
-request says so. When the new worker does not get that far within the limits, the session is closed and
-the result says that load_config starts a new one.
+keeps its items. It holds the same items again under the same names, without calculating them: what was
+calculated before is calculated again when it is asked for. The result of that request says so. When the
+new worker does not get that far within the limits, the session is closed and the result says that
+load_config starts a new one.
 """
 
 from __future__ import annotations
@@ -29,8 +31,10 @@ from .parse import MAX_MESSAGES
 from .runner import Exchange, GuardedProcess
 
 CHANGES = ('add', 'set_expr')  # the operations that change the loaded tree, and that a new worker makes again
+REPLAYED = CHANGES + ('hold',)  # what a new worker does again, in the order in which the client did it
 QUIT_GRACE_SEC = 10.0          # how long a worker gets to end when the session asks it to
 QUIT = json.dumps({'op': 'quit'})
+GB = 1024 ** 3
 
 
 class SessionClosed(Exception):
@@ -54,6 +58,8 @@ def split_messages(reply: dict) -> tuple[list[str], list[str]]:
 def describe(change: dict) -> str:
     if change['op'] == 'add':
         return f"add_item {change['name']} in {change['parent']}"
+    if change['op'] == 'hold':
+        return f"hold_result {change['id']} of {change['item']}"
     return f"set_expr of {change['item']}"
 
 
@@ -68,18 +74,28 @@ class Session:
         self.keep_work = keep_work
         work_dir.mkdir(parents=True, exist_ok=True)
         self.folder = Path(tempfile.mkdtemp(prefix='session_', dir=work_dir))
-        self.changes: list[dict] = []
+        self.changes: list[dict] = []  # the requests that a new worker makes again (REPLAYED), in their order
         self.process: GuardedProcess | None = None
         self.worker_folder: Path | None = None
         self.workers = 0  # workers that this session started
         self.loads = 0    # times that this session loaded the configuration
+        self.holds = 0    # results that this session held, for the name of the next one
+        self.handles: list[dict] = []  # the held results and their state, as the last reply of the worker gave them
+        self.memory_bytes = 0          # what the worker had in memory after its last reply
         self.closed = False
         self.lock = threading.Lock()
 
     def info(self) -> dict:
         alive = self.process is not None and self.process.alive()
-        return {'loads': self.loads, 'changes': len(self.changes), 'worker_pid': self.process.pid if alive else None,
+        return {'loads': self.loads, 'changes': sum(c['op'] in CHANGES for c in self.changes),
+                'handles': self.handles if alive else [], 'worker_pid': self.process.pid if alive else None,
+                'memory_gb': round(self.memory_bytes / GB, 3) if alive else 0, 'max_memory_gb': self.max_memory_gb,
                 'closed': self.closed}
+
+    def _note_reply(self, reply: dict | None) -> None:
+        if reply:
+            self.handles = reply.get('handles', self.handles)
+            self.memory_bytes = reply.get('memory_bytes', self.memory_bytes)
 
     # ----------------------------------------------------------------------------- the worker
 
@@ -124,6 +140,8 @@ class Session:
         ex, reply = self._send({'op': 'load', 'config': str(self.config)}, remaining)
         if reply is not None and reply.get('ok'):
             self.loads += 1
+        self.handles = []
+        self._note_reply(reply)
         return ex, reply
 
     def _restart(self, why: str) -> str:
@@ -134,15 +152,23 @@ class Session:
             reason = f'LIMIT({ex.limit})' if ex.limit else (reply or {}).get('error') or ex.note
             self._close()
             return f'{why}; a new worker could not load the configuration again ({reason}), so the session is closed: load_config starts a new one'
+        self._note_reply(reply)
         for change in self.changes:
+            if change['op'] == 'hold':
+                change = {**change, 'calculate': False}  # what made the worker reach a limit is not calculated again unasked
             ex, reply = self._send(change, self.timeout_sec)
             if reply is None or not reply.get('ok') or ex.limit:
                 reason = f'LIMIT({ex.limit})' if ex.limit else (reply or {}).get('error') or ex.note
                 self._close()
                 return (f'{why}; a new worker loaded the configuration again, but the change {describe(change)} could not be '
                         f'made again ({reason}), so the session is closed: load_config starts a new one')
-        changes = f'made the {len(self.changes)} changes again' if self.changes else 'had no changes to make again'
-        return (f'{why}; a new worker loaded the configuration again and {changes}, in the same order; '
+            self._note_reply(reply)
+        nr_changes = sum(c['op'] in CHANGES for c in self.changes)
+        nr_holds = len(self.changes) - nr_changes
+        changes = f'made the {nr_changes} changes again' if nr_changes else 'had no changes to make again'
+        holds = (f'; it holds the {nr_holds} held results again under the same names, but they are not calculated: '
+                 f'the next call that reads one calculates it again') if nr_holds else ''
+        return (f'{why}; a new worker loaded the configuration again and {changes}, in the same order{holds}; '
                 f'what was calculated before is calculated again when it is asked for')
 
     @staticmethod
@@ -186,6 +212,10 @@ class Session:
                     return {'errors': [note], 'warnings': [], 'ok': False, 'session_note': note,
                             'seconds': round(time.monotonic() - started, 2), 'session': self.info()}
             request = {'op': op, **args}
+            if op == 'hold':
+                request['id'] = f'h{self.holds + 1}'
+            elif op == 'release':  # first, so that a new worker does not hold it again, also when this one ends now
+                self.changes = [c for c in self.changes if not (c['op'] == 'hold' and c['id'] == args.get('id'))]
             ex, reply = self._send(request, self.timeout_sec)
             result = self._result(ex, reply)
             if ex.limit or reply is None:
@@ -193,8 +223,12 @@ class Session:
                 if self.process is not None and self.process.alive():
                     self.process.kill()
                 note = self._restart(why)
-            elif reply.get('ok') and op in CHANGES:
-                self.changes.append(request)
+            else:
+                self._note_reply(reply)
+                if reply.get('ok') and op in REPLAYED:
+                    self.changes.append(request)
+                    if op == 'hold':
+                        self.holds += 1
             if note:
                 result['session_note'] = note
             result['seconds'] = round(time.monotonic() - started, 2)

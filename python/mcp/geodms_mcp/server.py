@@ -18,6 +18,9 @@ server found. Every worker runs
   LIMIT(memory) on Linux, or LIMIT(time); the server then starts a new worker, loads the configuration
   again and makes the changes of the client again.
 
+A client can hold a result (hold_result), which the worker then keeps calculated for the calls that
+follow, until it releases it (release_handle); GeoDMS itself keeps a result only while a call reads it.
+
 Only configurations under the folders named with --config-root can be loaded, and at most
 --max-sessions of them at a time. The version tool still runs GeoDmsRun, once.
 """
@@ -56,6 +59,7 @@ _NAME = re.compile(r'^[^\W\d]\w*$')
 _VALUE_TYPE = re.compile(r'^\w*$')
 _STORAGE = re.compile(r'^[\w\-. ]+(?:/[\w\-. ]+)*$')  # a file name in the export folder, without % placeholders
 _STORAGE_TYPE = re.compile(r'^[\w.]*$')
+_HANDLE = re.compile(r'^h\d+$')  # the names that a session gives its held results
 
 Kind = Literal['container', 'unit', 'attribute', 'parameter']
 Composition = Literal['', 'single', 'polygon', 'sequence', 'multipoint']
@@ -72,13 +76,28 @@ the loaded tree, with an expression that is read relative to the container it is
 optionally with a storage, a file in the export folder that the item is written to when it is
 calculated; set_expr changes the expression of an item. Such changes hold until the configuration is loaded
 again or closed with close_config; they are not written to the .dms file. A call on a configuration
-that is not loaded loads it first. GeoDMS runs in restricted mode: it runs no command line and writes
-only in a folder of its own and in the export folder, so an item that would write a storage
-elsewhere, itself or through an item it depends on, fails with a message that says so. A loaded
-configuration has a memory limit and each call a time limit. A call that reaches one returns
-LIMIT(commit), LIMIT(memory) or LIMIT(time), and the server then loads the configuration again and
-makes the same changes again, so that added items remain, but what was calculated before is
-calculated again when it is asked for."""
+that is not loaded loads it first.
+
+GeoDMS keeps a calculated result only while something holds it, unless the configuration sets KeepData
+on the item, so a result of more than a few values is calculated again by every call that reads it,
+also as the input of another item. hold_result
+calculates an item and holds its result under a name such as h1, until release_handle releases it or
+the configuration is closed: compute, get_values and explain_value of that item, and of every item
+calculated from it, then use it instead of calculating it again. Hold an intermediate result that
+later calls build on. A held result is 'current' as long as nothing it depends on changed; after
+set_expr changed the expression of the item or of an item it depends on, it is 'stale', and the next
+call that reads it calculates it again, so a read of a held result gives the values of the
+configuration as it is now. list_handles lists the held results and their state; the session record of every call lists
+them as well, with what the configuration has in memory against its memory limit, which the held
+results count against.
+
+GeoDMS runs in restricted mode: it runs no command line and writes only in a folder of its own and
+in the export folder, so an item that would write a storage elsewhere, itself or through an item it
+depends on, fails with a message that says so. A loaded configuration has a memory limit and each
+call a time limit. A call that reaches one returns LIMIT(commit), LIMIT(memory) or LIMIT(time), and
+the server then loads the configuration again and makes the same changes again, so that added items
+remain, and holds the same items again under the same names; but what was calculated before, held
+results included, is calculated again when it is asked for."""
 
 
 class Settings:
@@ -328,8 +347,8 @@ def make_server(settings: Settings, sessions: Sessions):
 
     @server.tool()
     def close_config(config: str) -> dict:
-        """Close a loaded configuration: its worker ends, and with it what was calculated and the
-        items that add_item added."""
+        """Close a loaded configuration: its worker ends, and with it what was calculated, the held
+        results and the items that add_item added."""
         path = resolve_config(settings, config)
         closed = sessions.close(path)
         return {'config': str(path), 'closed': closed, 'sessions': sessions.describe()}
@@ -360,12 +379,15 @@ def make_server(settings: Settings, sessions: Sessions):
     @server.tool()
     def compute(config: str, item: str) -> dict:
         """Calculate an item and return its statistics: count, minimum, maximum, sum, average,
-        variance, number of nulls and the like (@statistics). A container or unit is only updated."""
+        variance, number of nulls and the like (@statistics). A container or unit is only updated.
+        A held result of the item, or of an item it is calculated from, is used as it is while it
+        is current; 'held' says per handle of the item whether it had to be calculated again."""
         return run(config, 'compute', item=check_item(item))
 
     @server.tool()
     def get_values(config: str, item: str, start: int = 0, count: int = DEFAULT_VALUES) -> dict:
-        """Calculate an attribute or parameter and return its values as text, from row start on.
+        """Calculate an attribute or parameter and return its values as text, from row start on,
+        using a held result as compute does.
 
         start: the first row, counted from 0.
         count: how many values, at most 1000."""
@@ -374,7 +396,8 @@ def make_server(settings: Settings, sessions: Sessions):
     @server.tool()
     def explain_value(config: str, item: str, index: int) -> dict:
         """Explain how one value of an item came about: its expression, the items it refers to and
-        their values for that row (the Value Info page, @valueinfo).
+        their values for that row (the Value Info page, @valueinfo), using a held result as
+        compute does.
 
         index: the row, counted from 0; 0 for a parameter."""
         index = int(index)
@@ -425,6 +448,37 @@ def make_server(settings: Settings, sessions: Sessions):
 
         expr: the new expression, read relative to the container of the item."""
         return run(config, 'set_expr', item=check_item(item), expr=check_expr(expr))
+
+    @server.tool()
+    def hold_result(config: str, item: str) -> dict:
+        """Calculate an attribute, parameter or unit and hold its result in the loaded
+        configuration, under the name that 'handle' gives, such as h1, until release_handle
+        releases it or the configuration is closed. Calls that read the item, or calculate an
+        item from it, use the held result instead of calculating it again, as long as nothing it
+        depends on changed. The held result counts against the memory limit of the
+        configuration. An item can be held more than once; each handle is released on its own.
+
+        item: the path of the item, such as /Road/flow."""
+        return run(config, 'hold', item=check_item(item))
+
+    @server.tool()
+    def list_handles(config: str) -> dict:
+        """The held results of a loaded configuration: per handle its name, item and state, and for
+        a current result of an attribute or parameter its number of elements and value type.
+        current: calculated, and valid for the configuration as it is now. stale: something it
+        depends on changed after it was calculated; the next call that reads it calculates it
+        again. not calculated: held again after a limit, or never read since; the next call that
+        reads it calculates it. failed: its calculation failed, for the reason in 'fail'."""
+        return run(config, 'handles')
+
+    @server.tool()
+    def release_handle(config: str, handle: str) -> dict:
+        """Release a held result, after which GeoDMS may free it.
+
+        handle: the name that hold_result gave, such as h1."""
+        if not _HANDLE.match(handle):
+            raise ToolError(f"'{handle}' is not the name of a held result, such as h1")
+        return run(config, 'release', id=handle)
 
     return server
 

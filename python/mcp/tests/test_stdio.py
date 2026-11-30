@@ -13,9 +13,12 @@ writes it, and checks that none of that loaded the configuration again. It check
 whose supplier writes a storage outside the allowed folders fails with the message of restricted
 mode, and so does exec_ec, also in an added item; a write in the export folder succeeds; a load
 beyond the number of configurations that the server keeps loaded is refused until close_config
-closes one. A call over the memory limit returns LIMIT(commit) on Windows or LIMIT(memory) on Linux,
-after which the server has loaded the configuration again and made the added items again; a call
-over the time limit returns LIMIT(time). A request with a path outside the configuration folders,
+closes one. A result held with hold_result, a sort of 10 million values, is read by compute and
+get_values, and an item is calculated from it, in a fraction of the time that holding it took; after
+set_expr of a supplier it is stale and the next read calculates it again; release_handle releases it.
+A call over the memory limit returns LIMIT(commit) on Windows or LIMIT(memory) on Linux, after which
+the server has loaded the configuration again, made the added items again and held the held result
+again, not calculated; a call over the time limit returns LIMIT(time). A request with a path outside the configuration folders,
 an item path that is not one, a name that is not one or a storage outside the export folder is
 refused with a message that says why.
 
@@ -38,7 +41,19 @@ from pathlib import Path
 from mcp import ClientSession, StdioServerParameters, stdio_client
 
 TOOLS = {'version', 'load_config', 'close_config', 'list_items', 'item_info', 'compute', 'get_values', 'explain_value',
-         'add_item', 'set_expr'}
+         'add_item', 'set_expr', 'hold_result', 'list_handles', 'release_handle'}
+
+# a sort of 10 million values, which GeoDMS calculates again for every call that reads it unless it is held
+HELD = '''\
+container held
+{
+	unit<uint32> cell := range(uint32, 0u, 10000000u);
+	attribute<float64> r (cell) := rnd_uniform(1u, cell, range(float64, 0.0, 1.0));
+	attribute<float64> sorted (cell) := sort(r);
+	attribute<float64> after_sort (cell) := sorted * 2.0;
+	parameter<float64> total := sum(after_sort);
+}
+'''
 
 SUPPLIER_WRITE = '''\
 container supplier_write
@@ -120,6 +135,80 @@ def statistic(data: dict, name: str) -> float | None:
 def worker(data: dict) -> tuple[int | None, int | None]:
     session = data.get('session') or {}
     return session.get('worker_pid'), session.get('loads')
+
+
+def handle_states(data: dict) -> dict:
+    """The state of each held result, as the session record of a call gives it."""
+    return {h.get('handle'): h.get('state') for h in (data.get('session') or {}).get('handles', [])}
+
+
+async def held_checks(session: ClientSession, held_dms: str) -> None:
+    """A held intermediate result is read, and calculated from, without calculating it again; it goes stale
+    when a supplier changes; a release ends it. The seconds are those that the server measured per call."""
+    data, error = await call(session, 'get_values', config=held_dms, item='/sorted', count=1)
+    unheld = data.get('seconds', 0)
+    check(not error and data.get('ok') and data.get('size') == 10000000, 'get_values reads /sorted without a handle', data)
+    data, error = await call(session, 'get_values', config=held_dms, item='/sorted', count=100)
+    check(not error and data.get('ok') and len(data.get('values', [])) == 100 and data.get('seconds', 99) < 3 * max(unheld, 0.1),
+          f'get_values of 100 values sorts once, as for one value ({data.get("seconds")} s against {unheld} s)', data)
+
+    data, error = await call(session, 'hold_result', config=held_dms, item='/sorted')
+    handle = (data.get('handle') or {})
+    hold_seconds = data.get('seconds', 0)
+    check(not error and data.get('ok') and handle.get('handle') == 'h1' and handle.get('state') == 'current'
+          and handle.get('elements') == 10000000 and handle.get('value_type') == 'float64',
+          'hold_result calculates /sorted and holds it as h1', data)
+    check(handle_states(data) == {'h1': 'current'} and (data.get('session') or {}).get('memory_gb', 0) > 0,
+          'the session record lists h1 and what the worker has in memory', data.get('session'))
+
+    data, error = await call(session, 'compute', config=held_dms, item='/sorted')
+    check(not error and data.get('ok') and data.get('held') == [{'handle': 'h1', 'state': 'current', 'recalculated': False}]
+          and data.get('seconds', 99) < hold_seconds / 4,
+          f'compute reads the held /sorted without sorting again ({data.get("seconds")} s against {hold_seconds} s to hold it)', data)
+    data, error = await call(session, 'compute', config=held_dms, item='/total')
+    check(not error and data.get('ok') and 'held' not in data and data.get('seconds', 99) < hold_seconds / 4,
+          f'/total, calculated from the held /sorted, does not sort again ({data.get("seconds")} s)', data)
+    data, error = await call(session, 'get_values', config=held_dms, item='/sorted', start=7, count=1)
+    before = data.get('values')
+    check(not error and data.get('ok') and data.get('seconds', 99) < hold_seconds / 4, 'get_values reads the held /sorted', data)
+
+    data, error = await call(session, 'hold_result', config=held_dms, item='/after_sort')
+    check(not error and data.get('ok') and (data.get('handle') or {}).get('handle') == 'h2', 'a second result is held as h2', data)
+    data, error = await call(session, 'list_handles', config=held_dms)
+    check(not error and [h.get('handle') for h in data.get('handles', [])] == ['h1', 'h2']
+          and all(h.get('state') == 'current' for h in data['handles']), 'list_handles lists h1 and h2, both current', data)
+
+    data, error = await call(session, 'set_expr', config=held_dms, item='/r', expr='rnd_uniform(2u, cell, range(float64, 0.0, 1.0))')
+    check(not error and data.get('ok') and handle_states(data) == {'h1': 'stale', 'h2': 'stale'},
+          'after set_expr of /r, a supplier of both, h1 and h2 are stale', data)
+    data, error = await call(session, 'get_values', config=held_dms, item='/sorted', start=7, count=1)
+    check(not error and data.get('ok') and data.get('held') == [{'handle': 'h1', 'state': 'stale', 'recalculated': True}]
+          and data.get('values') != before and handle_states(data).get('h1') == 'current',
+          'the next read calculates the stale h1 again, with other values, and it is current again', data)
+
+    data, error = await call(session, 'release_handle', config=held_dms, handle='h1')
+    check(not error and data.get('ok') and (data.get('released') or {}).get('item') == '/sorted' and handle_states(data) == {'h2': 'stale'},
+          'release_handle releases h1', data)
+    data, error = await call(session, 'release_handle', config=held_dms, handle='h1')
+    check(not error and data.get('ok') is False and any('no held result h1' in e for e in data.get('errors', [])),
+          'releasing h1 again is refused', data)
+    data, error = await call(session, 'release_handle', config=held_dms, handle='sorted')
+    check(error and 'is not the name of a held result' in data.get('text', ''), 'a handle name that is not one is refused', data)
+    data, error = await call(session, 'hold_result', config=held_dms, item='/')
+    check(not error and data.get('ok') is False and any('container' in e for e in data.get('errors', [])),
+          'hold_result of a container is refused', data)
+    data, error = await call(session, 'hold_result', config=held_dms, item='/cell')
+    check(not error and data.get('ok') and (data.get('handle') or {}).get('state') == 'current',
+          'hold_result of a unit calculates it and holds it as h3', data)
+
+    data, error = await call(session, 'set_expr', config=held_dms, item='/after_sort', expr='sorted * no_such_item')
+    check(not error and data.get('ok') is False and any('no_such_item' in e for e in data.get('errors', [])),
+          'set_expr into an expression with an unknown name is refused with the name', data)
+    data, error = await call(session, 'list_handles', config=held_dms)
+    h2 = next((h for h in data.get('handles', []) if h.get('handle') == 'h2'), {}) if not error else {}
+    check(h2.get('state') == 'failed' and 'no_such_item' in h2.get('fail', ''),
+          'list_handles gives the held /after_sort as failed, with the reason', data)
+    check(worker(data)[1] == 1, 'all of it in one worker, which loaded held.dms once', data.get('session'))
 
 
 def server_parameters(args, roots: list[Path], export: Path, work: Path, extra: list[str]) -> StdioServerParameters:
@@ -242,7 +331,7 @@ async def main_checks(args, examples: Path, configs: Path, export: Path, work: P
         async with ClientSession(read, write) as session:
             await session.initialize()
             names = {t.name for t in (await session.list_tools()).tools}
-            check(TOOLS <= names, 'the server offers the ten tools', sorted(names))
+            check(TOOLS <= names, f'the server offers the {len(TOOLS)} tools', sorted(names))
 
             data, error = await call(session, 'version')
             check(not error and data.get('geodms_version') and data.get('max_sessions') == 2,
@@ -294,6 +383,13 @@ async def main_checks(args, examples: Path, configs: Path, export: Path, work: P
             data, error = await call(session, 'compute', config=function_dms, item='/total_flow')
             check(data.get('ok') is False, 'loaded afresh, function.dms has no /total_flow', data)
 
+            await call(session, 'close_config', config=str(configs / 'supplier_write_export.dms'))
+            held_dms = str(configs / 'held.dms')
+            await held_checks(session, held_dms)
+            data, error = await call(session, 'close_config', config=held_dms)
+            check(not error and data.get('closed') is True and all(s.get('config') != held_dms for s in data.get('sessions', [])),
+                  'close_config closes held.dms with h2 still held', data)
+
     async with stdio_client(server_parameters(args, [configs], export, work,
                                               ['--max-commit-gb', '1', '--timeout-sec', '60'])) as (read, write):
         async with ClientSession(read, write) as session:
@@ -312,16 +408,23 @@ async def main_checks(args, examples: Path, configs: Path, export: Path, work: P
                 check(not error and data.get('ok'), f'add_item adds /{name} to replay.dms', data)
             data, error = await call(session, 'set_expr', config=replay_dms, item='/total_a', expr='sum(obj/a) * 2.0')
             check(not error and data.get('ok'), 'set_expr changes the expression of /total_a', data)
+            data, error = await call(session, 'hold_result', config=replay_dms, item='/total_a')
+            check(not error and data.get('ok') and handle_states(data) == {'h1': 'current'}, 'hold_result holds /total_a as h1', data)
             data, error = await call(session, 'compute', config=replay_dms, item='/total_x')
             expected = 'LIMIT(commit)' if sys.platform == 'win32' else 'LIMIT(memory)'
             check(data.get('result') == expected, f'a call over the memory limit returns {expected}', data)
-            check('made the 5 changes again' in data.get('session_note', ''),
-                  'after the limit the server loaded replay.dms again and made the five changes again', data)
+            check('made the 5 changes again' in data.get('session_note', '')
+                  and 'holds the 1 held results again under the same names' in data.get('session_note', ''),
+                  'after the limit the server loaded replay.dms again, made the five changes again and held h1 again', data)
+            check(handle_states(data) == {'h1': 'not calculated'}, 'h1 is held again, not calculated', data.get('session'))
             data, error = await call(session, 'compute', config=replay_dms, item='/total_a')
-            check(not error and data.get('ok') and statistic(data, 'sum') == 2 * (1 + 2 + 3),
-                  'the added /total_a, with its changed expression, still works after the limit: 12', data)
+            check(not error and data.get('ok') and statistic(data, 'sum') == 2 * (1 + 2 + 3)
+                  and data.get('held') == [{'handle': 'h1', 'state': 'not calculated', 'recalculated': True}],
+                  'the added /total_a, with its changed expression, still works after the limit: 12, calculated again for h1', data)
             new_pid, loads = worker(data)
             check(new_pid != pid and loads == 2, 'in a new worker, which loaded replay.dms for the second time', data.get('session'))
+            data, error = await call(session, 'release_handle', config=replay_dms, handle='h1')
+            check(not error and data.get('ok') and handle_states(data) == {}, 'h1 is released in the new worker', data)
 
     # 10 ms: less than a worker needs to start, so that every machine reaches the limit
     async with stdio_client(server_parameters(args, [examples], export, work,
@@ -349,6 +452,7 @@ def main() -> int:
         (configs / 'supplier_write_export.dms').write_text(SUPPLIER_WRITE.format(folder=export.as_posix()), encoding='utf-8')
         (configs / 'exec.dms').write_text(EXEC_EC, encoding='utf-8')
         (configs / 'replay.dms').write_text(REPLAY, encoding='utf-8')
+        (configs / 'held.dms').write_text(HELD, encoding='utf-8')
         (outside / 'elsewhere.dms').write_text('container elsewhere { parameter<int32> x := 1; }\n', encoding='utf-8')
         asyncio.run(main_checks(args, examples, configs, export, work, outside))
     finally:

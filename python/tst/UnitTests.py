@@ -214,6 +214,100 @@ try:
               f"take_messages() returns the error that the engine reported (got {messages})")
         check(take_messages() == [], "take_messages() clears what it returned")
 
+    # #1356: a DataHandle keeps a result calculated between calls. Without one, the engine frees a calculated
+    # result of more than 128 bytes when the call that read it returns, so that every read calculates it
+    # again; here a sort of 10 million values. The handle reports a result as stale when something it depends
+    # on changes, and the next read calculates it again; the interest count counts its handles; closing the
+    # configuration releases them.
+    import time
+
+    def seconds(fn):
+        started = time.perf_counter()
+        fn()
+        return time.perf_counter() - started
+
+    with engine.create_config_root('held') as config:
+        root = config.root()
+        cell = root.create_unit('cell', 'uint32')
+        cell.set_expr('range(uint32, 0u, 10000000u)')
+        r = root.add_attribute('r', cell.asConst(), 'float64')
+        r.set_expr('rnd_uniform(1u, cell, range(float64, 0.0, 1.0))')
+        srt = root.add_attribute('sorted', cell.asConst(), 'float64')
+        srt.set_expr('sort(r)')
+        after = root.add_attribute('after_sort', cell.asConst(), 'float64')
+        after.set_expr('sorted * 2.0')
+        total = root.add_param('total', 'float64')
+        total.set_expr('sum(after_sort)')
+
+        unheld = [seconds(lambda: srt.get_value_as_float(7)) for _ in range(2)]
+        started = time.perf_counter()
+        h = srt.hold()
+        hold_seconds = time.perf_counter() - started
+        check(h.is_held() and h.state() == 'current' and h.is_current() and h.full_name() == '/sorted',
+              f"hold() calculates the result and holds it (state {h.state()!r})")
+        held = [seconds(lambda: srt.get_value_as_float(7)), seconds(lambda: srt.get_value_as_float(8)),
+                seconds(lambda: total.get_value_as_float(0))]
+        print(f"  a sort of 10 million values: read without a handle {unheld[0]:.3f} s and {unheld[1]:.3f} s, "
+              f"hold() {hold_seconds:.3f} s, two reads and the sum of an item calculated from it while held "
+              f"{held[0]:.3f}, {held[1]:.3f} and {held[2]:.3f} s")
+        check(max(held) < hold_seconds / 4,
+              f"a held result, and an item calculated from it, are read without calculating it again "
+              f"({max(held):.3f} s against {hold_seconds:.3f} s for the calculation)")
+        check(h.refresh() is False and h.state() == 'current', "refresh() of a current result calculates nothing")
+        check(h.item().full_name() == '/sorted' and h.item().asDataItem().size() == 10000000, "item() gives the held item")
+
+        count = h.interest_count()
+        second = srt.hold()
+        check(count >= 1 and h.interest_count() == count + 1, f"a second handle adds one interest ({count} -> {h.interest_count()})")
+        second.release()
+        check(h.interest_count() == count and second.state() == 'released' and not second.is_held(),
+              "release() takes its interest away again")
+        second.release()
+        check(second.release_reason() == 'released by release() or at the end of its with-block' and h.is_current(),
+              "releasing a released handle does nothing, and the other handle still holds the result")
+
+        before = srt.get_value_as_float(7)
+        r.set_expr('rnd_uniform(2u, cell, range(float64, 0.0, 1.0))')
+        check(h.state() == 'stale' and not h.is_current(), f"a change of a supplier makes the held result stale (got {h.state()!r})")
+        changed = srt.get_value_as_float(7)
+        check(changed != before and h.state() == 'current',
+              f"the next read calculates it again from the changed supplier ({before} -> {changed}) and it is current again")
+        srt.set_expr('sort(r * 2.0)')
+        check(h.state() == 'stale', "a change of the held item itself makes it stale")
+        check(h.refresh() is True and h.is_current() and srt.get_value_as_float(7) == 2 * changed,
+              "refresh() calculates a stale result again")
+
+        later = after.hold(calculate=False)
+        check(later.state() == 'not calculated', f"hold(calculate=False) calculates nothing (got {later.state()!r})")
+        after.get_value_as_float(0)
+        check(later.state() == 'current', "a result held without calculating it is kept from its first read on")
+
+        with srt.hold() as scoped:
+            check(scoped.is_current(), "a handle in a with-block")
+        check(scoped.state() == 'released', "the end of the with-block releases it")
+
+        check(raises_as(lambda: root.add_container('box').hold(), TypeError, ['/box', 'container']),
+              "hold() of a container raises a TypeError")
+        check(raises_as(lambda: engine.default_unit('float64').hold(), TypeError, ['default unit']),
+              "hold() of a default unit raises a TypeError")
+        bad_hold = root.add_param('bad_hold', 'float64')
+        bad_hold.set_expr('no_such_item + 1')
+        check(raises_as(lambda: bad_hold.hold(), RuntimeError, ['no_such_item']), "hold() of an item that fails raises with the reason")
+        check(raises_as(lambda: after.set_expr('sorted * no_such_item'), RuntimeError, ['no_such_item']) and later.state() == 'failed',
+              f"a held result whose expression is changed into one that fails is failed (got {later.state()!r})")
+
+        # The range of a unit is calculated when something waits for it, not by PrepareDataUsage alone.
+        sel = root.create_unit('sel', 'uint32')
+        sel.set_expr('select_with_org_rel(r > 0.5)')
+        held_unit = sel.hold()
+        check(held_unit.state() == 'current', f"hold() of a unit calculates it (got {held_unit.state()!r})")
+        check(0 < sel.count() < 10000000 and held_unit.refresh() is False, "the held unit has its count and stays current")
+        take_messages()
+    check(h.state() == 'released' and h.release_reason() == 'the configuration was closed' and later.state() == 'released'
+          and held_unit.state() == 'released',
+          "closing the configuration releases its handles")
+    check(raises(lambda: h.item(), 'released'), "item() of a released handle raises")
+
     # #1373: a domain sized by set_count or set_range keeps that range when it is first used, here by
     # count() and by writing values over it.
     with engine.create_config_root('in_memory') as config:

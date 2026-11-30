@@ -10,11 +10,17 @@ before. The worker imports the geodms module of the GeoDMS installation whose Ge
 found, so that both run the same engine.
 
 It reads one request per line from stdin, a JSON object with 'op' and the arguments of that operation,
-and writes one reply per line, a JSON object with 'ok' and either 'result' or 'error', and with the
+and writes one reply per line, a JSON object with 'ok' and either 'result' or 'error', with the
 warnings and errors that the engine reported during the request ('messages', from
-geodms.take_messages()). Its first line says that it is ready, with the GeoDMS version, or why it could
-not start. Everything else that the engine or Python writes to the standard output or error of the
-process goes to the file named by --log, so that the replies are the only lines that the server reads.
+geodms.take_messages()), the state of the held results ('handles') and what the worker has in memory
+('memory_bytes'). Its first line says that it is ready, with the GeoDMS version, or why it could not
+start. Everything else that the engine or Python writes to the standard output or error of the process
+goes to the file named by --log, so that the replies are the only lines that the server reads.
+
+The engine keeps a calculated result only while something has an interest in its item, and frees one of
+more than 128 bytes when the last interest goes, so that every request that reads it calculates it again.
+A held result, a DataHandle of the geodms module, keeps that interest from hold to release: requests that
+read the item, or calculate something from it, use it, until something it depends on changes.
 
 The operations:
 
@@ -28,6 +34,10 @@ The operations:
                                               adds an item to the loaded tree with the builders of geodms,
                                               with the storage that it is written to when it is calculated
     set_expr  item, expr                      changes the expression of an item
+    hold      item, id, calculate             calculates the item and keeps its result under the name id;
+                                              with calculate false it is kept from its next calculation on
+    handles                                   the records of the held results
+    release   id                              releases a held result
     quit                                      ends the worker
 """
 
@@ -55,6 +65,38 @@ class RequestError(Exception):
     """A request that cannot be done as asked, reported to the client as it is."""
 
 
+def memory_bytes() -> int:
+    """What this worker has in memory now, as the memory limit of the server counts it: its commit (private bytes)
+    on Windows, its resident memory on Linux; 0 when that cannot be read."""
+    try:
+        if sys.platform == 'win32':
+            import ctypes
+            from ctypes import wintypes
+
+            class Counters(ctypes.Structure):  # PROCESS_MEMORY_COUNTERS_EX
+                _fields_ = [('cb', wintypes.DWORD), ('PageFaultCount', wintypes.DWORD)] + \
+                           [(n, ctypes.c_size_t) for n in ('PeakWorkingSetSize', 'WorkingSetSize', 'QuotaPeakPagedPoolUsage',
+                                                           'QuotaPagedPoolUsage', 'QuotaPeakNonPagedPoolUsage',
+                                                           'QuotaNonPagedPoolUsage', 'PagefileUsage', 'PeakPagefileUsage',
+                                                           'PrivateUsage')]
+
+            kernel32, psapi = ctypes.WinDLL('kernel32'), ctypes.WinDLL('psapi')
+            kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+            psapi.GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD]
+            counters = Counters()
+            counters.cb = ctypes.sizeof(Counters)
+            if psapi.GetProcessMemoryInfo(kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb):
+                return counters.PrivateUsage
+            return 0
+        with open('/proc/self/status') as f:
+            for line in f:
+                if line.startswith('VmRSS:'):
+                    return int(line.split()[1]) * 1024
+    except (OSError, ValueError, AttributeError):
+        pass
+    return 0
+
+
 def module_file_name() -> str:
     """The file name of the geodms extension for this interpreter, such as geodms.cp313-win_amd64.pyd."""
     return 'geodms' + sysconfig.get_config_var('EXT_SUFFIX')
@@ -73,6 +115,11 @@ def import_geodms(folder: str):
         os.add_dll_directory(folder)
     os.environ['PATH'] = folder + os.pathsep + os.environ.get('PATH', '')
     import geodms
+    # get_values and hold_result hold the item they read (#1356); a module from before hold() would let the
+    # worker start and then fail in the middle of a call.
+    if not hasattr(geodms.DataItem, 'hold'):
+        raise RequestError(f'the geodms module in {folder} ({geodms.version()}) has no hold(), which this server '
+                           f'needs; run it with a GeoDMS of its own version')
     return geodms
 
 
@@ -83,6 +130,7 @@ class Worker:
         self.config = None
         self.root = None
         self.loads = 0
+        self.handles: dict = {}  # the held results by the name that the server gave them, DataHandles of geodms
 
     # ----------------------------------------------------------------------------- helpers
 
@@ -142,6 +190,45 @@ class Worker:
             record['fail'] = fail
         return record
 
+    def handle_record(self, name: str) -> dict:
+        """The record of a held result: its name, item and state, and for a current one of a data item its
+        number of elements and value type."""
+        h = self.handles[name]
+        record = {'handle': name, 'item': h.full_name()}
+        try:
+            record['state'] = h.state()
+            if record['state'] == 'current':
+                item = h.item()
+                if item.isDataItem():
+                    data = item.asDataItem()
+                    record['elements'] = data.size()
+                    record['value_type'] = data.values_unit().value_type()
+            elif record['state'] == 'failed':
+                record['fail'] = h.item().fail_reason()
+        except RuntimeError as e:
+            record.setdefault('state', 'failed')
+            record['fail'] = str(e)
+        return record
+
+    def handle_state(self, name: str) -> dict:
+        h = self.handles[name]
+        try:
+            state = h.state()
+        except RuntimeError:
+            state = 'failed'
+        return {'handle': name, 'item': h.full_name(), 'state': state}
+
+    def held(self, it) -> list[dict]:
+        """What a read of it uses: the handles that hold it, each made current first. A handle whose result was
+        current is read as it is; one that went stale is calculated again, as the read would have done."""
+        name = it.full_name()
+        notes = []
+        for handle_name, h in self.handles.items():
+            if h.is_held() and h.full_name() == name:
+                before = h.state()
+                notes.append({'handle': handle_name, 'state': before, 'recalculated': h.refresh()})
+        return notes
+
     # ----------------------------------------------------------------------------- operations
 
     def op_load(self, config: str) -> dict:
@@ -187,27 +274,58 @@ class Worker:
                 lines.append(f'{title}:{it.source_descr(mode)}')
         return {'item': self.record(it), 'properties': properties, 'source_description': '\n'.join(lines)}
 
+    @staticmethod
+    def with_held(result: dict, held: list[dict]) -> dict:
+        if held:
+            result['held'] = held
+        return result
+
     def op_compute(self, item: str) -> dict:
         it = self.find(item)
+        held = self.held(it)
         if not it.isDataItem():
             ok = it.update()
-            return {'item': self.record(it), 'updated': ok, 'results': []}
+            return self.with_held({'item': self.record(it), 'updated': ok, 'results': []}, held)
         statistics = it.asDataItem().statistics()  # raises, with the reason, when the item fails
-        return {'results': [{'item': it.full_name(), 'statistics': statistics}]}
+        return self.with_held({'results': [{'item': it.full_name(), 'statistics': statistics}]}, held)
 
     def op_values(self, item: str, start: int, count: int) -> dict:
         data = self.data_item(item)
+        held = self.held(data)
         if not data.update():
             raise RequestError(f'{item} failed: {data.fail_reason()}')
-        size = data.size()
-        start = max(0, min(start, size))
-        end = min(size, start + max(0, min(count, MAX_VALUES)))
-        return {'item': item, 'size': size, 'start': start, 'values': [data.get_value_as_str(i) for i in range(start, end)]}
+        # each value is read by a call of its own, which holds the item only for itself; without one interest for
+        # the whole request, a result that the engine does not keep would be calculated again for every value
+        with data.hold():
+            size = data.size()
+            start = max(0, min(start, size))
+            end = min(size, start + max(0, min(count, MAX_VALUES)))
+            values = [data.get_value_as_str(i) for i in range(start, end)]
+        return self.with_held({'item': item, 'size': size, 'start': start, 'values': values}, held)
 
     def op_explain(self, item: str, index: int) -> dict:
-        page = self.data_item(item).value_info(index)
+        data = self.data_item(item)
+        held = self.held(data)
+        page = data.value_info(index)
         pages = parse.value_info(page)
-        return {'explanation': pages[0] if pages else parse.html_to_text(page)}
+        return self.with_held({'explanation': pages[0] if pages else parse.html_to_text(page)}, held)
+
+    def op_hold(self, item: str, id: str, calculate: bool = True) -> dict:
+        if id in self.handles:
+            raise RequestError(f'this worker has a held result {id} already')
+        it = self.find(item)
+        self.handles[id] = it.hold(calculate)  # raises, with the reason, for a container or an item that fails
+        return {'handle': self.handle_record(id)}
+
+    def op_handles(self) -> dict:
+        return {'handles': [self.handle_record(name) for name in self.handles]}
+
+    def op_release(self, id: str) -> dict:
+        h = self.handles.pop(id, None)
+        if h is None:
+            raise RequestError(f'there is no held result {id}; list_handles lists them')
+        h.release()
+        return {'released': {'handle': id, 'item': h.full_name()}}
 
     def op_add(self, parent: str, name: str, kind: str, value_type: str = '', domain: str = '', values_unit: str = '',
                composition: str = '', expr: str = '', storage: str = '', storage_type: str = '') -> dict:
@@ -269,8 +387,10 @@ class Worker:
             reply = {'ok': True, 'result': handler(**request)}
         except (RequestError, RuntimeError, KeyError, IndexError, TypeError, ValueError) as e:
             reply = {'ok': False, 'error': str(e) or type(e).__name__}
+        reply['handles'] = [self.handle_state(name) for name in self.handles]
         reply['messages'] = [list(m) for m in self.geodms.take_messages()]
         reply['loads'] = self.loads
+        reply['memory_bytes'] = memory_bytes()
         return reply
 
 
