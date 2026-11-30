@@ -51,7 +51,6 @@
     <Link Condition="'$(Configuration)'=='Debug'">
       <DelayLoadDLLs Condition="'$(GeoDmsGlobio)' != 'true'">gdald.dll</DelayLoadDLLs>
       <DelayLoadDLLs Condition="'$(GeoDmsGlobio)' == 'true'">gdal301.dll</DelayLoadDLLs>
-      <AdditionalLibraryDirectories Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">C:\Users\Cicada\dev\geodms\branches\geodms_gdal\bin\Debug\x64\</AdditionalLibraryDirectories>
     </Link>
   </ItemDefinitionGroup>
   <PropertyGroup>
