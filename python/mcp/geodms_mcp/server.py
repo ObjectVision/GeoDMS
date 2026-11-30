@@ -16,7 +16,8 @@ server found. Every worker runs
 - under a memory limit for the whole worker and a wall-clock limit for each call (runner.py), with the
   defaults of testcases/case_guard.ps1: 8 GB and 300 s. A call that reaches one returns LIMIT(commit),
   LIMIT(memory) on Linux, or LIMIT(time). At LIMIT(commit) the worker goes on, with its held results,
-  but stays at its limit, and GeoDMS refuses every large allocation in it from then on; or GeoDMS
+  but stays at its limit, and GeoDMS refuses every large allocation in it from then on (the server
+  then has GeoDMS hand the memory that it keeps for reuse back to the operating system); or GeoDMS
   crashes; or it hangs until the time limit ends it, unless GeoDMS crashes first. At the other two the
   worker is killed. After a kill, or when GeoDMS crashed, the server starts a new worker, loads the
   configuration again, makes the changes
@@ -110,8 +111,9 @@ Then the configuration stays loaded with its held results, which stay readable; 
 or it hangs until the time limit ends it, which returns LIMIT(time), unless GeoDMS crashes first.
 When the configuration stays loaded, its worker stays at its limit: GeoDMS
 refuses every large allocation in it, so a calculation that needs memory fails with "memory
-allocation failed", or ends or hangs the worker as above. The session record says so under
-allocations_refused until load_config loads the configuration afresh. A call that reaches the time
+allocation failed", or ends or hangs the worker as above, though much more rarely, because the
+server has GeoDMS hand the memory that it keeps for reuse back right after the refusal. The session
+record says so under allocations_refused until load_config loads the configuration afresh. A call that reaches the time
 limit returns LIMIT(time), and one that reaches the memory limit on Linux LIMIT(memory); GeoDMS
 cannot be stopped in the middle of a calculation, so the server then ends it, loads the configuration
 again and makes the same changes again, so that added items remain, and holds the same items again

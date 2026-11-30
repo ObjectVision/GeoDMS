@@ -46,6 +46,8 @@ The operations:
                                               and lost says why an earlier worker lost it
     handles                                   the records of the held results
     release   id                              releases a held result
+    free                                      hands the freed memory that the engine keeps for its next
+                                              calculations back to the operating system; how many bytes
     quit                                      ends the worker
 """
 
@@ -362,6 +364,11 @@ class Worker:
         self.lost.pop(id, None)
         h.release()
         return {'released': {'handle': id, 'item': h.full_name()}}
+
+    def op_free(self) -> dict:
+        if not hasattr(self.geodms, 'release_free_memory'):
+            raise RequestError(f'the geodms module ({self.geodms.version()}) has no release_free_memory()')
+        return {'freed_bytes': self.geodms.release_free_memory()}
 
     def op_add(self, parent: str, name: str, kind: str, value_type: str = '', domain: str = '', values_unit: str = '',
                composition: str = '', expr: str = '', storage: str = '', storage_type: str = '') -> dict:

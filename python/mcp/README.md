@@ -24,6 +24,8 @@ Every worker
   A worker that went on stays at its limit: GeoDMS refuses every large allocation in it, so a
   calculation that needs memory fails, or ends or hangs the worker in the same way, until
   `load_config` loads the configuration afresh; every result says so under `allocations_refused`.
+  Right after the refusal the server has GeoDMS hand the memory that it keeps for reuse back to the
+  operating system, which makes it much rarer that a later calculation ends or hangs the worker.
   GeoDMS cannot be stopped in the middle of a calculation, so at the time limit, and at the memory
   limit on Linux, the server ends the worker. After that, or when GeoDMS crashed, the
   server starts a new one, loads the configuration again, adds the same items, changes the same

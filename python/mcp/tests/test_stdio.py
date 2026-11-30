@@ -241,8 +241,10 @@ async def refused_checks(session: ClientSession, config: str, data: dict, pid: i
           and any('memory allocation failed' in e for e in data.get('errors', [])),
           'a call over the memory limit returns LIMIT(commit), with the failed allocation', data)
     check(worker(data)[0] == pid and handle_states(data) == {'h1': 'current'}
-          and 'allocations_refused' in (data.get('session') or {}) and 'goes on' in data.get('session_note', ''),
-          'the worker goes on, h1 stays current, and the session record says that allocations are refused', data)
+          and 'allocations_refused' in (data.get('session') or {}) and 'goes on' in data.get('session_note', '')
+          and 'handed back' in data.get('session_note', ''),
+          'the worker goes on, h1 stays current, the session record says that allocations are refused, and the '
+          'server handed back the freed memory', data)
     data, error = await call(session, 'compute', config=config, item='/total_a')
     check(not error and data.get('ok') and statistic(data, 'sum') == 12
           and data.get('held') == [{'handle': 'h1', 'state': 'current', 'recalculated': False}],

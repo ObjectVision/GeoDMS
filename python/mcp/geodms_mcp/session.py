@@ -11,7 +11,9 @@ held result (h1, h2, ...), and the client releases it by that name.
 A held result stays held as long as its worker lives. A worker that reaches the memory limit on Windows
 can live on: the allocation was refused inside it (runner.py), and the engine keeps the held results,
 but refuses every large allocation from then on (s_BlockNewAllocations in the engine), so the session
-reports that with every call until the client loads the configuration again. Or the worker ends, mostly
+reports that with every call until the client loads the configuration again; right after the refusal it
+has the engine hand the memory that it keeps for reuse back to the operating system, which in a probe kept
+the worker alive at the next calculation far more often (_free_after_refusal). Or the worker ends, mostly
 with a stack overflow; or the engine hangs until the wall-clock limit ends it, unless it crashes first. Each happens, at the call
 that reaches the limit or at a later one.
 
@@ -121,6 +123,23 @@ class Session:
         if alive and self.refused:
             info['allocations_refused'] = self.refused
         return info
+
+    def _free_after_refusal(self, refused: Exchange) -> tuple[bool, str, str]:
+        """Hands the freed memory that the engine keeps for reuse back to the operating system, right after the
+        memory limit refused an allocation in a worker that went on. In a probe of 76 such workers, the next
+        calculation that needed memory crashed or hung 10 of the 36 without it; of the 40 with it, 1 ended right
+        after the refusal, before that calculation, and none at it (#1356). Returns whether the worker lives on,
+        what happened, for the note of the call, and the limit note of the call."""
+        ex, reply = self._send({'op': 'free'}, self.timeout_sec)
+        if reply is None or not self.process.alive():
+            ended = f'LIMIT({ex.limit}): {ex.note}' if ex.limit else ex.note
+            limit_note = f'{refused.note}; but then, while the server handed back freed memory: {ended}'
+            return False, self._restart(f'LIMIT({refused.limit}): {limit_note}'), limit_note
+        self._note_reply(reply)
+        if not reply.get('ok'):
+            return True, f'Handing back the freed memory failed: {reply.get("error")}', refused.note
+        return True, (f'The server handed back {reply["result"]["freed_bytes"] / GB:.2f} GB of freed memory to the '
+                      f'operating system, which makes it less likely that the next calculation ends the worker.'), refused.note
 
     def _note_reply(self, reply: dict | None) -> None:
         if reply:
@@ -254,16 +273,18 @@ class Session:
                 note = self._restart(why)
             else:
                 self._note_reply(reply)
-                if ex.limit:  # the memory limit on Windows: refused inside the worker, which goes on
-                    self.refused = self.refused or (
-                        f'{describe_request(op, args)} reached the memory limit at {time.strftime("%H:%M:%S")}; '
-                        f'from then on GeoDMS refuses every large allocation in this worker. {REFUSED}')
-                    note = (f'the memory limit refused an allocation of this call, so it failed; the worker goes on with '
-                            f'its held results. {REFUSED}')
                 if op in REPLAYED and took(op, reply):
                     self.changes.append(request)
                     if op == 'hold':
                         self.holds += 1
+                if ex.limit:  # the memory limit on Windows: refused inside the worker, which goes on
+                    self.refused = self.refused or (
+                        f'{describe_request(op, args)} reached the memory limit at {time.strftime("%H:%M:%S")}; '
+                        f'from then on GeoDMS refuses every large allocation in this worker. {REFUSED}')
+                    went_on, freed, result['limit_note'] = self._free_after_refusal(ex)
+                    note = (f'the memory limit refused an allocation of this call, so it failed; the worker goes on with '
+                            f'its held results. {REFUSED} {freed}' if went_on else
+                            f'the memory limit refused an allocation of this call, so it failed; {freed}')
             if note:
                 result['session_note'] = note
             result['seconds'] = round(time.monotonic() - started, 2)
