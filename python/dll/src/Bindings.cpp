@@ -14,6 +14,7 @@
 #include "dbg/debug.h"
 #include "dbg/DebugLog.h"
 #include "dbg/DmsCatch.h"
+#include "mem/FixedAlloc.h" // ReleaseFreeStackMemory
 #include "ptr/AutoDeletePtr.h"
 #include "utl/Encodes.h"
 #include "utl/Environment.h"
@@ -1644,6 +1645,11 @@ PYBIND11_MODULE(geodms, m) {
 		"so that later reads of it, and calculations from it, use it instead of calculating it again; "
 		"with calculate=False the result is kept from its first calculation on. Raises when the item fails";
 
+	// The memory that the engine keeps for reuse after a calculation (#1356).
+	const char* releaseFreeMemoryDoc = "Hand back to the operating system the memory that the engine keeps after a calculation for reuse by the next one, "
+		"and return how many bytes that was: the freed tile buffers from 8 KB to 1 MB, which otherwise stay with the process until it ends. "
+		"Results that a DataHandle holds stay; the next calculation takes the memory it needs from the operating system again";
+
 	m.doc() = "Python bindings for the GeoDMS Data & Model Server: read/query a configuration, "
 	          "set parameter values, build an in-memory configuration without a model script, "
 	          "and query results via Primary Data Access.";
@@ -1654,6 +1660,7 @@ PYBIND11_MODULE(geodms, m) {
 	// meta data
 	m.def("version", DMS_GetVersion, "GeoDMS version string", deliver);
 	m.def("take_messages", &py_geodms::take_messages, takeMessagesDoc, deliver);
+	m.def("release_free_memory", &ReleaseFreeStackMemory, releaseFreeMemoryDoc, deliver);
 
 	// value composition of an attribute / values unit
 	py::enum_<ValueComposition>(m, "ValueComposition")

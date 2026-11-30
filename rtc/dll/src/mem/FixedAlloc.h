@@ -104,6 +104,14 @@ bool IsFreeStackDrainageEnabled();
 // back on demand, so an occupancy measure that counts it overstates what the process really holds.
 SizeT GetFreeStackDeadBytes();
 
+// Hands the whole dead pool back to the operating system now and returns its size in bytes: every
+// freed object store from 8 KB to 1 MB, which the free stacks otherwise keep committed for reuse
+// until the process ends, or until drainage takes part of it while RAM use is above
+// MemoryFlushThreshold. Data that is still allocated stays. The next allocation of such a store
+// commits it again. For a process that stays alive between calculations, such as one that uses
+// the geodms module for Python (geodms.release_free_memory()).
+RTC_CALL SizeT ReleaseFreeStackMemory();
+
 RTC_CALL void* AllocateFromStock(size_t sz MG_DEBUG_ALLOCATOR_SRC_ARG);
 RTC_CALL void  LeaveToStock(void* ptr, size_t sz);
 

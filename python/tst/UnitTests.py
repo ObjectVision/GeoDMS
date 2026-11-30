@@ -443,6 +443,23 @@ try:
               "a unit, mutable and read-only, has update(), update_metainfo() and fail_reason()")
         check(sub.update() is True, "update() of a container returns True")
 
+    # #1356: the engine keeps the tile buffers that a calculation freed, for reuse by the next calculation,
+    # until the process ends; release_free_memory() hands them back and says how many bytes that was. A
+    # calculation after it takes memory again and gives the same result.
+    with engine.create_config_root('released') as config:
+        root = config.root()
+        cell = root.create_unit('cell', 'uint32')
+        cell.set_expr('range(uint32, 0u, 1000000u)')
+        x = root.add_attribute('x', cell.asConst(), 'float64')
+        x.set_expr('float64(id(cell)) * 0.5')
+        y = root.add_attribute('y', cell.asConst(), 'float64')
+        y.set_expr('sort(x * -1.0)')
+        before = y.get_value_as_float(0)  # sorts the whole attribute, and frees it again when the call returns
+        released = release_free_memory()
+        check(released >= 8 * 1000000, f"release_free_memory() hands back the freed tiles of a calculation (got {released} bytes)")
+        after = y.get_value_as_float(0)
+        check(before == after == -499999.5, f"a calculation after release_free_memory() gives the same result ({before} and {after})")
+
     # #1403: a message reaches the callback during the call that caused it. The callback writes to the
     # stderr of the process, so a child process runs the call, with its stdout and stderr in one pipe. The
     # call is update_metainfo() of a broken item, which reports the error without raising, and whose C
