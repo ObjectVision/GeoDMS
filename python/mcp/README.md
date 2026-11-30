@@ -22,8 +22,8 @@ Every worker
   same results again, so that the agent keeps its items and handles; what was calculated before,
   held results included, is calculated again when it is asked for.
 
-GeoDMS keeps a calculated result of more than 128 bytes only while something holds it, unless the
-configuration marks the item with KeepData, so without a handle the next call that reads it
+GeoDMS is sure to keep a calculated result of more than 128 bytes only while something holds it, unless
+the configuration marks the item with KeepData, so without a handle the next call that reads it usually
 calculates it again. `hold_result` holds it in the worker
 under a name such as `h1`, until `release_handle` releases it or the configuration is closed, and
 the calls in between, and the calculation of every item from it, use it. A held result is

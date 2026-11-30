@@ -250,9 +250,12 @@ try:
         print(f"  a sort of 10 million values: read without a handle {unheld[0]:.3f} s and {unheld[1]:.3f} s, "
               f"hold() {hold_seconds:.3f} s, two reads and the sum of an item calculated from it while held "
               f"{held[0]:.3f}, {held[1]:.3f} and {held[2]:.3f} s")
-        check(max(held) < hold_seconds / 4,
+        # The first read calculates the sort, since nothing did before it. hold() calculates it again only when
+        # the engine freed it after the reads without a handle, which it usually does but not always: on Linux
+        # the second read and hold() once took 0.000 s. So the reads while held are set against the first read.
+        check(max(held) < unheld[0] / 4,
               f"a held result, and an item calculated from it, are read without calculating it again "
-              f"({max(held):.3f} s against {hold_seconds:.3f} s for the calculation)")
+              f"({max(held):.3f} s against {unheld[0]:.3f} s for the first read, which calculated it)")
         check(h.refresh() is False and h.state() == 'current', "refresh() of a current result calculates nothing")
         check(h.item().full_name() == '/sorted' and h.item().asDataItem().size() == 10000000, "item() gives the held item")
 

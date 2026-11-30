@@ -78,9 +78,9 @@ calculated; set_expr changes the expression of an item. Such changes hold until 
 again or closed with close_config; they are not written to the .dms file. A call on a configuration
 that is not loaded loads it first.
 
-GeoDMS keeps a calculated result only while something holds it, unless the configuration sets KeepData
-on the item, so a result of more than a few values is calculated again by every call that reads it,
-also as the input of another item. hold_result
+GeoDMS is sure to keep a calculated result only while something holds it, unless the configuration sets
+KeepData on the item, so a result of more than a few values is usually calculated again by every call that
+reads it, also as the input of another item. hold_result
 calculates an item and holds its result under a name such as h1, until release_handle releases it or
 the configuration is closed: compute, get_values and explain_value of that item, and of every item
 calculated from it, then use it instead of calculating it again. Hold an intermediate result that

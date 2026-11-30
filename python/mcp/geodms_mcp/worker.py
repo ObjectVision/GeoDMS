@@ -17,8 +17,9 @@ geodms.take_messages()), the state of the held results ('handles') and what the 
 start. Everything else that the engine or Python writes to the standard output or error of the process
 goes to the file named by --log, so that the replies are the only lines that the server reads.
 
-The engine keeps a calculated result only while something has an interest in its item, and frees one of
-more than 128 bytes when the last interest goes, so that every request that reads it calculates it again.
+The engine is sure to keep a calculated result only while something has an interest in its item, and frees
+one of more than 128 bytes when the last interest goes, so that a request that reads it usually calculates
+it again; now and then the result outlives the request.
 A held result, a DataHandle of the geodms module, keeps that interest from hold to release: requests that
 read the item, or calculate something from it, use it, until something it depends on changes.
 

@@ -251,7 +251,8 @@ namespace py_geodms
 	// The data of a calculated item lives as long as the engine has an interest in the item. Each reader of
 	// this binding takes that interest for the duration of its call only, and when the last interest goes,
 	// the engine frees the data of a calculated item that takes more than KEEPMEM_MAX_NR_BYTES (128 bytes,
-	// AbstrDataItem::TryCleanupMemImpl), so that the next call calculates it again. A DataHandle, which hold()
+	// AbstrDataItem::TryCleanupMemImpl), so that the next call usually calculates it again; now and then the
+	// data outlives the call that calculated it, which nothing should count on. A DataHandle, which hold()
 	// returns, keeps an interest from hold() until release(), as a view of the GUI does for as long as it
 	// shows an item. In between, the result stays calculated, and a read of the item, or the calculation of
 	// an item from it, uses it.
@@ -323,7 +324,10 @@ namespace py_geodms
 			TimeStamp ts = item->GetLastChangeTS(); // invalidates the result when a supplier changed since it was calculated
 			if (item->WasFailed())
 				return "failed";
-			if (IsDataCurrReady(item->GetCurrRangeItem().get()))
+			// A change of the item or of a supplier takes away its meta info, which the next use determines
+			// again; until then GetCurrRangeItem may not be asked (a Debug build asserts) and the result cannot
+			// be current. The tree view of the GUI checks the same before it asks (DmsTreeView.cpp).
+			if (item->Was(ProgressState::MetaInfo) && IsDataCurrReady(item->GetCurrRangeItem().get()))
 				return "current";
 			return ts != m_baseTS ? "stale" : "not calculated";
 		}
@@ -1548,6 +1552,7 @@ auto dataitem_statistics(const Wrapper& self) -> py::dict {
 	{
 		SuspendTrigger::Resume();
 		bool ready = NumericDataItem_GetStatistics(adi, page);
+		SuspendTrigger::Resume(); // a page that did not complete leaves its suspension, on which ProcessMainThreadOpers asserts
 		ProcessMainThreadOpers();
 		if (ready)
 			break;
@@ -1606,6 +1611,7 @@ auto dataitem_value_info(const Wrapper& self, SizeT index) -> std::string {
 			OutStream_HTM xmlOut(&outStreamBuff, "html", nullptr); // closes its elements when it goes
 			SuspendTrigger::Resume();
 			done = Explain::AttrValueToXML(context.get(), adi, &xmlOut, index, "", true);
+			SuspendTrigger::Resume(); // as in statistics: a page that did not complete leaves its suspension
 			ProcessMainThreadOpers();
 		}
 		if (done)
