@@ -488,7 +488,8 @@ try:
     lines = run.stdout.splitlines()
     between = lines[lines.index('before the call') + 1:lines.index('after the call')] \
         if 'before the call' in lines and 'after the call' in lines else []
-    check(any(line.startswith('[geodms]') and 'no_such_item' in line for line in between),
+    # in a Debug build the CRT copy of the message comes first on the same line, before '[geodms]'
+    check(any('[geodms]' in line and 'no_such_item' in line for line in between),
           f"the message of a failing call is printed before the call returns (child output: {lines})")
 
     print("UnitTests.py: PASS")
