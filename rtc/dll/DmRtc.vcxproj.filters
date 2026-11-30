@@ -304,9 +304,6 @@
     <ClInclude Include="src\ptr\IterCast.h">
       <Filter>Smart Pointers</Filter>
     </ClInclude>
-    <ClInclude Include="src\ptr\OLEPtr.h">
-      <Filter>Smart Pointers</Filter>
-    </ClInclude>
     <ClInclude Include="src\ptr\OwningPtr.h">
       <Filter>Smart Pointers</Filter>
     </ClInclude>

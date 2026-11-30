@@ -851,7 +851,7 @@ struct StorageReadValueOperator : BinaryOperator
 // *****************************************************************************
 // storage_read_attr(spec, domain, memberSpec, valuesUnit, extras...) -> attribute
 //
-// One stored attribute over a domain that is not read with it: a grid, a stream item (FSS, cfs), a
+// One stored attribute over a domain that is not read with it: a grid, a stream item (FSS), a
 // strfiles attribute, an attribute of a memory-mapped store. The extras are further arguments the
 // storage manager wants calculated before the read (strfiles: its FileName attribute).
 // *****************************************************************************

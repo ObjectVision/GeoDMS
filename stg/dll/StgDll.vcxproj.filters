@@ -7,9 +7,6 @@
     <Filter Include="Bmp">
       <UniqueIdentifier>{9627d160-94a5-4c23-8426-8a1b3bd7909a}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Compound Storage Manager">
-      <UniqueIdentifier>{d1876bd9-5baf-41d2-93de-9c657bf42d9c}</UniqueIdentifier>
-    </Filter>
     <Filter Include="dbf">
       <UniqueIdentifier>{fcfeeed3-a167-4a84-b4c4-ae344bee65fe}</UniqueIdentifier>
     </Filter>

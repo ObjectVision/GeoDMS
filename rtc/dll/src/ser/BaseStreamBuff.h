@@ -39,8 +39,8 @@ public:
 	RTC_CALL virtual ~OutStreamBuff();
 	// #1227: streamed into from under the DebugOutStream lock and from the error-reporting
 	// ceiling (every Describe writes through here). An implementation may buffer, count, hash or
-	// do foreign I/O, and it may THROW -- ThrowingMemoOutStreamBuff and the CompoundStorage buff
-	// do, and building that DmsException reads names, registry-shared -- but it may take nothing
+	// do foreign I/O, and it may THROW -- ThrowingMemoOutStreamBuff does,
+	// and building that DmsException reads names, registry-shared -- but it may take nothing
 	// outer than the token registry.
 	RTC_CALL virtual void WriteBytes(CBytePtr data, streamsize_t size) DMS_CALLEE_ENTERS(ord_level_type::IndexedString, dms_shared_v) =0;
 	RTC_CALL virtual streamsize_t CurrPos() const=0;

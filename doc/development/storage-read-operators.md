@@ -267,7 +267,7 @@ name (`gdal_vect.cpp:252-300`), `OdbcMetaInfo` for the table holder and its sql 
 `GDAL_LayerCreationOptions`/`GDAL_ConfigurationOptions` items, which it prepares with
 `PrepareDataUsage(DrlType::Certain)` in its constructor (`AbstrStorageManager.cpp:959-984`).
 
-Registered types (`IMPL_DYNC_STORAGECLASS`): `bmp`, `cfs`, `dbf`, `FSS`, `gdal.grid`,
+Registered types (`IMPL_DYNC_STORAGECLASS`): `bmp`, `dbf`, `FSS`, `gdal.grid`,
 `gdal.vect`, `gdalwrite.grid`, `gdalwrite.vect`, `MMD`, `odbc`, `pal`, `shp`, `strfiles`,
 `str`, `tif`, `xdb`, `xyz`. All but `MMD` derive from `NonmappableStorageManager`; the
 `gdalwrite.*` ones are write-only (`IsWriteOnlyStorage`, so never loadable).
@@ -316,7 +316,7 @@ passive `sourceDescr`:
 | attribute under `T`, at any depth (`oppervlak`, `meta/status`) | `subitem(storage_read_table(...), 'meta/status')`, installed by the cache-root merge (3.2) |
 | attribute `a` over a domain that is *not* read from this storage | `subitem(storage_read_attrs(<spec>, <domain>, <attrSpecs>), 'a')` |
 | parameter read whole (`str`) | `storage_read_value(<spec>)` |
-| grid attribute, stream item (`FSS`, `cfs`), `strfiles` attribute | `storage_read_attr(<spec>, <domain>, <attrSpec>, <extras>)` |
+| grid attribute, stream item (`FSS`), `strfiles` attribute | `storage_read_attr(<spec>, <domain>, <attrSpec>, <extras>)` |
 
 The `subitem` hop is the existing `slSubItemCall` (`LispTreeType.cpp:33-38`), the same
 key the engine gives an endogenous shadow of a cache sub-item (`GetLispRefForTreeItem`,
@@ -917,7 +917,7 @@ GUI smoke.*
 ### S2. The remaining managers
 
 `dbf`, `shp`, `xdb`, `odbc` through the generic table form (odbc supplies its sql string);
-`FSS`, `cfs` and `MMD` through `storage_read_attr`/`storage_read_value` per item, `MMD`
+`FSS` and `MMD` through `storage_read_attr`/`storage_read_value` per item, `MMD`
 with the file mapping as the member's data object and the dictionary's units keeping their
 configured ranges (3.8); `strfiles` with
 the `FileName` attribute as a data argument; `gdal.grid`, `tif`, `bmp`, `pal`, `xyz`
