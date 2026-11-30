@@ -30,7 +30,7 @@
 namespace PolygonEdgeIndexParams
 {
 	// A polygon gets an edge index when it has at least this many vertices. Measured with 10 million points over 400 squares
-	// on OVSRV10 (#1320): with 9 vertices the index made no difference, with 17 it saved 0.004 to 0.011 s of about 0.11 s, with
+	// (#1320): with 9 vertices the index made no difference, with 17 it saved 0.004 to 0.011 s of about 0.11 s, with
 	// 33 0.014 to 0.020 s and with 65 0.03 to 0.05 s of about 0.14 s. Below 32 vertices the gain is small, and every polygon
 	// that gets an index costs its build and its memory.
 	constexpr SizeT MinVertices = 32;

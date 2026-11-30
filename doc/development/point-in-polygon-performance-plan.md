@@ -2,8 +2,8 @@
 
 *Status (2026-11-28): items 1 (#1319, done under #1398) and 2 (#1320) are done, see "As built" under each; item 5
 (the text of a table, outside the spatial index, #1321) is still a plan, items 3 and 4 wait for evidence from a model. Written after #1292
-(the loose quadtree, 7c4000cdc, 20.25.0) closed. The measurements below were taken on OVSRV10 with a kept copy of the Release build of
-c56fe51a2 (`C:\LocalData\GeoDMS_engine\20.25.0_c56fe51a2`), on an almost idle machine (2 to 7 % CPU
+(the loose quadtree, 7c4000cdc, 20.25.0) closed. The measurements below were taken on the development machine with a kept copy of the Release build of
+c56fe51a2 (`%LocalDataDir%\GeoDMS_engine\20.25.0_c56fe51a2`), on an almost idle machine (2 to 7 % CPU
 load), from `scratch\perf_idx\probe_idx.dms`.*
 
 ## What was measured
@@ -64,7 +64,7 @@ instead of single points, sized by `element_block_size` with at most `PointInAll
 - With a task per point, every point also paid for the hand-out and the completion of its task under the
   mutex of `tile_task_group`, which all worker threads share (#1394 found the threads of a Debug run waiting
   there). The blocks remove that cost as well as the lock per match.
-- No stack sample of the probe was taken before the change. Measured instead on OVSRV10, against a kept copy
+- No stack sample of the probe was taken before the change. Measured instead on the development machine, against a kept copy
   of the Release build before it, two interleaved runs each, from the `[performance]` lines:
   `point_in_all_polygons` of the probe took 687 and 756 ms, against 74.5 and 75.1 s before.
   `point_in_polygon` of the same points, which the change does not touch, took 693 ms on the build before and
@@ -126,7 +126,7 @@ As built (2026-11-05, #1320): `geo/dll/src/geom/PolygonEdgeIndex.h`, built besid
   only a polygon whose bounding box touches the bounding box of all points is indexed (the addresses of one
   village tested against all neighbourhoods of the country index only the neighbourhoods around it), and
   only when there are at least 4 points per such polygon.
-- The vertex threshold is 32, measured with 10 M points over 400 squares on OVSRV10, the difference per
+- The vertex threshold is 32, measured with 10 M points over 400 squares on the development machine, the difference per
   interleaved round: with 9 vertices none, with 17 the index saved 0.004 to 0.011 s of about 0.11 s, with 33
   0.014 to 0.020 s, with 65 0.03 to 0.05 s of about 0.14 s.
 - Building the index of one polygon costs 6 to 7 walks over its vertices (one polygon of 16.8 M vertices on one
@@ -161,7 +161,7 @@ it was dropped from #1292 for that reason. Do it only when a model has tens of m
 
 ### 5. Text of a table: `+` chains and `asList` copy and run on one thread (#1321)
 
-Outside the spatial index, but found while looking at why OVSRV10 was a quarter busy during an
+Outside the spatial index, but found while looking at why the development machine was a quarter busy during an
 NM_PBL output stage (2026-10-17, run `y2023r11m_fiets`): per departure moment about 8 s at 10 to 15
 cores and then about 7 s at about 2, ending when the main thread writes a CSV of 20 to 29 MB with 32
 columns. Not confirmed with a stack sample yet; the CSV output stage of `y2023r11a_auto` (2026-10-18,
@@ -243,7 +243,7 @@ write itself as the bottleneck.
 
 ## Where a gain will show
 
-The full.py round has no experiment that these operators dominate (the OVSRV05 reading of 20.25.0), so
+The full.py round has no experiment that these operators dominate (the regression machine's reading of 20.25.0), so
 the round will not show them. Measure 1 and 2 on the probe above, and 2 also on the real items:
 RSopen `Gem_rel`, NetworkModel_EU `NUTS3_rel` and `IsEU`, the Africa `IsLand`, BAG `woonplaatsnaam`,
 with `run_exp.py` (`.claude\skills\geodms-perf`) and interleaved against the kept copy above.

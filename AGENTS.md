@@ -77,7 +77,7 @@ job object caps the process at 8 GB of commit, and it is killed after 300 s of w
 memory until the allocator failed, which on a shared machine is everybody's commit:
 `geo_spatial_index_unit_box.dms` (#1289) grows by gigabytes per second on any build before
 `108459dd2`, and the battery is run against such builds when bisecting or testing a kept build
-from `C:\LocalData\GeoDMS_engine`. On `node64_geoa54` it now ends as `LIMIT(commit)` after about 10 s.
+from `%LocalDataDir%\GeoDMS_engine`. On `node64_geoa54` it now ends as `LIMIT(commit)` after about 10 s.
 Do not raise a limit to get a case through: a case that needs that much does not belong in this
 battery. A `.out` holds GeoDmsRun's stdout and stderr as it wrote them; until 2026-10-02 it was
 PowerShell's UTF-16 rendering, with a `NativeCommandError` block around the first stderr line.
@@ -156,16 +156,39 @@ names it. Because the cases read the output folder, an edit under `library\` or
 
 ## A session runs on the user's own machine, in a local working copy, never on a cloud clone
 
-A Claude Code session on this project runs locally, on one of the user's machines (OVSRV05,
-OVSRV08, OVSRV10, the dev machine), in a working copy that is already checked out there
-(`C:\dev\GeoDMS`, `C:\dev\GeoDMS_2026`, ...). Remote Control of such a local session is allowed,
+A Claude Code session on this project runs locally, on one of the user's machines, in a working
+copy that is already checked out there. Remote Control of such a local session is allowed,
 so that it can be driven from another device; it stays a local session in a local working copy.
 Do not start a session on a cloud-hosted clone of the repository (Claude Code on the web, a cloud
-environment): it has no Windows toolchain, no msbuild, no test data, no `C:\dev`, and no write
-access to GitHub, so everything it produces ends as a patch that someone has to carry over by
+environment): it has no Windows toolchain, no msbuild, no test data, none of the working copies
+beside this one, and no write access to GitHub, so everything it produces ends as a patch that someone has to carry over by
 hand. That happened on 2026-09-20: the bounded check deferral of #1259 and the 20.21.1 bump were
 written in a cloud session that could neither build, run `full.py`, nor push, and were delivered
 as `git am` patches. Every recipe in this file and in `.claude/skills/` assumes the local tree.
+
+## Machines and folders: by role and by placeholder
+
+The repository is public, so it names neither the maintainers' machines nor their local folders.
+A recipe names a folder by a placeholder:
+
+| Placeholder | What it is |
+|---|---|
+| `<repo>` | this working copy; a path inside it is written relative to it (`bin\Release\x64`, `scratch\`) |
+| `%TstDir%` | the working copy of ObjectVision/GeoDMS-Test, by default the folder `tst` beside `<repo>`, which is where `batch\run_unit_suite.bat` looks for it |
+| `..\GeoDMS.wiki` | the clone of the wiki, beside `<repo>` |
+| `%LocalDataDir%`, `%SourceDataDir%` | the GeoDMS folder settings of the machine, `C:\LocalData` and `C:\SourceData` by default |
+
+and a machine by its role:
+
+| Role | What runs there |
+|---|---|
+| development machine | the builds, the setups and most agent sessions; the user's Visual Studio and several sessions share its working copy and its `bin\` |
+| regression machine | a dedicated machine that is otherwise idle, for the full.py regression rounds and the performance measurements |
+
+Which machine has which role, and where its working copies are, is written outside the
+repository, in the personal instructions of the agent on each machine (for Claude Code
+`~/.claude/CLAUDE.md`). A timing still names the machine it was measured on, by role, because
+timings from different machines are never compared with each other (the `geodms-perf` skill).
 
 ## No worktrees: never start one, never propose to offload work to one
 
@@ -188,7 +211,7 @@ the task; any other agent can read them as plain markdown.
 
 **`.agents/skills/` is a byte-identical copy**, for agents that load skills from there. Edit
 only `.claude/skills/`, write without naming an agent (as this file does; a real file name such
-as `C:\dev\tst\CLAUDE.md` stays what it is), and refer to a skill's own scripts relative to its
+as `%TstDir%\CLAUDE.md` stays what it is), and refer to a skill's own scripts relative to its
 folder, since the same text is read from both places. `batch\SyncSkills.bat` mirrors the copy,
 `batch\SyncSkills.bat /check` lists every difference and exits 1; a commit that touches
 `.claude/skills/` runs the first and stages `.agents/skills/` with it. The first copy, of
@@ -351,17 +374,14 @@ pipe the script through `Tee-Object`:
 An incremental build with msbuild drops the GUI at:
 
 ```
-C:\dev\GeoDMS_2026\bin\Release\x64\GeoDmsGuiQt.exe
+<repo>\bin\Release\x64\GeoDmsGuiQt.exe
 ```
-or
-```
-C:\dev\GeoDMS_2026\bin\Release\x64\GeoDmsGuiQt.exe
-```
+and a Debug build at `<repo>\bin\Debug\x64\GeoDmsGuiQt.exe`.
 
 **For grabbing user control, always launch it with a specific config `.dms` file as a command-line argument:**
 
 ```powershell
-& 'C:\dev\GeoDMS_2026\bin\Release\x64\GeoDmsGuiQt.exe' '<path>\some_config.dms'
+& '<repo>\bin\Release\x64\GeoDmsGuiQt.exe' '<path>\some_config.dms'
 ```
 
 Why the explicit config matters:
@@ -376,7 +396,7 @@ Why the explicit config matters:
 
 ```powershell
 Get-Process GeoDmsGuiQt -ErrorAction SilentlyContinue | Stop-Process -Force
-& 'C:\dev\GeoDMS_2026\bin\Release\x64\GeoDmsGuiQt.exe' '<path>\some_config.dms'
+& '<repo>\bin\Release\x64\GeoDmsGuiQt.exe' '<path>\some_config.dms'
 ```
 
 For headless feature verification (capture the exact command an action launches, drive
@@ -386,7 +406,7 @@ test-script verbs) use the `/L<logfile> /T<scriptfile> <config>` form instead of
 ## Documenting a behaviour change: the wiki
 
 The user-facing documentation is the **GitHub wiki**, checked out beside this repo as
-**`C:\dev\GeoDMS.wiki`** (`ObjectVision/GeoDMS.wiki.git`; `GeoDMS_Academy.wiki` is a separate
+**`..\GeoDMS.wiki`** (`ObjectVision/GeoDMS.wiki.git`; `GeoDMS_Academy.wiki` is a separate
 one). It is a normal git clone: edit the `.md` pages, commit locally, **never push** (same rule
 as every repo here).
 
@@ -468,5 +488,5 @@ in the Debug battery, 77 % of its limit of 300 s, against about 1 s in the Relea
   `GeoDmsRun`/`cdb` before rebuilding:
   ```powershell
   & 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe' -c 'g;kn;q' `
-      'C:\dev\GeoDMS26\bin\Debug\x64\GeoDmsRun.exe' /L<logfile> <config>.dms /item/path
+      '<repo>\bin\Debug\x64\GeoDmsRun.exe' /L<logfile> <config>.dms /item/path
   ```

@@ -6,7 +6,7 @@
 `pareto_optimal_eps` (#1282, c2f64650d; relative since edadab56d and c1d0aacbb), and `pareto_optimal`
 came beside it (#1281, 9347cd552). v2 item 1 of 5.6, LinkSet per od row through a pool of accepted
 labels, is IMPLEMENTED (2026-10-21, #1325, for 20.26.0; see 5.1 and 5.6). The CMake/Linux and full.py gate of the summary below is overtaken: the
-release rounds in `doc/performance-test.md` ran full.py on these builds, the 20.22.0 round on OVSRV10 with
+release rounds in `doc/performance-test.md` ran full.py on these builds, the 20.22.0 round on the development machine with
 `.m` and `.l`. Open: the last origin's count is never compared (5.4, invariant 2; audit GEO-A29 part (c));
 the shrink-if-huge policy of invariant 4 is not implemented, and with LinkSet it covers the label pool
 too; v2 items 3 and 4 of 5.6 and landmark pruning. Section 7 is resolved (987730a64, #1210).*
@@ -38,7 +38,7 @@ Implementation summary (v1):
   function-body signature probe) plus _neg1/2/3 for the CheckFlags and negativity rejections.
 - Wiki: documented in Impedance-options.md (new `pareto` section + row-identity note in the od-pair
   section) and impedance_matrix.md, wiki commit fb40badc.
-- Still open: OVSRV10 CMake/Linux + full.py gate; v2 items in 5.6 minus StartPoint_rel (done).
+- Still open: CMake/Linux + full.py gate on the development machine; v2 items in 5.6 minus StartPoint_rel (done).
   *(2026-10-06: the gate is overtaken by the release rounds, see the status line.)*
 
 Scope of the remainder of this document: analyse the request, assess "integrate into the existing operators
@@ -370,10 +370,10 @@ engine is ready for them).
   (c) two-pass count consistency (the MG_CHECK tripwire stays silent), (d) alt_imp of the min-time row equals
   the 1D alt_imp where the 1D tie-break is unique.
 - Determinism: same config run twice, byte-identical results.
-- Scale probe on OVSRV10 before release: national network, quantized costs, measured front-size distribution
+- Scale probe on the development machine before release: national network, quantized costs, measured front-size distribution
   and worker memory (validates 5.5's assumptions).
 - Build/verify per house policy: per-step msbuild Debug x64; scoped operator tests during development;
-  TestDebugUnit.bat once at the end; CMake/WSL + full.py gate on OVSRV10.
+  TestDebugUnit.bat once at the end; CMake/WSL + full.py gate on the development machine.
 
 
 ## 7. Side-finding, independent of #856

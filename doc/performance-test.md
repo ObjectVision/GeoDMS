@@ -5,8 +5,8 @@ followed by the known causes of differences between versions. The rounds of 20.2
 measured the deferral of commits and IntegrityChecks of #1259 that was removed again (a7127224f,
 92eaa7150), moved on 2026-10-06 to
 [`doc/archive/performance-test-20.20-20.21.md`](archive/performance-test-20.20-20.21.md); where a
-section below says "above" of one of them (round 3 of "20.21.1 without deferral", the OVSRV05 section
-of 20.20.0, the `/SH` commit e11c1ac of GeoDMS-Test), that file is meant. On OVSRV05 the release v20.24.2
+section below says "above" of one of them (round 3 of "20.21.1 without deferral", the regression machine's section
+of 20.20.0, the `/SH` commit e11c1ac of GeoDMS-Test), that file is meant. On the regression machine the release v20.24.2
 (0176bebdb) gives 27 of 27 `ok` in `.c` and `.m` and 19 of 21 in `.l`, with the results of 20.24.0; the latest
 round, 20.25.0 at cd3e83ec7, gave 23 of 27: the loose quadtree of #1292 makes `point_in_polygon` take another
 of overlapping polygons in t060, t301, t641.2 and t2000, whose references GeoDMS-Test 6387c67 moved (27 of 27
@@ -34,10 +34,10 @@ of the account that ran them, which had no `.wslconfig` and so half the RAM, not
 the build (see the known causes at the end). Section 8.1.x of
 `doc/development/schedule-with-lookahead.md` is now in `doc/archive/schedule-with-lookahead-log.md`.*
 
-## Results (OVSRV10), 20.22.0
+## Results (development machine), 20.22.0
 
-Run on 2026-09-27 on OVSRV10, 127 GB, 32 logical processors, `MemoryFlushThreshold` 90 (the ledger
-lines of the 20.20.0.m column on this machine read `budget 117094 MB`). Tree `C:\dev\GeoDMS_2026` on
+Run on 2026-09-27 on the development machine, 127 GB, 32 logical processors, `MemoryFlushThreshold` 90 (the ledger
+lines of the 20.20.0.m column on this machine read `budget 117094 MB`). Tree `<repo>` on
 `main` at `1ec17232f` (version 20.22.0), so without deferral as in round 3 (archived), plus `ccda904fa`
 and `53c0931b4` (the low-RAM brake keeps one context activated or running), which had been verified
 in Debug only. GeoDMS-Test at `e452efc`, which does not have the `/SH` commit `e11c1ac` of the
@@ -135,12 +135,12 @@ retry line on any test.
 - On this machine the build without deferral is the 20.19.x memory with the 20.20.0 wall time
   on t641: t641.1 0:28:42 at 155 GB commit and 137 GB live, against 0:27:45 at 357 and 345 GB for
   20.20.0.m and 0:31:29 at 187 and 145 GB for 20.19.2.m; t641.2 0:19:36 at 189 and 170 GB. On
-  OVSRV05 (64 GB, archived section) t641.1 lost its 20.20.0 speed; with 127 GB it does not. Why the
-  two machines differ is not measured; one reading is that the deferral's gain on OVSRV05 came from
+  the regression machine (64 GB, archived section) t641.1 lost its 20.20.0 speed; with 127 GB it does not. Why the
+  two machines differ is not measured; one reading is that the deferral's gain on the regression machine came from
   overlap that 64 GB could only afford by paging, but no run here tests that.
 - On `.l` the effect is larger: t641.1 and t641.2 take half the 20.20.0.l time, at 137 against
   317 GB and 170 against 252 GB of live memory.
-- The one loss is t405.2 and t405.3, as on OVSRV05: 12:54 and 12:40 against 5:49 and 5:33 for
+- The one loss is t405.2 and t405.3, as on the regression machine: 12:54 and 12:40 against 5:49 and 5:33 for
   20.20.0.m (and 21 against 16 minutes on `.l`), at less than half the memory, and slightly
   faster than 20.19.2.m. That is the commit deferral's gain returned.
 - t020, t410, t810 and t2000 are faster than both 20.20.0.m and 20.19.2.m; t301 is faster than
@@ -150,25 +150,25 @@ retry line on any test.
   differences below a minute or two on the large models do not, until a second round or a paired
   `/SB1` run confirms them.
 
-### How to measure on OVSRV10 from here
+### How to measure on the development machine from here
 
-Compare only columns of this machine, and record the `MemoryFlushThreshold` of each. OVSRV10 has
+Compare only columns of this machine, and record the `MemoryFlushThreshold` of each. The development machine has
 the RAM to run t641 and t2000 almost without trimming, which makes it the machine to see memory
-change on; OVSRV05 remains the one for behaviour under RAM pressure. Stop the NetworkModel_PBL
+change on; the regression machine remains the one for behaviour under RAM pressure. Stop the NetworkModel_PBL
 recompute for the duration (its chain step peaks at about 110 GB; it can be stopped between
 steps), and before a `.l` round install the sampler scripts into the build's `bin/profiler`.
 
-## Results (OVSRV10), 20.22.1
+## Results (development machine), 20.22.1
 
-Run on 2026-10-01 on OVSRV10, 127 GB, 32 logical processors. Tree `C:\dev\GeoDMS_2026` on `main` at
+Run on 2026-10-01 on the development machine, 127 GB, 32 logical processors. Tree `<repo>` on `main` at
 `d46a6e199` (version 20.22.1, with CLC-A07 and GEO-A19 reverted), Release x64 of `all22.sln`, Geo.dll
 linked 11:57. GeoDMS-Test at `7423f6a`.
 
 - `.m`: `full.py -version local-msbuild-release`, 12:00 to 14:13, 28 experiments, no reuse, all `ok`.
-  The 28-09 round of an earlier 20.22.1 build is kept aside as `C:\LocalData\GeoDMS-Test\_aside_20_22_1_m_20260928`.
+  The 28-09 round of an earlier 20.22.1 build is kept aside as `%LocalDataDir%\GeoDMS-Test\_aside_20_22_1_m_20260928`.
 
 Running on the machine: no other model (the NetworkModel_PBL chain ended on 30-09 at 23:20), no build.
-A `du` over `C:\LocalData\runs` of this session's own ran from about 12:00 during the first experiments.
+A `du` over `%LocalDataDir%\runs` of this session's own ran from about 12:00 during the first experiments.
 Before the round, between 08:48 and 11:00, the same session ran t2000 four times and the t641 chain once
 on kept builds (bisecting the t2000 and t641 result changes), so the machine started the round after
 hours of 75 to 190 GB processes.
@@ -215,42 +215,42 @@ after the NetworkModel_PBL chain was stopped at 04:49) was not measured.
 
 - No experiment of 20.22.1 is slower than 20.22.0 on the same machine in the same state. The round's
   extra 24 minutes are the machine, mostly t641 and t405, plus t020 during the disk scan.
-- A round on OVSRV10 is a correctness check and a memory measurement; its wall times are comparable
+- A round on the development machine is a correctness check and a memory measurement; its wall times are comparable
   between versions only through an A/B in one measuring session. Wall-time comparisons between rounds belong on
-  OVSRV05, which is dedicated and idle, or need a reference column measured in the same round.
-- Before a round on OVSRV10 that is meant for times: no large GeoDMS processes in the hours before (or a
-  reboot), the NetworkModel_PBL chain stopped, no scans or copies of `C:\LocalData` of one's own.
+  the regression machine, which is dedicated and idle, or need a reference column measured in the same round.
+- Before a round on the development machine that is meant for times: no large GeoDMS processes in the hours before (or a
+  reboot), the NetworkModel_PBL chain stopped, no scans or copies of `%LocalDataDir%` of one's own.
 
-## Results (OVSRV05), 20.22.1
+## Results (regression machine), 20.22.1
 
-Run from 2026-10-01 21:13 to 2026-10-02 00:39 on OVSRV05, 64 GB, AMD Ryzen 9 5900X, 24 logical
+Run from 2026-10-01 21:13 to 2026-10-02 00:39 on the regression machine, 64 GB, AMD Ryzen 9 5900X, 24 logical
 processors, `MemoryFlushThreshold` 60 (set by the launching script for the round and put back to 95
-after it, as for the 20.22.0.m and 20.21.1.m columns below). Tree `C:\dev\GeoDMS` on `main` at
+after it, as for the 20.22.0.m and 20.21.1.m columns below). Tree `<repo>` on `main` at
 `fd30ef780` (version 20.22.1, with CLC-A07 and GEO-A19 reverted; `b8ef1e32a` plus a documentation
 commit). GeoDMS-Test at `1b8aa71`, which contains the t010 reference of `7423f6a`.
 
 Built with the VS18 msbuild, Release x64 of `all22.sln` with `-m -nr:false`, 21:00:29 to 21:12:02,
 exit 0, no error and no C warning; `Rtc.dll` 21:01:17, `Geo.dll` 21:04:04, `Clc.dll` 21:10:53,
 `GeoDmsRun.exe` 21:11:02, `GeoDmsGuiQt.exe` 21:11:58. On that build `testcases\run_testcases.bat` gave
-442 cases, 0 bad. The binaries are kept as `C:\LocalData\GeoDMS_engine\head_fd30ef780`.
+442 cases, 0 bad. The binaries are kept as `%LocalDataDir%\GeoDMS_engine\head_fd30ef780`.
 `full.py -version local-msbuild-release` (`/S1 /S2 /S3`, no `/SP`) was started from an interactive
-scheduled task with `py -3.13` (`C:\Python313`, 3.13.15, the harness modules in the mtahi user site):
+scheduled task with `py -3.13` (3.13.15, the harness modules in the user site of the account that runs the rounds):
 32 experiments, no "reused and not recalculated" line, all 27 report rows `ok` (report header
-3:23:26). Neither `20_22_1_m` folder existed beforehand, under `C:\LocalData\GeoDMS_Test_Results` or
-under `C:\LocalData\runs`, so nothing was moved aside. Report `reports\20_22_1_m___16_0_5.html`.
+3:23:26). Neither `20_22_1_m` folder existed beforehand, under `%LocalDataDir%\GeoDMS_Test_Results` or
+under `%LocalDataDir%\runs`, so nothing was moved aside. Report `reports\20_22_1_m___16_0_5.html`.
 
 The 20.22.0.m column is a round that this file did not record until now: 2026-09-27, 03:53 to 06:59,
 `1ec17232f` built on this machine with the VS18 msbuild from 03:41 to 03:52 (testcases 377/0, XML round
 trip 212 with the 2 known diffs), threshold 60, all `ok` except t720_2BURP, which failed after 26 s
 (#1285). Its binaries were still in `bin\Release\x64` and are kept as
-`C:\LocalData\GeoDMS_engine\ovsrv05_1ec17232f`. The 20.21.1.m column is round 3 of the section
+`%LocalDataDir%\GeoDMS_engine\<regression machine>_1ec17232f`. The 20.21.1.m column is round 3 of the section
 "20.21.1 without deferral", now in the archive; 20.19.3.m ran under another account, whose threshold is presumably the
 default 80.
 
 Running on the machine. Before the round: a reboot at 14:32; from 16:23 to 19:20 another session ran
 full.py over the small tests (t020 to t910, no t405, t641 or t2000) on the installed 17.4.6, 18.1.2,
 19.0.0 and 20.12.0; then the build and the battery above. During the round, sampled every 5 minutes
-(`scratch\perf_ovsrv05\machine_watch.ps1`, which lists a process when it used 3 s or more since the
+(`scratch\perf_<regression machine>\machine_watch.ps1`, which lists a process when it used 3 s or more since the
 previous sample): two VS18 `devenv` windows opened at 20:55, idle (listed once, with 6 s); the Claude
 desktop app, on average 21 % of one core; the Chrome Remote Desktop host, 20 % of one core; explorer
 2 %; together 1.8 % of the 24 logical processors. The session
@@ -305,12 +305,12 @@ GB: t641.1 56.47 / 157.39 against 58.43 / 158.40, t641.2 56.60 / 191.68 against 
 51.08 / 80.68 against 48.18 / 85.21, t405.2 30.25 / 52.08 against 30.09 / 53.32. No retry, `room 0` or
 stall line in any log.
 
-### Interleaved A/B: 20.22.0 (`ovsrv05_1ec17232f`) against 20.22.1 (`head_fd30ef780`)
+### Interleaved A/B: 20.22.0 (`<regression machine>_1ec17232f`) against 20.22.1 (`head_fd30ef780`)
 
 On 2026-10-02 from 00:42, right after the round, each experiment rerun with full.py's own command and
 environment, in the order A, B, A, B, threshold 60 (`run_exp.py` of `.claude/skills/geodms-perf`
-through a copy with this machine's paths, `scratch\perf_ovsrv05\run_exp_ovsrv05.py`; the skill's
-scripts name the OVSRV10 folders). Seconds per run; the result files of A and B are identical byte for
+through a copy with this machine's paths, `scratch\perf_<regression machine>\run_exp_<regression machine>.py`; the skill's
+scripts name the development machine's folders). Seconds per run; the result files of A and B are identical byte for
 byte in every run.
 
 | experiment | A1 | B1 | A2 | B2 |
@@ -342,7 +342,7 @@ its own) and the rest in one dense `impedance_matrix` of 16.5 million od pairs.
 On 2026-10-02 the tree was checked out at `a847e23a3` (GEO-A41) and then at `e5e7c8d0b` (GEO-A54, which
 changes `geo/dll/src/geom/SpatialIndex.h` only), each built with the VS18 msbuild (08:11 to 08:21, and
 08:21 to 08:24, which recompiled 13 files of `Geo.dll`, `Connect.cpp` among them) and kept as
-`C:\LocalData\GeoDMS_engine\bisect_a847e23a3` and `bisect_e5e7c8d0b`; then `main` again and rebuilt (08:24
+`%LocalDataDir%\GeoDMS_engine\bisect_a847e23a3` and `bisect_e5e7c8d0b`; then `main` again and rebuilt (08:24
 to 08:34). t410 with full.py's command, threshold 60, nothing else running. Seconds: total, the part before
 the first `impedance_matrix` line, and the points discovered 79 s in. The result file is the same in every
 run.
@@ -367,7 +367,7 @@ commit, in the `connect_ne`, and the `impedance_matrix` part after it is equal i
 The GEO-A54 follow-up `20134d443` gives a node a pointer to that leaf instead of a copy of its extents and
 narrows its two offsets and its count to `UInt32`, which brings a `dpoint` node back to 64 bytes. It was
 built on `main` at `6b77b04cc` (11:36 to 11:38, the same 13 files) and kept as
-`C:\LocalData\GeoDMS_engine\node64_geoa54`, then run interleaved with 20.22.1 and with the parent of GEO-A54:
+`%LocalDataDir%\GeoDMS_engine\node64_geoa54`, then run interleaved with 20.22.1 and with the parent of GEO-A54:
 same command and threshold, nothing else running (the machine watch saw the agent and the remote-desktop
 host only, at most 14 s of CPU a minute). The result file is the same in all six runs.
 
@@ -385,13 +385,13 @@ the follow-up, with the same pairs.
 
 ### Reading
 
-- Correct: all 27 `ok`, including t010, t641_2 and t2000, which were red on OVSRV10 before CLC-A07 and
+- Correct: all 27 `ok`, including t010, t641_2 and t2000, which were red on the development machine before CLC-A07 and
   GEO-A19 were reverted, and t720_2BURP again, which 20.22.0 failed (#1285).
 - The round's extra time is mostly the machine. In the A/B 20.22.1 is equal on t020 and t405 and faster
   on t2000 (1013 and 1021 s against 1156 and 1075), while the same 20.22.0 binary moved by more than the
   round's differences between measuring sessions: t020 4:02 in its round against 4:53 and 4:51 in the A/B, t2000 16:52
-  against 19:16 and 17:55, t101 213 to 215 s at 01:00 and 183 to 193 s at 04:20. A round on OVSRV05 is
-  quieter than one on OVSRV10, but its wall times also move by about 10 % between measuring sessions, so a
+  against 19:16 and 17:55, t101 213 to 215 s at 01:00 and 183 to 193 s at 04:20. A round on the regression machine is
+  quieter than one on the development machine, but its wall times also move by about 10 % between measuring sessions, so a
   difference below that is only an engine change when an A/B in one measuring session shows it.
 - t101 is not slower: B was slower in the first two pairs (+5 and +3 %) and not in the next two (−3
   and −0.5 %).
@@ -416,9 +416,9 @@ the follow-up, with the same pairs.
 - Memory is equal or lower than 20.22.0.m: t2000 5.4 GB less live, t810 2.4 GB less, t641.2 382 trims
   against 471.
 
-## Results (OVSRV05), 20.22.1 at `1315b0357`: the quadtree changes of #1289
+## Results (regression machine), 20.22.1 at `1315b0357`: the quadtree changes of #1289
 
-Run on 2026-10-02 from 18:33 to 21:52 on OVSRV05, threshold 60 as above. Tree `C:\dev\GeoDMS` on `main` at
+Run on 2026-10-02 from 18:33 to 21:52 on the regression machine, threshold 60 as above. Tree `<repo>` on `main` at
 `1315b0357`: the round above (`fd30ef780`) plus the GEO-A54 follow-up `20134d443` (64-byte nodes) and the
 three #1289 commits, `108459dd2` (a node no longer splits into a copy of itself when `Center` cannot halve
 its box), `271922804` (a node splits from 16 objects instead of 4, `SpatialIndex::MinObjectsToSplit`) and
@@ -426,9 +426,9 @@ its box), `271922804` (a node splits from 16 objects instead of 4, `SpatialIndex
 GeoDMS-Test at `1b8aa71`, as above. Built with the VS18 msbuild, 18:29:22 to 18:31:41, exit 0, which
 recompiled the 13 files of `Geo.dll` that include the header (`Geo.dll` 18:31:08, the other DLLs of the
 morning's rebuild of `main`); `testcases\run_testcases.bat` 443 cases, 0 bad. Kept as
-`C:\LocalData\GeoDMS_engine\head_1315b0357`. The `20_22_1_m` column of the round above went to
+`%LocalDataDir%\GeoDMS_engine\head_1315b0357`. The `20_22_1_m` column of the round above went to
 `_Archive\20_22_1_m_fd30ef780_20261001`, its report with it, and its intermediates to
-`C:\LocalData\runs\_aside_20_22_1_m_fd30ef780_20261001`; full.py ran 32 experiments with no reuse.
+`%LocalDataDir%\runs\_aside_20_22_1_m_fd30ef780_20261001`; full.py ran 32 experiments with no reuse.
 
 Running on the machine: two VS18 `devenv` windows, open since 12:53 and 14:58, mostly idle; the Claude
 desktop app's main process at a full core from about 18:50 to about 21:30 (295 to 301 s of CPU per
@@ -439,7 +439,7 @@ The #1289 session had agreed to start nothing until the round had finished.
 
 The report gives 18 of 27 `ok`. Every red row is a changed result, not a crash or a slower run: exit 0
 everywhere except t060, whose file comparison failed (99). The same experiments were rerun with
-`run_exp.py` on the kept builds, and on `C:\LocalData\GeoDMS_engine\spi_knob`, a build of the #1289
+`run_exp.py` on the kept builds, and on `%LocalDataDir%\GeoDMS_engine\spi_knob`, a build of the #1289
 session after `108459dd2` that reads the split threshold from `GEODMS_SPI_MINOBJECTS`, run with 4 and with
 16 one after the other:
 
@@ -530,10 +530,10 @@ t405.1 1.1 GB more and 1.8 GB less commit at the same PeakLiveLarge; every other
   above measured (t641.2 +6 %, t710 +9 s); t405.2 and t405.3 are back to 18:46 and 18:42, the round above
   having been the slow measuring session.
 
-## Results (OVSRV05), 20.22.1 at `15651313f`: ties by the lowest index (#1290)
+## Results (regression machine), 20.22.1 at `15651313f`: ties by the lowest index (#1290)
 
-Run from 2026-10-03 23:42 to 2026-10-04 03:02 on OVSRV05, threshold 60 as above, 3:16:53, full.py exit 0. Tree
-`C:\dev\GeoDMS` on `main` at `15651313f`: the round above (`1315b0357`) with 17 commits of `origin/main`
+Run from 2026-10-03 23:42 to 2026-10-04 03:02 on the regression machine, threshold 60 as above, 3:16:53, full.py exit 0. Tree
+`<repo>` on `main` at `15651313f`: the round above (`1315b0357`) with 17 commits of `origin/main`
 merged in, among them the #1290 tie rules, `f6d34a69a` (`point_in_ranked_polygon` takes the highest rank and,
 of equal ranks, the lowest index), `9d23831a8` (`connect`, `connect_neighbour` and `connect_info` take, of
 equally near arcs, the lowest index, and search a box that still holds an arc at exactly the best distance),
@@ -542,8 +542,8 @@ assertions of `OperationContext::Join`, Debug only), `2d3f05496` (`parse_xml`), 
 `e04ad20f0` (#1287, `pareto_optimal`) and `1155a678e` (ODBC). GeoDMS-Test at `1b8aa71`. Built with the VS18
 msbuild, 23:36:13 to 23:41:47, exit 0, which relinked Rtc, Stg, Stx, Clc, Geo, Shv and both executables;
 `testcases\run_testcases.bat` 455 cases, 0 bad (the 443 above and the 12 cases of the merge). Kept as
-`C:\LocalData\GeoDMS_engine\head_15651313f`. The column of the round above went to
-`_Archive\20_22_1_m_1315b0357_20261002`, its intermediates to `C:\LocalData\runs\_aside_20_22_1_m_1315b0357_20261002`;
+`%LocalDataDir%\GeoDMS_engine\head_15651313f`. The column of the round above went to
+`_Archive\20_22_1_m_1315b0357_20261002`, its intermediates to `%LocalDataDir%\runs\_aside_20_22_1_m_1315b0357_20261002`;
 full.py ran 32 experiments with no reuse.
 
 Running on the machine, from five-minute samples: the Chrome Remote Desktop host 1 707 s of CPU over the
@@ -586,7 +586,7 @@ t910 4 461 / 4 786 against 3 202 / 4 785; every other test within 1 GB on both f
 The report of the round gave 18 of 27 `ok`, the same nine red rows as the round above. To tell a result
 of the new rule from one of the tree, `15651313f` was built a second time with `MinObjectsToSplit = 4` in
 `geo/dll/src/geom/SpatialIndex.h` (16:24 to 16:30 on 04-10, kept as
-`C:\LocalData\GeoDMS_engine\knob4_15651313f`; the source restored and rebuilt after), and the nine
+`%LocalDataDir%\GeoDMS_engine\knob4_15651313f`; the source restored and rebuilt after), and the nine
 experiments rerun on it with `run_exp.py` from 16:33 to 18:54, the t641 chain included. Its timings are not
 comparable: probes of this section ran beside it.
 
@@ -631,7 +631,7 @@ threshold only, not traced to an item.
 
 GeoDMS-Test `f7891d5` (not pushed) moves the five: a 20.22.1 epoch in `references.json` for t100, t102 and
 t910; for t101 a store `TestReferenceFiles\t101\PC4_impedance_v20221.fss` recorded from `15651313f`, chosen by
-`GeoDMSVersion()` (it exists on OVSRV05 only; every machine that runs the round needs a copy); for t010 the
+`GeoDMSVersion()` (it exists on the regression machine only; every machine that runs the round needs a copy); for t010 the
 expectation `[0,1,18,15]` from 20.22.1 on, and a `rank_constant` that tests something: its `test_attr` read
 `all(test)`, which resolved to the parent's `test`. Both branches were run, the new on `15651313f` at 4 and 16,
 the old on 20.21.0.m, 20.8.0.m, 18.1.2 and 17.4.6. t010 and t101 were then rerun inside the round
@@ -642,7 +642,7 @@ GeoDMS-Test `f6fe770` (not pushed) gives those four a 20.22.1 reference as well,
 each that it records the order of the tree: an epoch in `references.json` for t2000 and t641.2;
 `TestReferenceFiles\t301\type_woonpand_rel_ok_v20221.fss` for t301 (0 panden differ on `15651313f` against it,
 and 0 on 20.21.0.m against the old store); `TestReferenceFiles\t060\snapshot_Utrecht_20210701_v20221.gpkg`,
-the gpkg of the round, chosen by `full.py` for 20.22.1 and later. The two stores exist on OVSRV05 only, like
+the gpkg of the round, chosen by `full.py` for 20.22.1 and later. The two stores exist on the regression machine only, like
 the t101 store. t060 and t301 were rerun inside the round (00:11 to 00:18 on 05-10), which regenerated the
 report: 27 of 27 `ok`; the older columns keep their verdicts.
 
@@ -661,11 +661,11 @@ report: 27 of 27 `ok`; the older columns keep their verdicts.
   R2_2022), and the next change to the index may move them again without any change to a model. Such a
   difference in t060, t301, t2000 or t641.2 is first a question of the visiting order.
 
-## Results (OVSRV05), 20.23.0
+## Results (regression machine), 20.23.0
 
-Run from 2026-10-07 01:27 to 04:43 on OVSRV05, threshold 60 as above (set by
+Run from 2026-10-07 01:27 to 04:43 on the regression machine, threshold 60 as above (set by
 `scratch\launch_perf_20230.cmd` and put back to 95 after it), full.py exit 0, nothing on stderr; report
-header 3:13:24, 27 of 27 `ok`. Tree `C:\dev\GeoDMS` on `main` at `d4f23aa43` (the version bump to 20.23.0),
+header 3:13:24, 27 of 27 `ok`. Tree `<repo>` on `main` at `d4f23aa43` (the version bump to 20.23.0),
 47 commits after `15651313f`: the dead-code deletions of B7 in every module, the #1282 epsilon-dominance of
 `pareto_optimal_eps` and `pareto(imp2_epsilon)`, the #1284 ceiling of `JoinOperationThatMissesWantedMember`
 and the join of a `storage_read_table` member to its table's read, GEO-A29 (`impedance_matrix` with
@@ -673,7 +673,7 @@ and the join of a `storage_read_table` member to its table's read, GEO-A29 (`imp
 failed write, and the GUI changes of SHV-A07 to A13. GeoDMS-Test at `f6fe770`, which carries the 20.22.1
 references of t010, t060, t100, t101, t102, t301, t910, t2000 and t641.2. The build was made before the
 round (`Rtc.dll` 01:02, `GeoDmsRun.exe` 01:06, `GeoDmsGuiQt.exe` 01:15; the version string 20.23.0);
-`testcases\run_testcases.bat` 471 cases, 0 bad. Kept as `C:\LocalData\GeoDMS_engine\head_d4f23aa43`. No
+`testcases\run_testcases.bat` 471 cases, 0 bad. Kept as `%LocalDataDir%\GeoDMS_engine\head_d4f23aa43`. No
 `20_23_0_m` folder existed beforehand; full.py ran 32 experiments with no reuse.
 
 Running on the machine, from five-minute samples: the Chrome Remote Desktop host 2 215 s of CPU over the
@@ -730,15 +730,15 @@ t405.2 4 against 9. Report cells, peak physical / peak committed in GB: t641.1 5
 - Memory equal or lower; t2000's live peak is back at the 64 GB of `fd30ef780` after 77 GB in the two
   rounds between, a figure that moves between measuring sessions of one build.
 
-## Results (OVSRV05), 20.24.1
+## Results (regression machine), 20.24.1
 
-Run on 2026-10-14 from 13:02 to 14:24 on OVSRV05, threshold 60 as above (set by
+Run on 2026-10-14 from 13:02 to 14:24 on the regression machine, threshold 60 as above (set by
 `scratch\launch_perf_20241.cmd` and put back to 95 after it), full.py exit 0, nothing on stderr; report
-header 1:19:39, 23 of 27 `ok`. Tree `C:\dev\GeoDMS` on `main` at `4c06c9c97` (version 20.24.1, pulled at
+header 1:19:39, 23 of 27 `ok`. Tree `<repo>` on `main` at `4c06c9c97` (version 20.24.1, pulled at
 12:25), GeoDMS-Test at `6c30635`. The binaries in `bin\Release\x64` were built after the pull, from 12:32
 (`Rtc.dll`) to 12:42 (`GeoDmsGuiQt.exe`), not by this session: every DLL whose sources the pull changed is
 younger than it, and `prelude.dms` and `RewriteExpr.lsp` match `res\`. `testcases\run_testcases.bat` 513
-cases, 0 bad, highest peak commit 0.29 GB. Kept as `C:\LocalData\GeoDMS_engine\head_4c06c9c97`. No
+cases, 0 bad, highest peak commit 0.29 GB. Kept as `%LocalDataDir%\GeoDMS_engine\head_4c06c9c97`. No
 `20_24_1_m` folder existed beforehand; full.py ran 32 experiments with no reuse.
 
 Running on the machine, from five-minute samples: the Chrome Remote Desktop host at about a third of a core,
@@ -810,16 +810,16 @@ moves between 29.5 and 48.9 GB on one build, see above).
   measuring sessions of the earlier rounds, and the two above it are level with 20.24.0 in an A/B. t641 and t2000, the
   largest models, are not measured by this round.
 
-## Results (OVSRV05), 20.24.2
+## Results (regression machine), 20.24.2
 
-Run from 2026-10-14 21:16 to 2026-10-15 00:30 on OVSRV05, threshold 60 as above (set by
+Run from 2026-10-14 21:16 to 2026-10-15 00:30 on the regression machine, threshold 60 as above (set by
 `scratch\launch_perf_20242.cmd` and put back to 95 after it), full.py exit 0, nothing on stderr; report
-header 3:10:49, 27 of 27 `ok`. Tree `C:\dev\GeoDMS` on `main` at `806e7dd61` (version 20.24.2: the bump
+header 3:10:49, 27 of 27 `ok`. Tree `<repo>` on `main` at `806e7dd61` (version 20.24.2: the bump
 0860841e4, #1309 `e075b670c`, #1310 `12925994b` and the eight #1311 commits on top of 20.24.1), GeoDMS-Test at
 `2cd9891`, which has the t010 change `8765a6e` (#1293) and t641's keysets over `AdminDomain/id_key` (#1310).
 Built with the VS18 msbuild, Release x64 of `all22.sln`, 21:05:19 to 21:15:45, exit 0, no error and no C
 warning, every engine DLL rebuilt (`Rtc.dll` 21:05:47 to `GeoDmsGuiQt.exe` 21:15:40);
-`testcases\run_testcases.bat` 518 cases, 0 bad. Kept as `C:\LocalData\GeoDMS_engine\head_806e7dd61`. No
+`testcases\run_testcases.bat` 518 cases, 0 bad. Kept as `%LocalDataDir%\GeoDMS_engine\head_806e7dd61`. No
 `20_24_2_m` folder existed beforehand; full.py ran 32 experiments with no reuse.
 
 Running on the machine, from five-minute samples: the Chrome Remote Desktop host at about a sixth of a core,
@@ -887,10 +887,10 @@ B.V., SHA256 `C8284A49...B0F4`) was installed silently on 2026-10-15 to
 `C:\Program Files\ObjectVision\GeoDms20.24.2.m`, and full.py ran on it with `-version 20.24.2.m` from 03:29
 to 06:38, threshold 60, exit 0, 32 experiments with no reuse; report header 3:06:40, 27 of 27 `ok`. The round
 of the local build went to `_Archive\20_24_2_m_local_806e7dd61_20261014` beforehand (its intermediates to
-`C:\LocalData\runs\_aside_20_24_2_m_local_806e7dd61_20261014`), so the `20_24_2_m` column is now the setup's.
+`%LocalDataDir%\runs\_aside_20_24_2_m_local_806e7dd61_20261014`), so the `20_24_2_m` column is now the setup's.
 `testcases\run_testcases.bat` with the installed `GeoDmsRun.exe`: 518 cases, 0 bad.
 
-The setup was built in `C:\dev\GeoDMS_2026`, the local build in `C:\dev\GeoDMS` (82 occurrences in `Rtc.dll`).
+The setup was built in the development machine's working copy, the local build in the regression machine's, at another path (82 occurrences in `Rtc.dll`).
 Of the files the two have in common, 687 are identical; the 58 executables that differ, the six engine DLLs,
 the Python modules, the two exe's and the vcpkg libraries alike, have `.text` sections of exactly the same size
 (by `dumpbin /headers`), and only their `.rdata` grows, by the longer source path; the 136 text files that
@@ -929,7 +929,7 @@ shown between measuring sessions of one build (t641.2 169.5 to 180.7 GB since 20
 Reading: the setup computes what the local build computes, in the same time (every row within 9 %, the larger
 ones within 4 %, none slower than the drift), with the same live memory. No A/B was needed.
 
-## Results (OVSRV05), the release v20.24.2 (tag `0176bebdb`) in `.l`, `.c` and `.m`
+## Results (regression machine), the release v20.24.2 (tag `0176bebdb`) in `.l`, `.c` and `.m`
 
 The tag `v20.24.2` points at `0176bebdb`, two commits past the `806e7dd61` of the rounds above: `d41ca60ff`
 (braces and default member initializers for the GCC 13 warnings) and `0176bebdb` (a `bit_reference` no longer
@@ -937,10 +937,10 @@ reads and writes the three bytes after the lone 1-byte Bool accumulator of `any`
 the release has other `.text` sizes than `806e7dd61` in five engine DLLs (`Clc`, `Geo`, `Rtc`, `Shv`, `Stg`), so
 it is not the build tested above and got a round of its own. The `distr` folder had only `.c` and `.m` setups
 of before the tag and no `.l`, so the assets of the GitHub pre-release were installed; their SHA256 match the
-release's digests and both Windows setups carry a valid signature. `.l` went into mtahi's WSL Ubuntu 26.04 as
+release's digests and both Windows setups carry a valid signature. `.l` went into the WSL Ubuntu 26.04 of the account that runs the rounds as
 `/opt/ObjectVision/GeoDms20.24.2.l`, in place of 20.23.1.l; `.c` and `.m` into `C:\Program Files\ObjectVision`.
 The `20_24_2_m` column of the setup from `distr` moved to `_Archive\20_24_2_m_setup_distr_20261015` (its
-intermediates to `C:\LocalData\runs\_aside_20_24_2_m_setup_distr_20261015`) first.
+intermediates to `%LocalDataDir%\runs\_aside_20_24_2_m_setup_distr_20261015`) first.
 
 `scratch\launch_perf_20242_release.cmd` ran the three rounds one after another, threshold 60, put back to 95
 after them: `.l` 2026-10-15 17:36 to 18:38, `.c` 18:38 to 21:43, `.m` 21:43 to 2026-10-16 00:55. Each full.py
@@ -992,7 +992,7 @@ t300 is the one row far from its reference: 1:03 in `.m` and 0:55 in `.c` agains
 2:12 in `.l` against 1:16. That is not the build. On 2026-10-16 from 01:11 to 01:17, interleaved, with t300's XML
 read once beforehand, t300 took 58 and 59 s on `head_806e7dd61`, 59 and 58 s on the release `.m` and 58 and 58 s
 on `head_cd3e83ec7` (20.25.0), each with 8 of 8 spot checks equal. It is the first read of its 5.7 GB of XML; see
-"t300 and the first read of its XML on OVSRV05" under the known causes below.
+"t300 and the first read of its XML on the regression machine" under the known causes below.
 
 ### Reading
 
@@ -1005,18 +1005,18 @@ on `head_cd3e83ec7` (20.25.0), each with 8 of 8 spot checks equal. It is the fir
   of its measuring session and 20.24.2.l the first, which accounts for t300 (+56 s) and perhaps for more of the text
   inputs; no A/B of the two `.l` builds was run.
 
-## Results (OVSRV05), 20.25.0: the loose quadtree of #1292
+## Results (regression machine), 20.25.0: the loose quadtree of #1292
 
-Run from 2026-10-16 01:17 to 04:31 on OVSRV05, threshold 60 (set by `scratch\launch_perf_20250.cmd` and put
+Run from 2026-10-16 01:17 to 04:31 on the regression machine, threshold 60 (set by `scratch\launch_perf_20250.cmd` and put
 back to 95 after it), full.py exit 0, nothing on stderr; report header 3:12:21, 23 of 27 `ok`. Tree
-`C:\dev\GeoDMS` on `main` at `cd3e83ec7`: the release v20.24.2 (`0176bebdb`) with the release notes
+`<repo>` on `main` at `cd3e83ec7`: the release v20.24.2 (`0176bebdb`) with the release notes
 `fc6414fed`, the #1292 commit `7c4000cdc` (the spatial index keeps boxes, polygons and arcs in a loose
 quadtree), its continuations entry `674a76876` and the version bump `c2b0790cb`, merged with `905312173` of this
 file. In code it differs from the release only by `7c4000cdc` (`geo/dll/src/geom/SpatialIndex.h`,
 `NeighbourIter.h`) and the version number. GeoDMS-Test at `2cd9891`, as above. Built with the VS18 msbuild,
 00:59:02 to 01:09:58, exit 0, no error and no C warning, every engine DLL rebuilt (`Rtc.dll` 00:59:42 to
 `GeoDmsGuiQt.exe` 01:09:53); `testcases\run_testcases.bat` 519 cases, 0 bad, `geo_spatial_index_loose` among
-them. Kept as `C:\LocalData\GeoDMS_engine\head_cd3e83ec7`. No `20_25_0_m` folder existed; full.py ran 32
+them. Kept as `%LocalDataDir%\GeoDMS_engine\head_cd3e83ec7`. No `20_25_0_m` folder existed; full.py ran 32
 experiments with no reuse. The t300 A/B of the section above ran right before it and read t300's XML, so this
 round's t300 is the fast one.
 
@@ -1040,8 +1040,8 @@ commit message of `7c4000cdc` named the risk: the order in which the index yield
 | t2000 gebiedsoptie_nieuw R4_2024, R5_2025 | 4 111, 8 725 | 4 316, 8 930 |
 | t641.2 2050 Woningen, Banen | 9 590 281, 9 893 214 | 9 590 344, 9 893 416 |
 
-t060 was traced on the geopackages of the two rounds (`C:\LocalData\runs\<label>\regression\BAG20`), with a
-point-in-polygon test of its own on their geometry (`scratch\perf_ovsrv05\pip_check.py`): of the 11 160
+t060 was traced on the geopackages of the two rounds (`%LocalDataDir%\runs\<label>\regression\BAG20`), with a
+point-in-polygon test of its own on their geometry (`scratch\perf_<regression machine>\pip_check.py`): of the 11 160
 verblijfsobjecten whose pand changed, 11 135 lie in both the old and the new pand, and the other 25 lie 1.1 to
 20.6 mm from the boundary of the pand that the test leaves out, within the float32 resolution of these RD
 coordinates (steps of 1.6 cm in x and 3.1 cm in y). 195 verblijfsobjecten have no pand in either round. No point lost or
@@ -1079,10 +1079,10 @@ MB, inside their 61 708 to 65 153.
 
 ### Interleaved A/B: the release against 20.25.0
 
-`scratch\perf_ovsrv05\ab_20250.cmd`, 2026-10-16 04:41 to 06:04, threshold 60: X = the installed release
-20.24.2.m (kept as `C:\LocalData\GeoDMS_engine\release_0176bebdb_m`), Y = `head_cd3e83ec7`, in the order X, Y, X,
+`scratch\perf_<regression machine>\ab_20250.cmd`, 2026-10-16 04:41 to 06:04, threshold 60: X = the installed release
+20.24.2.m (kept as `%LocalDataDir%\GeoDMS_engine\release_0176bebdb_m`), Y = `head_cd3e83ec7`, in the order X, Y, X,
 Y, each pass the seven experiments below. Their source files were read once beforehand
-(`scratch\perf_ovsrv05\warm_inputs.py`, 13 912 files, 36.3 GiB, 109 s). Seconds per run:
+(`scratch\perf_<regression machine>\warm_inputs.py`, 13 912 files, 36.3 GiB, 109 s). Seconds per run:
 
 | test | X1 | Y1 | X2 | Y2 | Y / X |
 |---|---|---|---|---|---|
@@ -1104,7 +1104,7 @@ Each run gave the results of its build's round, byte for byte. t405.1's 266 s in
   order, by decision: GeoDMS-Test `6387c67` (not pushed) adds a 20.25.0 epoch in `references.json` for t2000 and
   t641.2, and `TestReferenceFiles\t301\type_woonpand_rel_ok_v20250.fss` (recorded from `cd3e83ec7`) and
   `TestReferenceFiles\t060\snapshot_Utrecht_20210701_v20250.gpkg` (the gpkg of the round), chosen from 20.25.0
-  on; the two stores exist on OVSRV05 only. t301 gives 0 differing panden on `cd3e83ec7` against the new store
+  on; the two stores exist on the regression machine only. t301 gives 0 differing panden on `cd3e83ec7` against the new store
   and on the release 20.24.2.m against the `_v20221` one. t060 and t301 were then rerun inside the round
   (`full.py -resume -tests`, 14:55 to 15:01 on 16-10), which regenerated the report: 27 of 27 `ok`. The t060 and
   t301 logs of the column are now those of the rerun (1:47 and 2:43); the tables above give the round's own.
@@ -1115,20 +1115,20 @@ Each run gave the results of its build's round, byte for byte. t405.1's 266 s in
   2.5 s) and `point_in_ranked_polygon` (6.1 to 1.5 s), dominate no experiment of the round, so the round does not
   show them.
 
-## Results (OVSRV05), 20.25.0 at `c56fe51a2`: the final engine code
+## Results (regression machine), 20.25.0 at `c56fe51a2`: the final engine code
 
-Run from 2026-10-16 20:56 to 2026-10-17 00:11 on OVSRV05, threshold 60 (set by `scratch\launch_perf_20250b.cmd`
+Run from 2026-10-16 20:56 to 2026-10-17 00:11 on the regression machine, threshold 60 (set by `scratch\launch_perf_20250b.cmd`
 and put back to 95 after it), full.py exit 0, nothing on stderr; report header 3:11:52, 27 of 27 `ok`. Tree
-`C:\dev\GeoDMS` on `main` at `c56fe51a2`: the round above (`cd3e83ec7`) with this file's `1f4455e02` and
+`<repo>` on `main` at `c56fe51a2`: the round above (`cd3e83ec7`) with this file's `1f4455e02` and
 `c953d8949` and the engine commits #1313 `b17d330f1` (a unit made by combine keeps its factors in interest while it
 is in interest), #1314 `7b4e2b9dc` (`mid` and `centroid_or_mid` of a polygon with a null vertex), #1315 `8487e5f39`,
 #1316 `374149dce`, #1317 `22f424664` and #1318 `13b875271` and `48f7e71ad` (MMD read holders, files of `const()`
 and `id()` attributes, the dictionary across write sessions, units outside a store). GeoDMS-Test at `6387c67`, with
 the 20.25.0 references of the section above. Built with the VS18 msbuild, 20:44:26 to 20:54:58, exit 0, no error
 and no C warning, every engine DLL rebuilt (`Rtc.dll` 20:45:00 to `GeoDmsGuiQt.exe` 20:54:54);
-`testcases\run_testcases.bat` 529 cases, 0 bad. Kept as `C:\LocalData\GeoDMS_engine\head_c56fe51a2`. The column of
+`testcases\run_testcases.bat` 529 cases, 0 bad. Kept as `%LocalDataDir%\GeoDMS_engine\head_c56fe51a2`. The column of
 the round above went to `_Archive\20_25_0_m_cd3e83ec7_20261016` with its report, its intermediates to
-`C:\LocalData\runs\_aside_20_25_0_m_cd3e83ec7_20261016`; full.py ran 32 experiments with no reuse. t300's XML was
+`%LocalDataDir%\runs\_aside_20_25_0_m_cd3e83ec7_20261016`; full.py ran 32 experiments with no reuse. t300's XML was
 read once beforehand (`warm_inputs.py`), as the A/B before the round above had done: 500 files, 5.6 GiB in 57 s,
 the first-read rate of the known cause below, a third time.
 
@@ -1171,7 +1171,7 @@ t641.2, as in every round of 20.24.2 and 20.25.0. t2000 has 77 224 MB live again
 ### t2000's live peak: an interleaved A/B
 
 #1313 keeps the factors of a combine in interest while the combine is, which could keep more data alive, and t2000
-uses `combine_data`. `scratch\perf_ovsrv05\ab_20250c_t2000.cmd` ran t2000 on `head_cd3e83ec7` (X) and
+uses `combine_data`. `scratch\perf_<regression machine>\ab_20250c_t2000.cmd` ran t2000 on `head_cd3e83ec7` (X) and
 `head_c56fe51a2` (Y), X, Y, X, Y, 2026-10-17 00:14 to 01:25, threshold 60, its source files read once beforehand:
 
 | run | seconds | Highest CommitCharge | `PeakLiveLarge` |
@@ -1194,18 +1194,18 @@ t2000 says which level that run reached, not which build ran.
 - No performance change: every experiment level or faster than the round above, within its drift, and t2000 level
   with `cd3e83ec7` in an A/B, in time and in live memory. Not measured: the tst unit suite.
 
-## Results (OVSRV05), the release v20.25.0 (tag `fec6efe90`) in `.l`, `.c` and `.m`
+## Results (regression machine), the release v20.25.0 (tag `fec6efe90`) in `.l`, `.c` and `.m`
 
 The GitHub pre-release `v20.25.0` (published 2026-10-20 13:42 UTC) is tagged at `fec6efe90`, whose engine code is
 that of `c56fe51a2` above; the five commits after it are the release notes, plan documents and a testcase. The
-`.m`, `.c` and `.l` assets were downloaded with `gh` into `C:\LocalData\GeoDMS_releases\v20.25.0`; their SHA256
+`.m`, `.c` and `.l` assets were downloaded with `gh` into `%LocalDataDir%\GeoDMS_releases\v20.25.0`; their SHA256
 match the release's digests and both Windows setups carry a valid signature of Object Vision B.V. `.m` and `.c` were
 installed silently into `C:\Program Files\ObjectVision` (exit 0), and `testcases\run_testcases.bat` with each
-installed `GeoDmsRun.exe` gives 529 cases, 0 bad; `.l` replaced 20.24.2.l in mtahi's WSL Ubuntu 26.04
+installed `GeoDmsRun.exe` gives 529 cases, 0 bad; `.l` replaced 20.24.2.l in the WSL Ubuntu 26.04 of the account that runs the rounds
 (`dpkg -i`, its dependencies and `libodbc2` already present) and passed a smoke test. The 84 executables of the
 `.m` setup have the `.text` sizes of `head_c56fe51a2`. The column of the local `c56fe51a2` round went to
 `_Archive\20_25_0_m_local_c56fe51a2_20261016` with its report, its intermediates to
-`C:\LocalData\runs\_aside_20_25_0_m_local_c56fe51a2_20261016`; no `20_25_0_c` or `20_25_0_l` existed.
+`%LocalDataDir%\runs\_aside_20_25_0_m_local_c56fe51a2_20261016`; no `20_25_0_c` or `20_25_0_l` existed.
 
 `scratch\launch_perf_20250_release.cmd` first read t300's XML (500 files, 5.6 GiB in 59 s, the first-read rate of the
 known cause below), then ran the three rounds one after another, threshold 60, put back to 95 after them: `.l`
@@ -1254,9 +1254,9 @@ against 2:12 for 20.24.2.l, the first round of its measuring session, and 1:16 f
 ### Interleaved A/B of the rows that moved
 
 `.c` was 9 to 30 % slower than 20.24.2.c on t101, t200, t301, t405.2 and t405.3, in the hour that it shared the
-machine with the Remote Desktop session, and `.l` 13 % on t020. `scratch\perf_ovsrv05\ab_20250r.cmd` reran them
+machine with the Remote Desktop session, and `.l` 13 % on t020. `scratch\perf_<regression machine>\ab_20250r.cmd` reran them
 on 2026-10-21 from 04:30 to 06:40, X, Y, X, Y, threshold 60, the inputs read once beforehand (36.3 GiB):
-X = the release 20.24.2 (`.c` kept as `C:\LocalData\GeoDMS_engine\release_0176bebdb_c`, `.l` unpacked from its
+X = the release 20.24.2 (`.c` kept as `%LocalDataDir%\GeoDMS_engine\release_0176bebdb_c`, `.l` unpacked from its
 `.deb` beside 20.25.0.l in `/opt/ObjectVision`), Y = the release 20.25.0 (`release_fec6efe90_c`, the installed
 20.25.0.l). t405.1 runs before t405.2 in each pass, which reads the intermediates it prepares. Seconds:
 
@@ -1282,14 +1282,14 @@ release against 17:37 for 20.24.2.m).
   `.l` that moved in their rounds are level with 20.24.2 in the A/B, except perhaps t405.2 on `.c` (+3 %, not
   settled). The setups compute what the local build computes, in the same time.
 
-## Results (OVSRV05), the release v20.26.0 (tag `f3c45bc70`) in `.l`, `.c` and `.m`
+## Results (regression machine), the release v20.26.0 (tag `f3c45bc70`) in `.l`, `.c` and `.m`
 
 The GitHub pre-release `v20.26.0` (published 2026-10-21 15:29 UTC) is tagged at `f3c45bc70`. Its engine differs
 from 20.25.0 (`fec6efe90`) in `geo/dll/src/Dijkstra.{h,cpp}` (#1325, `3ddefdb69`: `impedance_matrix` with a LinkSet
 per od row and pareto, through a pool of accepted labels), `rtc/dll/src/tic/Unit.cpp` (#1324, `88e796c31`:
 `SetIrregularTileRange` reports the range it installed), the charts' X axis (`602c72590`) and the version number.
-GeoDMS-Test at `5fb7780` (Jip Claassens' report changes `30962b2` and `5fb7780` on top of `6387c67`), pulled again
-before the rounds. The `.m`, `.c` and `.l` assets were downloaded with `gh` into `C:\LocalData\GeoDMS_releases\v20.26.0`;
+GeoDMS-Test at `5fb7780` (the report changes `30962b2` and `5fb7780` on top of `6387c67`), pulled again
+before the rounds. The `.m`, `.c` and `.l` assets were downloaded with `gh` into `%LocalDataDir%\GeoDMS_releases\v20.26.0`;
 their SHA256 match the release's digests and both Windows setups carry a valid signature of Object Vision B.V.; `.m`
 and `.c` were installed silently (exit 0), `.l` replaced 20.25.0.l in WSL and passed a smoke test.
 
@@ -1343,7 +1343,7 @@ and 78 831 MB on `.c`, its two known levels.
 
 ### Interleaved A/B: the release 20.25.0 against the release 20.26.0
 
-`scratch\perf_ovsrv05\ab_20260r.cmd`, 2026-10-22 01:23 to 04:21, X, Y, X, Y per flavour, threshold 60, the inputs read
+`scratch\perf_<regression machine>\ab_20260r.cmd`, 2026-10-22 01:23 to 04:21, X, Y, X, Y per flavour, threshold 60, the inputs read
 once beforehand (50.1 GiB): X = 20.25.0 (`release_fec6efe90_m`, `release_fec6efe90_c`, 20.25.0.l unpacked from its
 `.deb` beside 20.26.0.l), Y = 20.26.0 (`release_f3c45bc70_m`, `release_f3c45bc70_c`, the installed 20.26.0.l). Seconds:
 
@@ -1378,20 +1378,20 @@ ordinary drift between measuring sessions (added 2026-11-19).
 
 ### t405.2 and t405.3 on `.l`, rerun with 48 GB for WSL
 
-On 2026-10-22 the account mtahi, which runs the rounds here, got a `C:\Users\mtahi\.wslconfig`, written from a
-scheduled task (`scratch\set_wslconfig_mtahi.cmd`), since a write into the profile from the agent's shell does not
+On 2026-10-22 the account that runs the rounds here got a `%USERPROFILE%\.wslconfig`, written from a
+scheduled task (`scratch\set_wslconfig_<account>.cmd`), since a write into the profile from the agent's shell does not
 reach the real one:
 
 ```
 [wsl2]
 memory=48GB
 swap=128GB
-swapFile=D:\\WSL\\swap_mtahi.vhdx
+swapFile=<swap folder>\\swap_<account>.vhdx
 ```
 
-The swap file is the account's own: two VMs cannot share one, and the other account's VM uses `D:\WSL\swap.vhdx`.
+The swap file is the account's own: two VMs cannot share one, and the other account's VM uses `<swap folder>\swap.vhdx`.
 After `wsl --shutdown` the VM reports 47 GB of memory and 128 GB of swap (`free -g`), against about 33.6 and 8 GB
-before; see "t405.2 and t405.3 on `.l` on OVSRV05: the WSL VM of the account" under the known causes. GeoDMS-Test's
+before; see "t405.2 and t405.3 on `.l` on the regression machine: the WSL VM of the account" under the known causes. GeoDMS-Test's
 `batch\run_detached.ps1 -Version 20.26.0.l -Tests t405` then ran from `scratch\launch_t405_20260_l.cmd`, 2026-10-22
 16:30 to 17:31, full.py exit 0, nothing on stderr, no other round on the machine. `-tests` reruns t405.1 too, which
 prepares the data of the other two. The round's t405 files of 2026-10-21 are kept in
@@ -1399,7 +1399,7 @@ prepares the data of the other two. The round's t405 files of 2026-10-21 are kep
 
 Duration and peak rss / vms of the harness's sampler:
 
-| test | rerun, 48 GB | round of 2026-10-21, 33.6 GB | 20.19.3.l, Cicada |
+| test | rerun, 48 GB | round of 2026-10-21, 33.6 GB | 20.19.3.l, an earlier account |
 |---|---|---|---|
 | t405.1 | 0:05:26, 12.1 / 15.6 GB | 0:04:55, 12.1 / 15.5 GB | 0:10:17, 12.0 / 15.6 GB |
 | t405.2 | 0:26:11, 49.1 / 56.0 GB | stopped at 0:06:40, 32.8 / 41.6 GB | 0:24:28, 49.1 / 56.4 GB |
@@ -1407,7 +1407,7 @@ Duration and peak rss / vms of the harness's sampler:
 
 Both ran to the end, their indicator steps too, and the `result.json` of t405.2 and of t405.3 is byte for byte the
 one of 20.26.0.m. The report gives the `.l` column 21 `ok`, t641.x, t2000 and the GUI tests not run, header
-1:37:20. The rerun is 7 to 10 % slower than 20.19.3.l, which ran in the Cicada account's distro, another WSL VM: no build
+1:37:20. The rerun is 7 to 10 % slower than 20.19.3.l, which ran in the distro of an earlier account, another WSL VM: no build
 comparison. (Until 2026-11-19 this said that the machine runs the same binary 9 to 12 % slower since the Windows update
 of 2026-10-21; that loss belonged to one measuring session, most likely to its Remote Desktop session, see above.)
 
@@ -1479,7 +1479,7 @@ around 100 s.
   R2_2022's `GeschikteOptieBerekening` run, relative to the block's other large steps; a t2000 cell of the report
   says which level its run reached, and its memory verdict compares two draws.
 
-## Results (OVSRV05), the pre-release v20.27.0 (tag `02f9fc329`) in `.m`: #1327
+## Results (regression machine), the pre-release v20.27.0 (tag `02f9fc329`) in `.m`: #1327
 
 The GitHub pre-release `v20.27.0` (published 2026-10-28 09:04 UTC) is tagged at `02f9fc329` and has one asset, the
 `.m` setup. Its engine differs from 20.26.0 (`f3c45bc70`) in #1327 (`02f9fc329`: a sparse `impedance_matrix` runs its
@@ -1488,9 +1488,9 @@ through `ordered_turn` in `rtc/dll/src/tic/TileChannel.h` into a chain of heap t
 over with `DataArrayBase::AdoptTile`; `geo/dll/src/Dijkstra.cpp`, `rtc/dll/src/tic/{DataArray.{h,cpp},
 TileArrayImpl.h,TileChannel.h}`, `stx/dll/src/DijkstraFlags.h`), in chart lines in the colour of their series
 (`d158619a3`, ObjectVision/NetworkModel_PBL#129, `shv/dll/src/ChartLayer.{h,cpp}`) and in the version number
-(`685085065`). The setup was downloaded with `gh` into `C:\LocalData\GeoDMS_releases\v20.27.0`; its SHA256 matches the
+(`685085065`). The setup was downloaded with `gh` into `%LocalDataDir%\GeoDMS_releases\v20.27.0`; its SHA256 matches the
 release's digest, it carries a valid signature of Object Vision B.V., and it was installed silently (exit 0) and kept
-as `C:\LocalData\GeoDMS_engine\release_02f9fc329_m`. GeoDMS-Test at `5fb7780`, as for 20.26.0.
+as `%LocalDataDir%\GeoDMS_engine\release_02f9fc329_m`. GeoDMS-Test at `5fb7780`, as for 20.26.0.
 
 `scratch\launch_perf_20270_m.cmd` read t300's XML first (5.6 GiB in 59 s), then ran `.m` 2026-10-28 10:27 to 13:44,
 threshold 60, put back to 95; full.py exit 0, nothing on stderr, no reuse. Running on the machine: a Chrome Remote
@@ -1532,8 +1532,8 @@ are 9 and 10 % slower, t910 12 % faster.
 
 ### Interleaved A/B: the release 20.26.0 against the release 20.27.0
 
-`scratch\perf_ovsrv05\ab_20270.cmd`, 2026-10-28 13:46 to 16:47, X, Y, X, Y, threshold 60, the inputs of the six
-experiments read once beforehand (35.1 GiB, the list made from their logs by `scratch\perf_ovsrv05\log_inputs.py`):
+`scratch\perf_<regression machine>\ab_20270.cmd`, 2026-10-28 13:46 to 16:47, X, Y, X, Y, threshold 60, the inputs of the six
+experiments read once beforehand (35.1 GiB, the list made from their logs by `scratch\perf_<regression machine>\log_inputs.py`):
 X = 20.26.0 (`release_f3c45bc70_m`), Y = 20.27.0 (`release_02f9fc329_m`), through `scratch\t2000_c\run_exp_peak.py`,
 which also reads each process's own `PeakPagefileUsage`. t405.1 prepares the data of t405.2 and t405.3 and makes no
 sparse `impedance_matrix`; it is the control. The Remote Desktop session was still connected (`remoting_host` 838 s of
@@ -1573,9 +1573,9 @@ Y1, spread from 148 s to the end, on both builds.
 - The round's 1 % over 20.26.0.m and its 9 and 10 % on t060 and t301 are the measuring session, as in the rounds since
   2026-10-21: those rows do not reach `impedance_matrix`.
 
-## Results (OVSRV05), 20.28.0 at `db151676e`: #1327 in join_near_values and in counting
+## Results (regression machine), 20.28.0 at `db151676e`: #1327 in join_near_values and in counting
 
-A local msbuild Release x64 of `db151676e` (2026-10-29), kept as `C:\LocalData\GeoDMS_engine\head_db151676e`. Its engine
+A local msbuild Release x64 of `db151676e` (2026-10-29), kept as `%LocalDataDir%\GeoDMS_engine\head_db151676e`. Its engine
 differs from the pre-release 20.27.0 (`02f9fc329`) in three commits and the version number:
 
 - `2aca01715` (#1327): `join_near_values`, `connect_matrix` and `dist_matrix` write their rows in one pass, through
@@ -1626,7 +1626,7 @@ the higher of its two known levels (see "t2000's live peak" above).
 
 ### Interleaved A/B: the release 20.27.0 against 20.28.0
 
-`scratch\perf_ovsrv05\ab_20280.cmd`, 2026-10-29 15:27 to 18:07, X, Y, X, Y, threshold 60, the inputs of the eight
+`scratch\perf_<regression machine>\ab_20280.cmd`, 2026-10-29 15:27 to 18:07, X, Y, X, Y, threshold 60, the inputs of the eight
 experiments read once beforehand (33.3 GiB, list `ab_20280_inputs.txt` from their logs by `log_inputs.py`):
 X = 20.27.0 (`release_02f9fc329_m`), Y = 20.28.0 (`head_db151676e`), through `scratch\t2000_c\run_exp_peak.py`. Chosen:
 the rows that moved in the round (t720, t611, t410, t301) and those that call `unique`, `modus` or `join_near_values`
@@ -1685,7 +1685,7 @@ more committed than the containers did.
   Split by kind of memory (the section after that of the pre-release 20.28.0), the rise of t301 is chance and
   that of t720 about 0.6 GB, in the free stacks.
 
-## Results (OVSRV05), the pre-release v20.28.0 (tag `01feccd21`) in `.l`, `.c` and `.m`: #1327 in `unique` on strings and in `pareto_optimal`
+## Results (regression machine), the pre-release v20.28.0 (tag `01feccd21`) in `.l`, `.c` and `.m`: #1327 in `unique` on strings and in `pareto_optimal`
 
 The GitHub pre-release `v20.28.0` (published 2026-10-31 14:32 UTC) is tagged at `01feccd21`. Its engine differs from the
 local build of `db151676e` measured above in three commits:
@@ -1696,11 +1696,11 @@ local build of `db151676e` measured above in three commits:
   `UInt32` where they fit. No configuration of GeoDMS-Test calls either, so full.py does not measure this one.
 - `1a5f06822`: `omni::swap` removed in favour of `std::swap`.
 
-The setups were built on OVSRV10 by the release scripts; `db151676e` was a local msbuild on OVSRV05. GeoDMS-Test at
+The setups were built on the development machine by the release scripts; `db151676e` was a local msbuild on the regression machine. GeoDMS-Test at
 `5fb7780`, unchanged upstream. The `.m`, `.c` and `.l` assets were downloaded with `gh` into
-`C:\LocalData\GeoDMS_releases\v20.28.0`; their SHA256 match the release's digests and both Windows setups carry a valid
+`%LocalDataDir%\GeoDMS_releases\v20.28.0`; their SHA256 match the release's digests and both Windows setups carry a valid
 signature of Object Vision B.V.; `.m` and `.c` were installed silently (exit 0) and kept as
-`C:\LocalData\GeoDMS_engine\release_01feccd21_{m,c}`; `.l` replaced 20.26.0.l in WSL, which was unpacked again beside it
+`%LocalDataDir%\GeoDMS_engine\release_01feccd21_{m,c}`; `.l` replaced 20.26.0.l in WSL, which was unpacked again beside it
 from its `.deb`. Each passed a smoke test on `testcases\fn_test_pareto_optimal.dms`. The column of `db151676e` moved to
 `_Archive\20_28_0_m_local_db151676e_20261029` (with its report and `runs` folder) before the `.m` round.
 
@@ -1745,7 +1745,7 @@ Wall time per experiment, `.m`, from the report:
 Over all experiment logs (`durations.py`): 180.7 min against 187.2 for `db151676e` and 194.7 for 20.27.0. Against
 `db151676e` nearly every row is 3 to 9 % faster, also those that none of the three commits touches (t020, t101, t200,
 t810): the measuring session, which the A/B below confirms. t300's 1:39 is its first read of the XML (18 s per file set against
-11 s in the `.c` round of that afternoon), see "t300 and the first read of its XML on OVSRV05" below.
+11 s in the `.c` round of that afternoon), see "t300 and the first read of its XML on the regression machine" below.
 
 `.c` and `.l` against 20.26.0 (`durations.py`, minutes; no A/B of these, so they include 20.27.0, 20.28.0 and the
 measuring session):
@@ -1814,7 +1814,7 @@ those of the `.m` round. `PeakPagefileUsage`, in 10^9 bytes:
 
 ### Interleaved A/B: t301 on `.c`
 
-`scratch\perf_ovsrv05\ab_20280c_t301.cmd`, 2026-11-01 03:03 to 03:25, X Y Y X X Y Y X, threshold 60, right after the
+`scratch\perf_<regression machine>\ab_20280c_t301.cmd`, 2026-11-01 03:03 to 03:25, X Y Y X X Y Y X, threshold 60, right after the
 `.m` A/B (inputs warm): X = the release 20.26.0.c (`release_f3c45bc70_c`; 20.27.0 had no `.c`, and its change does not
 reach t301), Y = the release 20.28.0.c (`release_01feccd21_c`). All eight result sets are byte for byte those of the
 `.c` round.
@@ -1847,10 +1847,10 @@ about 1 GB on these two experiments looked likely; split by kind of memory (next
   and t720; the next section splits it by kind of memory and finds no rise on t301 and about 0.6 GB on t720. t405.1 and
   t405.2 are 0.25 GB higher in every run.
 
-## Results (OVSRV05), the peak commit of t301 and t720 split by kind of memory: 20.27.0, `db151676e` and the release 20.28.0
+## Results (regression machine), the peak commit of t301 and t720 split by kind of memory: 20.27.0, `db151676e` and the release 20.28.0
 
 The rise of about 1 GB that the two sections above read from neighbouring pairs of `PeakPagefileUsage` was measured
-again on 2026-11-01, with `scratch\perf_ovsrv05\vmsample.py` beside every run. It waits for the next GeoDmsRun, walks
+again on 2026-11-01, with `scratch\perf_<regression machine>\vmsample.py` beside every run. It waits for the next GeoDmsRun, walks
 its address space with `VirtualQueryEx` at a fixed interval and adds up the committed private pages per allocation
 base, by kind: NT heap segments (signature 0xFFEEFFEE at +0x10; the CRT's `malloc` and `operator new`), free-stack
 chunks of the allocation stock (reservations of a power of 2 of at least 1 MB), big blocks (any other reservation of at
@@ -1860,7 +1860,7 @@ lies somewhat below the process counter. Figures in 10^9 bytes, as `PeakPagefile
 
 ### t301
 
-`scratch\perf_ovsrv05\t301mem_ab.cmd` and `t301mem_abz.cmd`, 2026-11-01 12:44 to 13:30, X Y Y X X Y Y X and then
+`scratch\perf_<regression machine>\t301mem_ab.cmd` and `t301mem_abz.cmd`, 2026-11-01 12:44 to 13:30, X Y Y X X Y Y X and then
 X Z Z X X Z Z X, threshold 60, inputs warm, a sample every second: X = the release 20.27.0.m, Y = the local build of
 `db151676e`, Z = the release 20.28.0.m. All sixteen result sets are byte for byte those of the round, and every run took
 148 to 177 s.
@@ -1887,7 +1887,7 @@ X Z Z X X Z Z X, threshold 60, inputs warm, a sample every second: X = the relea
 
 ### t720
 
-`scratch\perf_ovsrv05\t720mem_ab.cmd`, 2026-11-01 14:42 to 15:15, X Z Z X three times, threshold 60, inputs warm, a
+`scratch\perf_<regression machine>\t720mem_ab.cmd`, 2026-11-01 14:42 to 15:15, X Z Z X three times, threshold 60, inputs warm, a
 sample every 0.25 s. The sampler ended every run after 150 s: in the six full runs of 2026-10-31 the peak lies in the first
 25 s, while the world grids are read, and the commit stays below 17 GB afterwards. These runs therefore have no
 results; the full runs of both builds gave the same results.
@@ -1925,7 +1925,7 @@ either runs in those seconds is not checked.
 - On experiments whose peak spreads by gigabytes, a difference in `PeakPagefileUsage` is a finding only once it is split
   by kind and the commit's code is shown to run before the peak.
 
-## Results (OVSRV05), 20.29.0 at `e5944a676`: the edge index of `point_in_polygon` (#1320)
+## Results (regression machine), 20.29.0 at `e5944a676`: the edge index of `point_in_polygon` (#1320)
 
 A local msbuild (Release x64, `all22.sln`) of `cf4a48e43`, whose engine code is that of `e5944a676` (the merge adds only
 this document). Against the release 20.28.0 (`01feccd21`) it adds #1320 (`point_in_polygon`, `point_in_ranked_polygon`
@@ -2012,7 +2012,7 @@ nearly all of them receive no point. The candidates are also collected on one th
 - t405.1, t405.2, t611, t710, t720 and t910 are level, so t405.2's +47 s in the round is the measuring session. t405.3, t641.1
   (+3:06) and t810 (+18 s) had no A/B.
 
-## Results (OVSRV05), 20.29.0 at `98974d5fa`: run boxes for long arcs in `connect`, `connect_info` and `dist_info` (#1334)
+## Results (regression machine), 20.29.0 at `98974d5fa`: run boxes for long arcs in `connect`, `connect_info` and `dist_info` (#1334)
 
 A local msbuild (Release x64, `all22.sln`) of `027e6f50a`, whose engine code is that of `98974d5fa`. Against the previous
 round (`e5944a676`, above) it adds only #1334: an arc or polygon of at least 32 vertices gets the bounding boxes of runs of
@@ -2039,7 +2039,7 @@ t405.2's and t641.1's are spread over the run. t2000, where #1334 does act, is 0
 ### Interleaved A/B: `e5944a676` against `98974d5fa`, `.m`
 
 2026-11-06 09:40 to 13:28, X Y Y X, threshold 60, the inputs read once beforehand (`ab_1334_inputs.txt`, 66 GiB, more
-than the RAM), through `scratch\t2000_c\run_exp_peak.py` (`scratch\perf_ovsrv05\ab_1334.cmd`): X = `head_e5944a676`,
+than the RAM), through `scratch\t2000_c\run_exp_peak.py` (`scratch\perf_<regression machine>\ab_1334.cmd`): X = `head_e5944a676`,
 Y = `head_98974d5fa`; t2000 in an X Y Y X of its own right after. Seconds:
 
 | test | X1 | Y1 | Y2 | X2 |
@@ -2120,7 +2120,7 @@ the round of `e5944a676` against 20.28.0 as well as its -24 s now.
   `e5944a676` build. t405.3 and t641.1 had no A/B; t641.1 has a `connect` and a `connect_eq` in
   `main/BaseData/Afleiding_Winkelcentra.dms:45` and `:172`, not measured.
 
-## Results (OVSRV05), 20.29.0 at `6019e78bd`: `connect`, `connect_info` and `dist_info` take the candidate arcs nearest first (#1334, #1337)
+## Results (regression machine), 20.29.0 at `6019e78bd`: `connect`, `connect_info` and `dist_info` take the candidate arcs nearest first (#1334, #1337)
 
 A local msbuild (Release x64, `all22.sln`) of `79909e365`, whose engine code is that of `6019e78bd`; the other two
 commits since `98974d5fa` touch only the export dialog and a skill. Against the previous round (`98974d5fa`, above) it adds
@@ -2146,7 +2146,7 @@ t060 is level in the A/B below. t641.1 and t641.2 are 50:27 and 50:36, 44:29 and
 ### Interleaved A/B: `98974d5fa` against `6019e78bd`, `.m`
 
 2026-11-10 00:55 to 04:41, X Y Y X, threshold 60, the inputs read once beforehand (`ab_1334_inputs.txt`), through
-`scratch\t2000_c\run_exp_peak.py` (`scratch\perf_ovsrv05\ab_1334nf.cmd`): X = `head_98974d5fa`, Y = `head_6019e78bd`;
+`scratch\t2000_c\run_exp_peak.py` (`scratch\perf_<regression machine>\ab_1334nf.cmd`): X = `head_98974d5fa`, Y = `head_6019e78bd`;
 t2000 in an X Y Y X of its own right after. Seconds:
 
 | test | X1 | Y1 | Y2 | X2 |
@@ -2205,7 +2205,7 @@ inland-water items hold about 10 s of converting the polygons to `SphericalMerca
 The probe of #1334 with rings of 5 vertices, a key in `Pt` (`i % 7`) and `Big` (`id % 7`), and beside `dist_info` and
 `connect_info` the forms `dist_info_eq(geom, Big/key, Pt/pt, Pt/key)` and `connect_info_eq(geom, Big/key, Pt/pt, Pt/key)`,
 which refuse six of the seven rings (`scratch\p1337\probe_connect5*.dms`, `ab_1337_eq*.cmd`). With 1 million points every
-item takes 0.34 s or less on OVSRV05, `connect_info` and `connect_info_eq` 0.31 to 0.34 s on both builds. With 10 million
+item takes 0.34 s or less on the regression machine, `connect_info` and `connect_info_eq` 0.31 to 0.34 s on both builds. With 10 million
 points, a check run Y0 and three pairs X Y Y X, twice (without and with `dist_info_eq`), seconds, lowest and highest per
 build; the statistics are equal in every run:
 
@@ -2236,11 +2236,11 @@ of `proximity`'s inner loop in `Geo.dll`; see the known cause below.
   regression experiment shows it.
 - t810's +26 s in the round is `proximity`'s loop in this link of `Geo.dll`, not #1334.
 
-## Results (OVSRV05), the pre-release v20.29.0 (tag `a0a454738`), `.l`, `.c` and `.m`
+## Results (regression machine), the pre-release v20.29.0 (tag `a0a454738`), `.l`, `.c` and `.m`
 
 Installed from GitHub on 2026-11-18 (sha256 of the three assets equal to the release's digests, the two setups signed
 by Object Vision B.V.): `.m` and `.c` in `C:\Program Files\ObjectVision`, kept as `release_a0a454738_{m,c}`; `.l` by
-`dpkg -i` in mtahi's WSL Ubuntu 26.04 (48 GB), 20.28.0.l restored beside it. Against the local build of `6019e78bd`
+`dpkg -i` in the WSL Ubuntu 26.04 of the account that runs the rounds (48 GB), 20.28.0.l restored beside it. Against the local build of `6019e78bd`
 (above) the tag adds 57 commits, among them #1355 (GDAL loaded from the engine's own folder), #1342 and #1343 (rewrite
 rules that changed their result removed), #1348, #1352, #1350, #1361 and #1362. GeoDMS-Test at `4a9ea15`, one commit past
 the rounds above, which gives the `exec_ec` of t405's TomTom list no working folder, since #1361 makes a folder that
@@ -2273,13 +2273,13 @@ result. Rows that move by more than 3 % and 3 s against 20.28.0 of the same flav
 | t2000 | not run | | | | 0:17:10 | 0:16:05 |
 
 The rows of t300 and t301 are the rounds. t300 on `.m` is level in the A/B below; its 1:39 in the round of 20.28.0.m was
-the first read of its XML (see "t300 and the first read of its XML on OVSRV05"). t301 on `.c` took 148 to 175 s in the
+the first read of its XML (see "t300 and the first read of its XML on the regression machine"). t301 on `.c` took 148 to 175 s in the
 A/B of 2026-11-01 for two builds alike, where the round of 20.28.0.c gave 3:24 (above). t810 is level on all three
 flavours (`.m` 4:53 and 4:48): the release's `proximity` loop starts at offset 16 (see the known cause below).
 
 ### Interleaved A/B: 20.28.0 against 20.29.0
 
-2026-11-19 04:19 to 06:45, threshold 60, inputs read once beforehand (`scratch\perf_ovsrv05\ab_20290r.cmd`). `.m`: X =
+2026-11-19 04:19 to 06:45, threshold 60, inputs read once beforehand (`scratch\perf_<regression machine>\ab_20290r.cmd`). `.m`: X =
 `release_01feccd21_m`, Y = `release_a0a454738_m`, X Y Y X, t2000 in an X Y Y X of its own. `.l`: t200 in six pairs, X =
 20.28.0.l, Y = 20.29.0.l (`run_exp_l.py`). Seconds:
 
@@ -2325,16 +2325,16 @@ that a round is not bisected for a cause that is already known.
 
 ## `proximity`: where the link of `Geo.dll` puts its inner loop
 
-Established on 2026-11-10 on OVSRV05 with eight kept builds; the mechanism is not measured. The first commit of #1399, in
+Established on 2026-11-10 on the regression machine with eight kept builds; the mechanism is not measured. The first commit of #1399, in
 20.30.0, took the branch and the store out of the loop, and a second one, after 20.30.0, gave it a code section of its
-own; measured on 2026-11-27 and 2026-11-30 on OVSRV10.
+own; measured on 2026-11-27 and 2026-11-30 on the development machine.
 
 `proximity` goes to `CalculateClassic` (`geo/dll/src/Potential.cpp:669`), not to FFTW. Its inner loop,
 `MakeMax(*outputPtr, *dataPtr++ * *weightPtr++)` (`:725`), is 35 bytes of machine code in the Float32 form, with a
 compare and a branch that depend on the data and a store to `*outputPtr` on every raise. `OperPot.obj` and
 `Potential.obj` were last compiled on 2026-11-05 15:43, so the local builds of `e5944a676`, `98974d5fa` and `6019e78bd`
 link the same object code, and only the place of the loop in `Geo.dll` differs between them. The loop found by its bytes
-(`scratch\perf_ovsrv05\findloop.py`) and the two 201 x 201 items of t810, `TA_attr_km10` and `TA_rest_km10`, run twice
+(`scratch\perf_<regression machine>\findloop.py`) and the two 201 x 201 items of t810, `TA_attr_km10` and `TA_rest_km10`, run twice
 per build in an interleaved order, seconds:
 
 | build | loop address mod 64 | `TA_attr_km10` | `TA_rest_km10` |
@@ -2348,7 +2348,7 @@ per build in an interleaved order, seconds:
 | `98974d5fa` | 0 | 29.4, 29.8 | 29.4, 29.7 |
 | `6019e78bd` | 32 | 42.8, 45.6 | 43.0, 45.6 |
 
-The four releases were predicted from their offsets before they were run (`scratch\perf_ovsrv05\ab_prox_layout.cmd`);
+The four releases were predicted from their offsets before they were run (`scratch\perf_<regression machine>\ab_prox_layout.cmd`);
 the rows of 20.28.0 and `e5944a676` come from the A/B of 2026-11-06, the rest from 2026-11-10. A loop that starts at 32
 or 48 crosses a 64-byte boundary and an item takes 41.7 to 45.6 s; one that starts at 0 or 16 fits within it and an item
 takes 29.4 to 31.8 s. The statistics are equal in every run. So a t810 difference of 25 to 50 s between two builds before
@@ -2357,9 +2357,9 @@ the commit of #1399 can be nothing but this, whatever else changed, and any edit
 From `0839fb9eb`, in 20.30.0, `CalculateClassic` keeps the result of an output cell in a local and stores it once, after
 all kernel rows, and `proximity` takes `std::max`, which MSVC compiles to `maxss`. The Float32 loop is then 28 bytes and
 eight instructions, with no branch on the data and no store, but its speed still depends on its place. In the build of
-2026-11-27 it starts at 32 mod 64 and fits within one block: with the probe of #1399 on OVSRV10, while a model was also
+2026-11-27 it starts at 32 mod 64 and fits within one block: with the probe of #1399 on the development machine, while a model was also
 running on the machine, `/prox` took 3.1 s (median) against 5.2 to 8.1 s on four kept builds with the old loop. In
-20.30.0.m it starts at 48 mod 64 and runs across a block boundary. On 2026-11-30, on a quiet OVSRV10 with three interleaved
+20.30.0.m it starts at 48 mod 64 and runs across a block boundary. On 2026-11-30, on a quiet development machine with three interleaved
 runs per build, `/prox` took 4.46 s in 20.30.0.m against 4.68 and 6.97 s on two kept builds with the old loop at 0 and 48,
 and in a second round 4.55 s in 20.30.0.m against 4.76 s in 20.26.0.m. `Potential.cpp`, `Potential.h` and `OperPot.cpp`
 are the same in `0839fb9eb` and `v20.30.0`. So the two `proximity` items of t810, `TA_attr_km10` and `TA_rest_km10`, should
@@ -2424,18 +2424,18 @@ adds to a committed dead pool that is not returned during the run. Since 20.11.0
 of it back (`7938d2605`, on by default since `30df2d1a3`; §8.1.24 and §8.1.32): while the machine's RAM
 use is above `MemoryFlushThreshold`, it decommits the cold half of each free stack. Below the threshold
 the pool stays committed, as in 20.0.0. The `drained Nx = M[MB]` figure of the `vmcalls` line says how
-much came back; for t641.1 in the 20.22.0.m round on OVSRV10 above that was 2678 MB.
+much came back; for t641.1 in the 20.22.0.m round on the development machine above that was 2678 MB.
 
 **How large the effect is has not been measured.** No A/B of `87bdc62d1` against its parent exists. What
 has been measured is the whole free-stack pool, power-of-2 and other sizes together, in §8.1.14 of
 the scheduling log (`doc/archive/schedule-with-lookahead-log.md`). That run used t641 with the gate enforcing 100 GB on the document's 128 GB
-host (OVSRV10). Without decommit, `Highest CommitCharge` was 179 256 MB against a `PeakLiveLarge` of
+host (the development machine). Without decommit, `Highest CommitCharge` was 179 256 MB against a `PeakLiveLarge` of
 144 449 MB on t641_1, and 197 179 against 175 973 MB on t641_2. A local build that decommitted every
 freed store brought commit down to live (143 793 and 175 626 MB). So the pool held about 35 GB and
 21 GB at the peak. §8.1.23 measured the committed dead pool at 53 to 112 GB over the course of t641.
 
 To measure the share of `87bdc62d1`, use the current tree with `&& IsIntegralPowerOf2OrZero(sz)`
-restored in `SpecialSize`, A/B against HEAD on t641_1 and t641_2 with `run_exp.py` on OVSRV10, and
+restored in `SpecialSize`, A/B against HEAD on t641_1 and t641_2 with `run_exp.py` on the development machine, and
 compare `Highest CommitCharge`, `PeakLiveLarge` and the drained megabytes. Building `87bdc62d1` and its
 parent instead would also measure the five months of other changes since.
 
@@ -2449,11 +2449,11 @@ parent instead would also measure the five months of other changes since.
   `Highest CommitCharge` and `PeakLiveLarge` is therefore smaller from 20.22.0 on, partly through
   bookkeeping.
 
-## t300 and the first read of its XML on OVSRV05
+## t300 and the first read of its XML on the regression machine
 
 Established on 2026-10-16 from the rounds of 2026-10-07 to 2026-10-16 and a read test; not a change in the code.
 
-t300 reads the 500 BAG XML files of `D:\SourceData\t300_XML`, 5.7 GB on an NVMe SSD, through the `strfiles`
+t300 reads the 500 BAG XML files of `%SourceDataDir%\t300_XML`, 5.7 GB on an NVMe SSD, through the `strfiles`
 storage: five sets of 100 files, each file by one `fread` of its whole size (`StrStorageManager::ReadDataItem`),
 and `parse_xml` of one set overlapping the read of the next. Its wall time has two levels on this machine:
 
@@ -2471,7 +2471,7 @@ hidden behind them. In a fast run the read takes about 1 s and the parse about 1
 matter: in an interleaved A/B with the files read beforehand (2026-10-16, 01:11 to 01:17), `806e7dd61`, the
 release 20.24.2.m and `cd3e83ec7` each took 58 to 59 s.
 
-A read test on 2026-10-16 at 04:35, after the 20.25.0 round, with `scratch\perf_ovsrv05\scan_read_test.py` (one
+A read test on 2026-10-16 at 04:35, after the 20.25.0 round, with `scratch\perf_<regression machine>\scan_read_test.py` (one
 read per file, as `ReadDataItem` does):
 
 | read | rate |
@@ -2493,12 +2493,12 @@ after the 20.25.0 round had read them.
 
 **Reading a comparison of rounds:** a t300 of about 1:55 against about 1:00 says which round of its measuring session it
 was, not which build ran. To compare builds, read the inputs once before the round or the A/B
-(`scratch\perf_ovsrv05\warm_inputs.py`, which reads every file it is given), or compare rounds that held the
-same place. The `copy /b D:\SourceData\t300_XML\*.xml NUL` before the A/B above took 0.9 s, so the files were
+(`scratch\perf_<regression machine>\warm_inputs.py`, which reads every file it is given), or compare rounds that held the
+same place. The `copy /b %SourceDataDir%\t300_XML\*.xml NUL` before the A/B above took 0.9 s, so the files were
 still known then and it proves nothing as a warm-up. Other experiments that read text files
 (t405.1 reads 82 CSV and 68 shapefile reads) may carry the same first-read cost; that has not been measured.
 
-## t405.2 and t405.3 on `.l` on OVSRV05: the WSL VM of the account
+## t405.2 and t405.3 on `.l` on the regression machine: the WSL VM of the account
 
 Established on 2026-10-22 from the `.l` columns of this machine and a rerun of 20.26.0.l; not a change in the code.
 
@@ -2507,15 +2507,16 @@ its own `%USERPROFILE%\.wslconfig`. Without that file the VM gets half the host'
 the VM, and a swap of a quarter of that, about 8 GB on C:. On Linux t405.2 and t405.3 reach about 49 GB of rss,
 and in such a VM they are stopped when they reach its ceiling: exit 15 after about six minutes, shown as a
 `timeout` pill. Duration and peak rss / vms of the harness's sampler, both tests together, from the `.l` columns
-kept in the results tree:
+kept in the results tree. The accounts are named A, B and C in the order in which they ran the rounds; C is the
+account that runs them now.
 
 | rounds | account (load lines of the logs) | duration | rss | vms |
 |---|---|---|---|---|
-| 20.3.0, 20.7.0, 20.8.0 (2026-06-22 to 07-12) | Cicada | 0:24:16 to 0:25:54 | 49.1 to 49.4 GB | 65.3 to 67.0 GB |
-| 20.12.0 to 20.19.3 (2026-08-09 to 09-05) | Cicada | 0:23:42 to 0:24:46 | 48.9 to 49.2 GB | 56.4 to 56.8 GB |
-| 20.20.0 (2026-09-11) | Jip Claassens | 0:30:55 and 0:37:25 | 49.5 GB | 116.0 and 121.5 GB |
-| 20.23.1, 20.24.2, 20.25.0, 20.26.0 (2026-10-08 to 10-21) | mtahi, no `.wslconfig` | stopped at 0:05:53 to 0:06:47 | 32.4 to 32.9 GB | 41.5 to 48.9 GB |
-| 20.26.0 rerun (2026-10-22) | mtahi, 48 GB and 128 GB swap | 0:26:11 and 0:26:29 | 49.1 GB | 55.8 and 56.0 GB |
+| 20.3.0, 20.7.0, 20.8.0 (2026-06-22 to 07-12) | A | 0:24:16 to 0:25:54 | 49.1 to 49.4 GB | 65.3 to 67.0 GB |
+| 20.12.0 to 20.19.3 (2026-08-09 to 09-05) | A | 0:23:42 to 0:24:46 | 48.9 to 49.2 GB | 56.4 to 56.8 GB |
+| 20.20.0 (2026-09-11) | B | 0:30:55 and 0:37:25 | 49.5 GB | 116.0 and 121.5 GB |
+| 20.23.1, 20.24.2, 20.25.0, 20.26.0 (2026-10-08 to 10-21) | C, no `.wslconfig` | stopped at 0:05:53 to 0:06:47 | 32.4 to 32.9 GB | 41.5 to 48.9 GB |
+| 20.26.0 rerun (2026-10-22) | C, 48 GB and 128 GB swap | 0:26:11 and 0:26:29 | 49.1 GB | 55.8 and 56.0 GB |
 
 The other two accounts' VMs held those 49 GB without stopping them, so they had more than the default; their
 `.wslconfig` files cannot be read from this account. On Windows the report gives t405.2 and t405.3 51 to 53 GB of
@@ -2524,7 +2525,7 @@ peak commit in every version from 16.0.5 to 20.26.0, `.m` and `.c` alike, at 27 
 
 **Reading a `.l` column:** a `timeout` on t405.2 or t405.3 after about six minutes says which VM ran it, not which
 build. Before a `.l` round, check `wsl -d Ubuntu -- free -g` in the account that runs it (47 GB and 128 GB of swap
-for mtahi since 2026-10-22). After a Windows restart run `wsl --shutdown` and boot the VM once, so that its swap on
-D: is active again (the note in GeoDMS-Test's `batch\run_detached.ps1`). Two VMs of 48 GB together exceed the
+for account C since 2026-10-22). After a Windows restart run `wsl --shutdown` and boot the VM once, so that its swap
+file is active again (the note in GeoDMS-Test's `batch\run_detached.ps1`). Two VMs of 48 GB together exceed the
 host's 64 GB: never run `.l` rounds under two accounts at once, and shut down a VM that is not in use. t641.x and
 t2000 stay skipped on `.l` regardless: full.py decides that on the host's RAM (`_HEAVY_L_MIN_HOST_GB`), not the VM's.

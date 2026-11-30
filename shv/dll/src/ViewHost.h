@@ -90,7 +90,8 @@ public:
 	// Context menu
 	virtual void VH_ShowPopupMenu(GPoint clientPoint, const MenuData& menuData) = 0;
 
-	// Copy the visible backing-store contents for the given device rect to the system clipboard (and save to /tmp/geodms_copy.png on Linux).
+	// Copy the visible backing-store contents for the given device rect to the system clipboard (and, in a test script run of the
+	// GUI, to a numbered image file in the temp folder). The Qt view area keeps a backing store on Linux only.
 	// Default: no-op (Win32 handles clipboard copy per-object in MovableObject::CopyToClipboard).
 	virtual void VH_CopyToClipboard(const GRect& /*rect*/) {}
 

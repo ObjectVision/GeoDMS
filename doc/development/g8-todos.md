@@ -89,7 +89,7 @@ Notes:
 - `TICTOC_CALL` looks like the cheapest item here and is not. On MSVC, dllexport forces
   instantiation of decorated template members, and these 29 are exactly the
   template-instantiation farm that serves Clc and Geo. It is a *measurement* task first
-  — does clc/geo still link without them? — needing both an MSVC and an OVSRV10 Linux
+  — does clc/geo still link without them? — needing both an MSVC and a development-machine Linux
   link. `tu-reorg` §2 excluded this family from its otherwise-completed step B for that
   reason.
 

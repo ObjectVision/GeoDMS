@@ -42,7 +42,7 @@ Before it builds, each Windows script runs `git pull` in `..\tst`, the checkout 
 reads, and stops when the pull fails; the `.g` one always did, the `.m` and `.c` ones since
 2026-10-07, after the 20.23.0.m suite failed `Operator\cfg\operator.dms` on the conflict
 markers a conflicting pull had left in `tst` that night. When a setup stops there, resolve
-the merge in `C:\dev\tst` (or ask whether to abort it) and run the setup again.
+the merge in `%TstDir%` (or ask whether to abort it) and run the setup again.
 Before it installs, each Windows script removes a previous installation of the same version
 with that installation's own uninstaller, so a file the new `.nsh` no longer lists cannot
 survive into the post-install suite; the `.m` script installed over it until BAT-A35, and
@@ -220,7 +220,7 @@ pass:
 
 - `Test-Path 'C:\Program Files\ObjectVision\GeoDms<ver>.<f>\GeoDmsGuiQt.exe'`
 - `(Get-AuthenticodeSignature 'distr\GeoDms<ver>.<f>-Setup-x64.exe').Status` is `Valid`
-- the unit aggregate `C:\LocalData\GeoDMSTestResults\unit\v<ver>.<f>_<stamp>.txt` lists no
+- the unit aggregate `%LocalDataDir%\GeoDMSTestResults\unit\v<ver>.<f>_<stamp>.txt` lists no
   failures: the header, two `python ... OK` lines and one `shipped examples\testcases
   battery OK` line (the battery run from the installed copy), nothing else
 - `.g`: the launcher's summary at the end of the log reads `UNIT SUITE PASSED`,
@@ -236,11 +236,11 @@ pass:
 ## Release tests
 
 A publication is the one occasion for a full regression: `python full.py -version <ver>.<f>`
-from `C:\dev\tst\batch`, per flavour, against the installed build. Ask before starting one;
+from `%TstDir%\batch`, per flavour, against the installed build. Ask before starting one;
 it takes hours. Use the user's Python 3.13, start it from a scheduled task so it survives
 this session and the agent app's self-update, keep the console visible, clear
 `NoDefaultCurrentDirectoryInExePath`, never set `PYTHONUTF8`, and read
-`C:\dev\tst\CLAUDE.md` for the report and reference rules. A real regression is not hidden by
+`%TstDir%\CLAUDE.md` for the report and reference rules. A real regression is not hidden by
 regenerating its reference from the regressing build.
 
 ## Release notes
@@ -258,7 +258,7 @@ of a full release mark nothing: its reader compares with the previous full relea
 full release after the pre-releases 20.28.0 and 20.29.0, has no markers and gives the pip
 install command of each package in a third column of the asset table. A full release ends with
 a rule and a link to the report of its full.py round on www.geodms.nl, which
-`C:\dev\tst\batch\publish_results.py` uploads: `[Test report](https://www.geodms.nl/tests/reports/<newest>___<oldest>.html)`,
+`%TstDir%\batch\publish_results.py` uploads: `[Test report](https://www.geodms.nl/tests/reports/<newest>___<oldest>.html)`,
 the name that `regression.py` gives the report, such as `20_30_0_m___16_0_5.html`. Start
 from the previous notes, check each item against the commits since the previous release tag
 (`git log v<prev>..HEAD --format='%h %s'`), and add the new work.

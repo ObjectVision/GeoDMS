@@ -358,10 +358,11 @@ def get_valid_result_folders(version:str, result_paths:dict) -> list:
     return valid_result_folders
 
 def folder_is_results_folder(result_folder_name:str) -> bool:
-    # valid legacy:    17_4_5_x64_SF_C1C2C3_OVSRV07               (7 parts)
-    # valid flavored:  20_0_0_c_x64_SF_C1C2C3_OVSRV10             (8 parts)
-    # legacy + ts/hash:   17_4_5_x64_SF_C1C2C3_OVSRV07_<ts>_<hash>   (9)
-    # flavored + ts/hash: 20_0_0_c_x64_SF_C1C2C3_OVSRV10_<ts>_<hash> (10)
+    # the last part before any ts/hash is the computer name, here HOST
+    # valid legacy:    17_4_5_x64_SF_C1C2C3_HOST                  (7 parts)
+    # valid flavored:  20_0_0_c_x64_SF_C1C2C3_HOST                (8 parts)
+    # legacy + ts/hash:   17_4_5_x64_SF_C1C2C3_HOST_<ts>_<hash>      (9)
+    # flavored + ts/hash: 20_0_0_c_x64_SF_C1C2C3_HOST_<ts>_<hash>    (10)
     split_result_folder_name = result_folder_name.split("_")
     if len(split_result_folder_name) not in (7, 8, 9, 10):
         return False
@@ -504,7 +505,7 @@ def get_result_paths(geodms_paths:dict, regression_test_paths:dict, version:str,
     result_paths = {}
     # Results tree base. Prefer the configured ResultsBaseDir (full.py sets it
     # from the RegressionResultsDir setting, default {LocalDataDir}/GeoDMS-Test)
-    # so results live under C:\LocalData, not the source/tst tree. Falls back to
+    # so results live under LocalDataDir, not the source/tst tree. Falls back to
     # TstDir for callers that don't set it (legacy behavior).
     result_base = regression_test_paths.get("ResultsBaseDir") or regression_test_paths["TstDir"]
     result_paths["results_base_folder"] = f"{result_base}/Regression/GeoDMSTestResults"
@@ -545,7 +546,7 @@ def get_table_title_html_template() -> str:
     return '<td style="border-right: 0px; border-bottom: 1px solid #BEBEE6; box-shadow: 0 1px 0 #FFFFFF; padding: 0px;"><H4>@@@TITLE@@@</H4></td>\n'
 
 def get_table_col_header_html_template() -> str:
-    #<td style="border-right: 0px; border-bottom: 1px solid #BEBEE6; box-shadow: 0 1px 0 #FFFFFF; padding: 5px;"><I>version</I>: <B>17.4.6</B><BR><I>build</I>: <B>Release</B><BR><I>platform</I>: <B>x64</B><BR><I>multi tasking</I>: <B>S1S2S3</B><BR> 			<I>operating system</I>: <B>Windows 10</B><BR> 			<I>computername</I>: <B>OVSRV07</B><BR> </td>
+    #<td style="border-right: 0px; border-bottom: 1px solid #BEBEE6; box-shadow: 0 1px 0 #FFFFFF; padding: 5px;"><I>version</I>: <B>17.4.6</B><BR><I>build</I>: <B>Release</B><BR><I>platform</I>: <B>x64</B><BR><I>multi tasking</I>: <B>S1S2S3</B><BR> 			<I>operating system</I>: <B>Windows 10</B><BR> 			<I>computername</I>: <B>HOST</B><BR> </td>
     return '<td style="border-right: 0px; border-bottom: 1px solid #BEBEE6; box-shadow: 0 1px 0 #FFFFFF; padding: 0px;"><B>@@@VERSION@@@</B><BR>\
     <B>@@@GITSHORTHASH@@@<B><BR>\
     <B>@@@TOTALTIME@@@</B><BR>\

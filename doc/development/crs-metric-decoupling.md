@@ -29,7 +29,7 @@ at that date.
 
 ## Symptom
 
-`t060` (`C:/dev/tst/Projects/BAG20/cfg/BAG20_MakeSnaphot.dms`) failed at **config-compile
+`t060` (`%TstDir%/Projects/BAG20/cfg/BAG20_MakeSnaphot.dms`) failed at **config-compile
 time** (0:00:00, 0.00 GB, exit 1). The fatal abort is `Cannot find Item selectie/org_rel`,
 but that is a *cascade*. The real first error was:
 
@@ -304,7 +304,7 @@ All four were put to the author and answered. None remain open; they are now wor
 
 2. **Registry conflict: two units declaring the same σ with different backgrounds.**
    → **RULING: accepted as proposed.** First non-empty wins; `ST_Warning` on conflict. Before
-   coding **Stage 3**, scan all `*.dms` (repo + `C:/dev/tst`) for units carrying both
+   coding **Stage 3**, scan all `*.dms` (repo + `%TstDir%`) for units carrying both
    `SpatialReference=` and `DialogData=`, to find out whether any real config actually hits this.
 
 3. **`GetUnitlabeledScalePair().second` has no consumer today.**

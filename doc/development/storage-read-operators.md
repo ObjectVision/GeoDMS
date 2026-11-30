@@ -1154,7 +1154,7 @@ Suites run by the user: `batch\TestDebugUnit.bat` / `TestReleaseUnit.bat` after 
 stage; `batch\TestShippedContent.bat` (real `gdal.vect` data) and the `tst` storage and
 fence configurations after S2 and S3.
 
-Wiki (`C:\dev\GeoDMS.wiki`, pull first): `IntegrityCheck.md` (a check on a stored item
+Wiki (`..\GeoDMS.wiki`, pull first): `IntegrityCheck.md` (a check on a stored item
 may refer to that item), `StorageManager.md` and `SyncMode.md` (reading is scheduled as a
 calculation; only requested attributes are read; what the detail page and the
 `HasCalculator` property now show; two configurations reading one table share it),

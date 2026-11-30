@@ -23,7 +23,7 @@ information becomes available** — the iterative DAG drivers are the
 infrastructure that lets the OC scheduler see the full task DAG and
 per-task resource estimates before committing tasks to run.
 
-Resume on a different machine (OVSRV10): pull this branch and read this
+Resume on a different machine (the development machine): pull this branch and read this
 file. The next steps and outstanding design problems are at the bottom.
 
 ---
@@ -290,7 +290,7 @@ cardinality domain (passors). The activation loop at
 
 ---
 
-## Recommended ordering for resumption on OVSRV10
+## Recommended ordering for resumption on the development machine
 
 *Superseded (2026-10-06) by row C1 of `doc/continuations-2026-10-06.md`, which measures first: a deep
 iterated-calc testcase with a counter of the `std::async` hand-offs, then the D2/D3 depth caps, then
@@ -323,7 +323,7 @@ that the A1/A2 drivers which approach 1 of C1b would mirror were reverted.*
 
 - The user runs `TestDebugUnit.bat` themselves; Claude's PowerShell→cmd
   invocations fail because `cd ..\tst\batch` + `Call unit.bat` doesn't
-  carry through the shell boundary. Validation on OVSRV10 happens via
+  carry through the shell boundary. Validation on the development machine happens via
   `TestReleaseUnit`.
 - Building and testing: see `.claude/skills/geodms-build/SKILL.md`. (Until 2026-10-06 this bullet
   told the reader to build single `*.vcxproj` projects, which AGENTS.md forbids.)

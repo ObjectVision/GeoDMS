@@ -5,7 +5,7 @@ Ports of the pinned baseline (`vcpkg-configuration.json`: vcpkg `d015e31e`, 2026
 the `x64-windows-v145` triplet at all. Each overlay is the smallest change that restores the
 download, with a SHA512 that upstream vcpkg pins, so nothing rests on a hash computed here.
 
-Both were found on OVSRV05 on 2026-09-14/16, on a clone whose `vc_downloads` was empty.
+Both were found on 2026-09-14/16, on a clone whose `vc_downloads` was empty.
 
 | port | baseline | overlay | why |
 |---|---|---|---|

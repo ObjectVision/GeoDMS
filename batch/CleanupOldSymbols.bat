@@ -3,7 +3,7 @@ setlocal EnableExtensions
 
 rem Cleanup old Microsoft symbol-cache entries.
 rem Cache layout assumed:
-rem   C:\dev\SymbolCache\<name>.pdb\<GUID+Age>\<name>.pdb
+rem   %SYMBOL_CACHE%\<name>.pdb\<GUID+Age>\<name>.pdb
 rem
 rem For every *.pdb directory that contains multiple version directories,
 rem keep the version directory with the newest LastWriteTimeUtc and delete
@@ -12,8 +12,10 @@ rem
 rem Usage:
 rem   CleanupOldSymbols.bat
 rem   CleanupOldSymbols.bat /dryrun
+rem
+rem The cache folder is SYMBOL_CACHE when that is set, else C:\dev\SymbolCache.
 
-set "SYMBOL_CACHE=C:\dev\SymbolCache"
+if not defined SYMBOL_CACHE set "SYMBOL_CACHE=C:\dev\SymbolCache"
 set "DRYRUN=0"
 
 if /I "%~1"=="/dryrun" set "DRYRUN=1"

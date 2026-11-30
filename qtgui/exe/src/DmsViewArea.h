@@ -166,7 +166,7 @@ public:
     // Caret overlay
     void VH_SetCaretOverlay(const Region& rgn, bool visible) override;
 
-    // Clipboard copy: copies backing store region to clipboard and saves to /tmp/geodms_copy.png
+    // Clipboard copy: copies backing store region to clipboard; in a test script run also to <temp folder>/geodms_copy_<n>.png
     void VH_CopyToClipboard(const GRect& rect) override;
 
 #ifndef _WIN32

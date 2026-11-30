@@ -196,8 +196,8 @@ requires-clause.
 Each commit: build `all22.sln` (VS18 msbuild, serial, Debug x64 on the laptop; judge by link lines /
 bin timestamps, not exit code). Per the owner's verification policy (2026-08-16): no per-step test
 battery — run `.\batch\TestDebugUnit.bat` once **after the last step** of a series (assert
-coverage); CMake/WSL builds and `full.py` run on OVSRV10, not the laptop. **GCC-only regions
-changed in U1-U3 need that OVSRV10 Linux build before any merge toward main** (the laptop has no
+coverage); CMake/WSL builds and `full.py` run on the development machine, not the laptop. **GCC-only regions
+changed in U1-U3 need that Linux build on the development machine before any merge toward main** (the laptop has no
 GCC).
 
 - **U1 — DataArray dead code + instantiation groundwork** *(implemented 2026-08-16)*. Delete dead
@@ -207,7 +207,7 @@ GCC).
   no-default declaration — the exact uninstantiable dead code named at `DataArray.cpp:1013`). In the
   GCC-only block, replace the per-member list with per-class instantiation
   (`template class DataArrayBase<T>;` + the TileFunctor RTTI members + `CreateHeapTileArrayV<T>`),
-  flagged for OVSRV10 confirmation.
+  flagged for confirmation on the development machine.
 - **U2 — empty naming + one-function Unit layers** *(implemented 2026-08-16)*. Delete
   `CountableUnit`/`BitUnit`/`VoidUnit`; fold `GeoUnitAdapterI` → `GeoUnitAdapter` (if-constexpr
   override, F/DPoint keep base throw) and `OrdinalUnit` → `OrderedUnit` (SetCount if-constexpr
@@ -261,7 +261,7 @@ GCC).
   - The instantiation tail is unconditional (MSVC + GCC): dllexport-tagged members are emitted per
     explicit instantiation on MSVC exactly as the implicit-instantiation path did before, and
     constraint-unsatisfied members are skipped ([temp.explicit]/10). Linux link still gated on
-    OVSRV10, as for U1/U2/U4.
+    the development machine, as for U1/U2/U4.
 
   **U5 must be one atomic change — it cannot be staged into "adapters first, spine second."**
   Established by reading the bodies (2026-08-16): every adapter member calls a spine member on
@@ -342,5 +342,5 @@ GCC).
 5. **PCH**: `DataArray.h` sits in ClcPCH + GeoPCH — every commit is a full clc+geo rebuild
    (accepted, batched); the end state shrinks both hot headers.
 6. **Laptop has no GCC**: all edits inside `#if !defined(_MSC_VER)` regions are compile-unverified
-   until the OVSRV10 build — keep them mechanical (same types, new spellings), and gate merges on
+   until the build on the development machine — keep them mechanical (same types, new spellings), and gate merges on
    that build.

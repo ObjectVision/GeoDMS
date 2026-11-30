@@ -9,7 +9,7 @@
 #                 results base of machine_paths.py
 #   <tag>         a name for this run; output goes to <out>/<tag>, local data to fp_<tag> beside the round's own
 #                 (<LocalDataDir>/runs/<label> -> <LocalDataDir>/runs/fp_<tag>)
-#   <engine dir>  a folder with GeoDmsRun.exe, e.g. C:/LocalData/GeoDMS_engine/<name> (a kept copy) or bin/Release/x64
+#   <engine dir>  a folder with GeoDmsRun.exe, e.g. <LocalDataDir>/GeoDMS_engine/<name> (a kept copy) or bin/Release/x64
 #   <experiment>  an experiment name without the label, e.g. t641_1_RSopen_MakeBaseData, or
 #                 <experiment>@<items>: that experiment with <items> in place of its own items and no pre_clean,
 #                 for full.py's indicator steps, which have no .bin of their own (store_results=False); <items>

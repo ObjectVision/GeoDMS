@@ -395,7 +395,7 @@ void MovableObject::CopyToClipboard(DataView* dv)
 		throwItemError("Cannot open Clipboard");
 	clipBoard.SetBitmap(hBmp);
 
-	// Also save to file for test verification (mirrors Linux VH_CopyToClipboard behavior)
+	// Also hand it to the view host, as on Linux; the Qt view area copies from its backing store, which it keeps on Linux only
 	if (dv) {
 		auto vh = dv->GetViewHost();
 		if (vh)

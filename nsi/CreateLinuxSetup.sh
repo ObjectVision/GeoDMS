@@ -130,7 +130,7 @@ install -m 755 "${SRC}"/geodms.cpython-*-linux-gnu.so "${DST}/"
 
 # Bundle the Qt6 runtime + its less-ubiquitous dependencies so the install is
 # self-contained and runs on machines without a (matching) system Qt6 -- e.g. the
-# headless OVSRV05 test server (#1137). The Qt *plugins* (platforms/, imageformats/,
+# headless test server of #1137. The Qt *plugins* (platforms/, imageformats/,
 # ...) are staged further below; here we add the core libraries they and the
 # executable link against. Resolved via ldd from THIS build so the bundled libs
 # always match the bundled plugins. Base libs (glibc, libstdc++, glib, freetype,

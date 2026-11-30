@@ -42,9 +42,8 @@ Usage
     # Multiple roots
     python tools/migrate_v17_to_v20_cfg.py --root=/path/A --root=/path/B --apply
 
-If no `--root=` is given, the script falls back to a checked-in default
-suitable for the Object Vision OVSRV05 fileserver. Override on any other
-machine.
+At least one `--root=` is required: the snapshots are wherever the
+regression data of GeoDMS-Test is kept on the machine at hand.
 
 After running, the matching change to the active GeoDMS engine binaries
 (release 20.0.0+) is required — the renamed operators don't exist in
@@ -53,11 +52,9 @@ older engines.
 import os, re, sys
 
 roots_arg = [a for a in sys.argv if a.startswith('--root=')]
-if roots_arg:
-    roots = [a[len('--root='):] for a in roots_arg]
-else:
-    # Object-Vision-internal default. Override on any other machine.
-    roots = ['//OVSRV05/SourceData/RegressionTests/prj_snapshots']
+if not roots_arg:
+    sys.exit('Name the folder(s) to migrate with --root=<folder>; see the docstring of this script.')
+roots = [a[len('--root='):] for a in roots_arg]
 
 skip_substrings = (
     '_old',

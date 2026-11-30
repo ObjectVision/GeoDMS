@@ -13,10 +13,10 @@
     IntegrityCheck on the item is what forces the data.
 
 .EXAMPLE
-    .\run-item.ps1 -Config C:\dev\GeoDMS_2026\scratch\probe.dms -Item /checks -Statistics
+    .\run-item.ps1 -Config <repo>\scratch\probe.dms -Item /checks -Statistics
 
 .EXAMPLE
-    .\run-item.ps1 -Config C:\dev\GeoDMS_2026\testcases\fn_test_connect_matrix.dms -Item /checks -Debug64
+    .\run-item.ps1 -Config <repo>\testcases\fn_test_connect_matrix.dms -Item /checks -Debug64
 #>
 [CmdletBinding()]
 param(
