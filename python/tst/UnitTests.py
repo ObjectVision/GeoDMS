@@ -447,8 +447,9 @@ try:
         check(sub.update() is True, "update() of a container returns True")
 
     # #1356: the engine keeps the tile buffers that a calculation freed, for reuse by the next calculation,
-    # until the process ends; release_free_memory() hands them back and says how many bytes that was. A
-    # calculation after it takes memory again and gives the same result.
+    # until the process ends; release_free_memory() hands them back and says how many bytes that was, so a
+    # second call at once has next to nothing left to hand back. A calculation after it takes memory again
+    # and gives the same result.
     with engine.create_config_root('released') as config:
         root = config.root()
         cell = root.create_unit('cell', 'uint32')
@@ -457,9 +458,12 @@ try:
         x.set_expr('float64(id(cell)) * 0.5')
         y = root.add_attribute('y', cell.asConst(), 'float64')
         y.set_expr('sort(x * -1.0)')
+        release_free_memory()  # what the tests above left, so that the count below is that of the sort
         before = y.get_value_as_float(0)  # sorts the whole attribute, and frees it again when the call returns
         released = release_free_memory()
+        again = release_free_memory()
         check(released >= 8 * 1000000, f"release_free_memory() hands back the freed tiles of a calculation (got {released} bytes)")
+        check(again <= released // 10, f"a second release_free_memory() at once hands back next to nothing (got {again} bytes after {released})")
         after = y.get_value_as_float(0)
         check(before == after == -499999.5, f"a calculation after release_free_memory() gives the same result ({before} and {after})")
 

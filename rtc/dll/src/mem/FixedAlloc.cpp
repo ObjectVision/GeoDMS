@@ -633,6 +633,13 @@ struct FreeStackAllocator
 	// stack cold at the BACK, so for those classes nr_deallocated stays 0 and the existing
 	// recommit() covers reuse.
 	objectstore_count_t nr_deallocated = 0;
+#if !defined(WIN32)
+	// On Linux the drain step leaves the stores it counts as drained resident (decommit_free_store),
+	// so the cold prefix has two parts: freeStack[0 .. nr_released) was handed back by
+	// ReleaseFreeStackMemory, freeStack[nr_released .. nr_deallocated) is still resident. INVARIANT:
+	// nr_released <= nr_deallocated, kept by the pop, the only mutation that shrinks the prefix.
+	objectstore_count_t nr_released = 0;
+#endif
 	// ONE mutex for all FreeStackAllocators (user ruling 2026-08-03): allocation traffic is
 	// block-size correlated -- a workload hammers one or two classes at a time, so the per-class
 	// striping this replaces mostly serialized the same hot class anyway -- and a single lock is
@@ -662,7 +669,13 @@ struct FreeStackAllocator
 			result = { freeStack.back(), poppedColdStore };
 			freeStack.pop_back();
 			if (poppedColdStore)
+			{
 				--nr_deallocated; // was decommitted: it held no commit charge, so the dead pool is unchanged
+#if !defined(WIN32)
+				if (nr_released > nr_deallocated)
+					nr_released = nr_deallocated;
+#endif
+			}
 			else if (inner.objectStoreSize < VirtualAllocChunk::DECOMMIT_MIN_SIZE)
 				s_FreeStackDeadBytes.fetch_sub(inner.objectStoreSize, std::memory_order_relaxed); // a committed dead store came back to life
 		}
@@ -734,16 +747,19 @@ struct FreeStackAllocator
 			return 0; // release() decommits these at free
 		SizeT released = 0;
 #if !defined(WIN32)
-		// On Linux the cold prefix that the pressure drain left is still resident (decommit_free_store)
-		for (objectstore_count_t i = 0; i != nr_deallocated; ++i)
+		// On Linux the part of the cold prefix that the drain step left resident (see nr_released)
+		for (; nr_released != nr_deallocated; ++nr_released)
 		{
-			VirtualAllocChunk::release_free_store(freeStack[i], inner.objectStoreSize);
+			VirtualAllocChunk::release_free_store(freeStack[nr_released], inner.objectStoreSize);
 			released += inner.objectStoreSize;
 		}
 #endif
 		SizeT nrDead = 0;
 		for (; nr_deallocated < freeStack.size(); ++nr_deallocated, ++nrDead)
 			VirtualAllocChunk::release_free_store(freeStack[nr_deallocated], inner.objectStoreSize);
+#if !defined(WIN32)
+		nr_released = nr_deallocated;
+#endif
 		SizeT deadBytes = nrDead << inner.log2ObjectStoreSize;
 		s_DrainedStackBytes.fetch_add(deadBytes, std::memory_order_relaxed);
 		s_FreeStackDeadBytes.fetch_sub(deadBytes, std::memory_order_relaxed); // handed back to the OS: no longer committed
