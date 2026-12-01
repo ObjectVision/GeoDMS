@@ -327,11 +327,20 @@ class Worker:
     def op_values(self, item: str, start: int, count: int) -> dict:
         data = self.data_item(item)
         held = self.held(data)
-        if not data.update():
-            raise RequestError(f'{item} failed: {data.fail_reason()}')
         # each value is read by a call of its own, which holds the item only for itself; without one interest for
-        # the whole request, a result that the engine does not keep would be calculated again for every value
-        with data.hold():
+        # the whole request, a result that the engine does not keep would be calculated again for every value.
+        # hold() calculates the item and raises when that fails, but does not evaluate the integrity checks, nor
+        # does it always mark the item failed; update() does both, and since #1408 calculates the item as well,
+        # so it comes after hold(), which keeps the result that update() would otherwise calculate a second time
+        try:
+            handle = data.hold()
+        except RuntimeError:
+            if not data.update():
+                raise RequestError(f'{item} failed: {data.fail_reason()}') from None
+            raise
+        with handle:
+            if not data.update():
+                raise RequestError(f'{item} failed: {data.fail_reason()}')
             size = data.size()
             start = max(0, min(start, size))
             end = min(size, start + max(0, min(count, MAX_VALUES)))

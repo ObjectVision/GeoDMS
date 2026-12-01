@@ -1,0 +1,27 @@
+// Configuration of the test of #1408 in UnitTests.py: update() calculates the data of an attribute, a parameter
+// or a unit, and returns False with the reason when that fails; a reader of an item that failed raises.
+container update_calculates
+{
+	// fails only when its data is calculated: union_data gets 2 values for a domain of 10 elements
+	container fails_in_data
+	{
+		unit<uint32> u := range(uint32, 0, 10);
+		attribute<int32> z (u) := union_data(u, 1i, 2i);
+		parameter<int32> d := sum(z);
+	}
+	container calculates
+	{
+		unit<uint32> u := range(uint32, 0, 10);
+		attribute<int32> v (u) := int32(id(u));
+		attribute<int32> w (u) := sort(v);
+		parameter<int32> c := sum(w);
+		unit<uint32> sub := select(v > 4i);
+	}
+	container fails_integrity_check
+	{
+		unit<uint32> u := range(uint32, 0, 10);
+		attribute<int32> v (u) := int32(id(u));
+		attribute<int32> a (u) := v, IntegrityCheck = "v > 100i";
+		parameter<int32> b := sum(a);
+	}
+}

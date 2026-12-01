@@ -493,6 +493,35 @@ try:
     check(result and len(warnings) == 1 and 'UpdateMetaInfo' in warnings[0],
           f"update() of items that meta-scripting with modus makes warns once, for the meta info (got {warnings})")
 
+    # #1408: update() of an attribute, a parameter or a unit calculates its data, as a data request of GeoDmsRun
+    # does, and returns False with the reason when that fails; before, it returned True for an item whose data
+    # could not be calculated, and the error came with the first read. A reader of an item that failed raises
+    # with that reason instead of returning a value.
+    with engine.load_config(os.path.join(script_dir, 'update_calculates.dms')) as config:
+        root = config.root()
+        d = root.find('/fails_in_data/d').asDataItem()
+        check(d.update() is False and 'ValidateCount' in d.fail_reason(),
+              f"update() of a parameter whose data cannot be calculated returns False with the reason (got {d.fail_reason()!r})")
+        check(d.update() is False, "a second update() of that parameter returns False as well")
+        check(raises(lambda: d.get_value_as_int(0), 'ValidateCount'), "a reader of a parameter that failed raises with the reason")
+        z = root.find('/fails_in_data/z').asDataItem()
+        check(z.update() is False and 'ValidateCount' in z.fail_reason(),
+              "update() of an attribute whose data cannot be calculated returns False with the reason")
+        calculates = root.find('/calculates')
+        for name in ('c', 'w', 'u', 'sub'):
+            item = calculates.find(name)
+            check(item.update() is True and item.fail_reason() == '', f"update() of /calculates/{name}, which calculates, returns True")
+        check(calculates.find('c').asDataItem().get_value_as_int(0) == 45, "the parameter reads after update()")
+        check(calculates.update() is True, "update() of a container returns True")
+        for name in ('a', 'b'):
+            item = root.find('/fails_integrity_check/' + name).asDataItem()
+            check(item.update() is False and 'IntegrityCheck' in item.fail_reason(),
+                  f"update() of /fails_integrity_check/{name} returns False with the failed IntegrityCheck")
+            check(raises(lambda: item.get_value_as_float(0), 'IntegrityCheck'),
+                  f"a reader of /fails_integrity_check/{name}, which failed its IntegrityCheck, raises")
+        check(raises(lambda: root.find('/fails_integrity_check/a').asDataItem().get_values_as_int_list(), 'IntegrityCheck'),
+              "a list reader of an item that failed raises")
+
     # #1403: a message reaches the callback during the call that caused it. The callback writes to the
     # stderr of the process, so a child process runs the call, with its stdout and stderr in one pipe. The
     # call is update_metainfo() of a broken item, which reports the error without raising, and whose C

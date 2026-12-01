@@ -275,6 +275,21 @@ namespace py_geodms
 		DMS_TreeItem_Update(item);
 	}
 
+	// update() of an attribute, a parameter or a unit asks for its data as well (#1408), as an item on the
+	// command line of GeoDmsRun with @statistics does: TreeItem::PrepareData starts the calculation, waits
+	// for it, and marks the item failed when it or a supplier fails, with the reason of the first failure.
+	// The caller holds the interest under which the data is calculated; when it goes, the engine frees a result
+	// of more than KEEPMEM_MAX_NR_BYTES, unless something else keeps it, such as a DataHandle. DMS_TreeItem_Update alone evaluates the integrity checks
+	// and commits what has a storage, and calculates nothing else; for a container that is all update() does.
+	void CalculateAsDataRequest(const TreeItem* item, CharPtr blockingAction)
+	{
+		assert(blockingAction && *blockingAction == '@');
+		if (item->WasFailed() || !(IsDataItem(item) || IsUnit(item)))
+			return;
+		SuspendTrigger::FencedBlocker dataRequest(blockingAction);
+		item->PrepareData();
+	}
+
 	//----------------------------------------------------------------------
 	// Held results (#1356)
 	//
@@ -1001,8 +1016,8 @@ auto treeitem_fail_reason(const Wrapper& self) -> std::string {
 }
 
 // Determine the meta info of an item without calculating it, which is what colours an item
-// red in the GUI tree-view. update() would read the primary data of the item and of all its
-// suppliers, which for a raster attribute is a full calculation; this resolves the
+// red in the GUI tree-view. update() calculates the data of the item and of the suppliers it
+// needs, which for a raster attribute is a full calculation; this resolves the
 // calculation rule, the units, the storage and the implied sub-items only, so a walk over a
 // whole configuration stays cheap. Returns false for a failed item, whose reason is then
 // available from fail_reason().
@@ -1025,11 +1040,14 @@ auto treeitem_is_template(const Wrapper& self) -> bool {
 // Calculate the item and say whether that succeeded: false for an item that failed, whose reason
 // fail_reason() then gives, as update_metainfo() does. A failed item is an outcome of the configuration
 // and not a mistake in the call, so it does not raise; update() used to return None for it, and the
-// script could not tell (#1404).
+// script could not tell (#1404). For an attribute, a parameter or a unit, update() calculates its data
+// (#1408); see CalculateAsDataRequest.
 template <typename Wrapper>
 auto treeitem_update(const Wrapper& self) -> bool {
 	auto item = self.Get();
+	SharedTreeItemInterestPtr ip(item.get()); // the data that update() calculates lives as long as this interest
 	py_geodms::UpdateAsDataRequest(item.get(), "@geodms::update");
+	py_geodms::CalculateAsDataRequest(item.get(), "@geodms::update");
 	return !item->WasFailed();
 }
 
@@ -1133,6 +1151,10 @@ SharedStr unit_value_type_name(const AbstrUnit* au)
 // DataItem primary data access free functions
 //----------------------------------------------------------------------
 
+// A reader of an item that failed, such as one whose IntegrityCheck is not met, raises with the reason, as
+// statistics() does, instead of returning a value that update() did not accept (#1408).
+void throw_if_failed(const AbstrDataItem* adi, CharPtr funcName);
+
 // The readers below are templates over the wrapper, so that a DataItem and a MutableDataItem read
 // a data item in the same way: the item that asDataItem() gives on the mutable tree, and the one
 // that add_attribute, add_param or add_data_item returns, is a MutableDataItem (#1372).
@@ -1151,6 +1173,7 @@ auto dataitem_get_values_as_float_list(const Wrapper& self) -> std::vector<Float
 	if (n) {
 		py_geodms::DetermineMetaInfoBeforeDataRequest(adi);
 		PreparedDataReadLock dlr(adi, "@geodms::get_values_as_float_list");
+		throw_if_failed(adi, "get_values_as_float_list");
 		auto ado = adi->GetRefObj();
 		SizeT index = 0, len = n; Float64* ptr = result.data();
 		while (len) {
@@ -1172,6 +1195,7 @@ auto dataitem_get_values_as_int_list(const Wrapper& self) -> std::vector<Int32> 
 	if (n) {
 		py_geodms::DetermineMetaInfoBeforeDataRequest(adi);
 		PreparedDataReadLock dlr(adi, "@geodms::get_values_as_int_list");
+		throw_if_failed(adi, "get_values_as_int_list");
 		auto ado = adi->GetRefObj();
 		SizeT index = 0, len = n; Int32* ptr = result.data();
 		while (len) {
@@ -1205,6 +1229,7 @@ auto dataitem_get_value_as_float(const Wrapper& self, SizeT i) -> Float64 {
 	SharedTreeItemInterestPtr ip(adi.get());
 	py_geodms::DetermineMetaInfoBeforeDataRequest(adi.get());
 	PreparedDataReadLock dlr(adi.get(), "@geodms::get_value_as_float");
+	throw_if_failed(adi.get(), "get_value_as_float");
 	auto ado = adi->GetRefObj();
 	check_index(adi.get(), ado.get(), i, "get_value_as_float");
 	return ado->GetValueAsFloat64(i);
@@ -1216,6 +1241,7 @@ auto dataitem_get_value_as_int(const Wrapper& self, SizeT i) -> Int32 {
 	SharedTreeItemInterestPtr ip(adi.get());
 	py_geodms::DetermineMetaInfoBeforeDataRequest(adi.get());
 	PreparedDataReadLock dlr(adi.get(), "@geodms::get_value_as_int");
+	throw_if_failed(adi.get(), "get_value_as_int");
 	auto ado = adi->GetRefObj();
 	check_index(adi.get(), ado.get(), i, "get_value_as_int");
 	return ado->GetValueAsInt32(i);
@@ -1230,6 +1256,7 @@ auto dataitem_get_value_as_str(const Wrapper& self, SizeT i) -> std::string {
 	SharedTreeItemInterestPtr ip(adi.get());
 	py_geodms::DetermineMetaInfoBeforeDataRequest(adi.get());
 	PreparedDataReadLock dlr(adi.get(), "@geodms::get_value_as_str");
+	throw_if_failed(adi.get(), "get_value_as_str");
 	auto ado = adi->GetRefObj();
 	check_index(adi.get(), ado.get(), i, "get_value_as_str");
 	GuiReadLock tileLock;
@@ -1667,7 +1694,7 @@ PYBIND11_MODULE(geodms, m) {
 	const char* failReasonDoc = "Failure reason string, or empty when the item is valid";
 	const char* updateMetaInfoDoc = "Determine the meta info of this item without calculating it, as the GUI does before it colours an item red; "
 		"returns False when the item failed, whose reason is then given by fail_reason()";
-	const char* updateDoc = "Calculate this item and its suppliers; returns False when the item failed, whose reason is then given by fail_reason()";
+	const char* updateDoc = "Calculate the data of this attribute, parameter or unit and of the suppliers it needs, evaluate the integrity checks and write what has a storage; for a container only the latter two. Returns False when the item failed, whose reason is then given by fail_reason(). When update() returns, the engine frees a result of more than 128 bytes again, unless hold() keeps it";
 
 	// What an item is, and the Statistics and Value Info pages of a data item (#1356).
 	const char* kindDoc = "The kind of this item, as GeoDmsRun's @list names it: container, unit, attribute, parameter, template or function";
