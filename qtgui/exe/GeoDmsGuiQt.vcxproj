@@ -239,6 +239,5 @@
   </ItemGroup>
   <ItemGroup>
     <Text Include="CMakeLists.txt" />
-    <Text Include="DebugSettings.txt" />
   </ItemGroup>
 </Project>

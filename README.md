@@ -132,6 +132,23 @@ from alternative sources, and how to inspect the signer identity, see
 Build instructions for GeoDMS can be found at our [wiki compilation page](https://github.com/ObjectVision/GeoDMS/wiki/Compiling-the-GeoDMS) or our [website](https://geodms.nl/docs/compiling-the-geodms.html).
 For a technical overview of the GeoDMS software, see [readme-dms.MD](readme-dms.MD) in the root folder of the source code.
 
+## Dependencies
+
+GeoDMS is built with the libraries that [vcpkg.json](vcpkg.json) declares, such as GDAL, GEOS, Boost and CGAL, and the libraries they use in turn, among them PROJ and Apache Arrow, all of which vcpkg builds from source. The GUI uses Qt 6. The compiler on Windows is Microsoft's MSVC, from Visual Studio, and on Linux GCC. The wiki page [Compiling the GeoDMS](https://github.com/ObjectVision/GeoDMS/wiki/Compiling-the-GeoDMS) gives the versions, and [doc/licensing.md](doc/licensing.md) the licences.
+
+The letter in the name of a setup says how it was built and which libraries it contains:
+
+| Setup | Built with | Libraries it contains |
+|---|---|---|
+| `.m`, Windows | MSBuild | the vcpkg ports of `vcpkg.json`, and Qt from the Qt installer |
+| `.c`, Windows | CMake | the same as `.m` |
+| `.g`, Windows, for use with GLOBIO | MSBuild | GDAL, PROJ, GEOS and most other libraries from the conda packages of the GLOBIO environment ([vcpkg-globio/environment.yml](vcpkg-globio/environment.yml)); a few vcpkg ports, and Qt from the Qt installer |
+| `.l`, Linux | CMake | Qt and the libraries that Qt uses, copied from the packages of Ubuntu; the vcpkg ports are linked into the GeoDMS libraries |
+
+The Windows setups also install the files of Microsoft's Visual C++ runtime, such as `vcruntime140.dll` and `msvcp140.dll`, which Microsoft allows to be redistributed with a program built by Visual Studio. They are the only part of a setup that is not open source. The GLOBIO environment also contains Intel's MKL and OpenMP runtime, which are not open source either; the `.g` setup installs neither. Each setup installs a table, `licenses/README.txt`, of which installed file comes from which library, at which version and under which licence.
+
+The ODBC storage uses the ODBC interface of the operating system, `odbc32` on Windows and unixODBC on Linux, with the driver or data source that a configuration names; only for a `.mdb` file without a driver does it fill in Microsoft's Access driver. Of the tests in this repository, only [testcases/stor_odbc_dbf.dms](testcases/stor_odbc_dbf.dms) needs a driver of Microsoft, the Access dBASE driver, so it runs on Windows only.
+
 ## How to cite
 
 The file [CITATION.cff](CITATION.cff) holds the citation metadata of GeoDMS; on GitHub, the link _Cite this repository_ in the About panel of the repository page gives it as APA and BibTeX. Add the GeoDMS version you used to the citation, as it appears in the name of the installation folder, since results can differ between versions.
