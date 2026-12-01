@@ -97,7 +97,21 @@ RTC_CALL void       DMS_CONV DBG_WriteFatalLine(CharPtr line);
 // MUST be called on every thread that can throw: MSVC keeps the terminate handler PER THREAD, so an
 // install on the main thread alone leaves worker threads with the default handler (verified). The
 // portable_task_group workers call this themselves; RtcStreamLock covers the main thread.
+//
+// On Windows it also commits the first THREAD_STACK_COMMIT_SIZE bytes of the calling thread's stack.
+// Windows commits a stack page by page as the thread first reaches it, and under the commit limit of
+// a job object that commit can be refused, which Windows reports as a stack overflow (0xC00000FD).
+// A thread that has its allocation refused at that limit then dies in the throw of the
+// MemoryAllocFailure itself: dispatching the exception and unwinding to its handler take the stack
+// beyond what the thread had used before, a dozen KB down in a fresh tile worker (#1412).
 RTC_CALL void       DMS_CONV DBG_InstallFatalHandlers();
+
+// How much of its stack a thread commits when it starts, so that throwing and unwinding an exception
+// needs no new commit: room for the dispatch of an exception and the unwinding to its handler below
+// the depth at which a thread usually throws. It is charged to the commit of the process once per
+// thread (8 MB for a pool of 32 workers), and must stay well below the stack size that a thread
+// reserves (1 MB by default).
+constexpr unsigned THREAD_STACK_COMMIT_SIZE = 256 * 1024;
 
 // Report an exception that reached a boundary which must not throw: a noexcept function, a thread
 // function, a destructor. Call ONLY from inside a catch handler -- it re-raises with a bare `throw;`

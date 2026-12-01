@@ -86,8 +86,15 @@ struct PostLinker
 	}
 	~PostLinker()
 	{
-		fout << char(0);
-		hRefWithText(os, "copy-to-clipboard-as-tab-separated-values", buff.GetData());
+		// Writing the link allocates, and at a commit limit that allocation can be refused; a throw from
+		// a destructor ends the process in std::terminate (#1412). The link is a convenience: without it
+		// the statistics, and any error they report, are still there.
+		try
+		{
+			fout << char(0);
+			hRefWithText(os, "copy-to-clipboard-as-tab-separated-values", buff.GetData());
+		}
+		catch (...) {}
 	}
 
 	// adds a row to the clipboard payload only; it does not appear in the html output

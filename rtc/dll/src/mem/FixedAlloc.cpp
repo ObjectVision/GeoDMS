@@ -659,7 +659,17 @@ struct FreeStackAllocator
 
 		std::pair<BYTE_PTR, bool> result;
 		if (freeStack.empty())
+		{
+			// Giving a store back must not allocate: it runs in destructors, often while an exception
+			// unwinds, and at a commit limit a growing freeStack throws from the new handler and ends
+			// the process in std::terminate (#1412). So freeStack has room for every store this
+			// allocator owns, the ones handed out (objectCount) and the ones it holds, made here,
+			// before a new store is taken, where a refusal fails the allocation like any other.
+			SizeT nrOwnedStores = SizeT(objectCount) + freeStack.size() + 1;
+			if (freeStack.capacity() < nrOwnedStores)
+				freeStack.reserve(std::max<SizeT>(nrOwnedStores, 2 * freeStack.capacity()));
 			result = { inner.get_reserved_objectstore(), true }; // may refuse (MemoryAllocFailure): counted below, once a store is ours
+		}
 		else
 		{
 			assert(nr_deallocated <= freeStack.size());
@@ -810,6 +820,7 @@ struct FreeStackAllocator
 
 		objectCount--;
 		s_FreeStackLiveBytes.fetch_sub(inner.objectStoreSize, std::memory_order_relaxed);
+		assert(freeStack.size() < freeStack.capacity()); // reserved when the store was taken: no allocation here (#1412)
 		freeStack.emplace_back(ptr);
 		if (inner.objectStoreSize < VirtualAllocChunk::DECOMMIT_MIN_SIZE)
 		{
