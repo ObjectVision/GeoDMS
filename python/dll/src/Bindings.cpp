@@ -246,6 +246,36 @@ namespace py_geodms
 	static bool s_isShutDown = false;
 
 	//----------------------------------------------------------------------
+	// Data requests and meta-scripting (#1413)
+	//
+	// A calculation that a script asks for, by update(), hold(), statistics() or a reader, is a data request,
+	// as a view of the GUI or an item on the command line of GeoDmsRun is. The engine warns about an operator
+	// that is better not used in meta-scripting (#653), such as modus or nth_element_weighted, when it runs on
+	// the main thread inside a blocking action whose name does not start with '@'
+	// (DataController's MakeResult); GeoDmsRun runs all its work inside "@DmsRun main", and the GUI gives its
+	// data requests such names too. So the binding names the blocking action of each data request
+	// "@geodms::<method>". Before that action starts, the meta info of the item is determined outside it,
+	// as update_metainfo() does, so that meta-scripting that the item needs, such as a for_each whose items
+	// depend on data, still warns, as 'UpdateMetaInfo [[<item>]]'. A failure there is recorded on the item,
+	// and the data request that follows reports it.
+	//----------------------------------------------------------------------
+
+	void DetermineMetaInfoBeforeDataRequest(const TreeItem* item)
+	{
+		DMS_TreeItem_UpdateMetaInfo(item);
+	}
+
+	// DMS_TreeItem_Update opens a blocking action of its own, named "DMS_TreeItem_Update"; the outer one
+	// named here is the one the engine reads, as "@DmsRun main" is in GeoDmsRun.
+	void UpdateAsDataRequest(const TreeItem* item, CharPtr blockingAction)
+	{
+		assert(blockingAction && *blockingAction == '@');
+		DetermineMetaInfoBeforeDataRequest(item);
+		SuspendTrigger::FencedBlocker dataRequest(blockingAction);
+		DMS_TreeItem_Update(item);
+	}
+
+	//----------------------------------------------------------------------
 	// Held results (#1356)
 	//
 	// The data of a calculated item lives as long as the engine has an interest in the item. Each reader of
@@ -294,9 +324,10 @@ namespace py_geodms
 		void Calculate()
 		{
 			const TreeItem* item = Item();
+			DetermineMetaInfoBeforeDataRequest(item);
 			if (auto adi = AsDynamicDataItem(item))
 			{
-				PreparedDataReadLock lock(adi, "geodms::DataHandle");
+				PreparedDataReadLock lock(adi, "@geodms::hold");
 			}
 			else
 			{
@@ -998,7 +1029,7 @@ auto treeitem_is_template(const Wrapper& self) -> bool {
 template <typename Wrapper>
 auto treeitem_update(const Wrapper& self) -> bool {
 	auto item = self.Get();
-	DMS_TreeItem_Update(item.get());
+	py_geodms::UpdateAsDataRequest(item.get(), "@geodms::update");
 	return !item->WasFailed();
 }
 
@@ -1118,7 +1149,8 @@ auto dataitem_get_values_as_float_list(const Wrapper& self) -> std::vector<Float
 	SizeT n = unit_prepared_count(adi->GetAbstrDomainUnit());
 	std::vector<Float64> result(n);
 	if (n) {
-		PreparedDataReadLock dlr(adi, "geodms::get_values_as_float_list");
+		py_geodms::DetermineMetaInfoBeforeDataRequest(adi);
+		PreparedDataReadLock dlr(adi, "@geodms::get_values_as_float_list");
 		auto ado = adi->GetRefObj();
 		SizeT index = 0, len = n; Float64* ptr = result.data();
 		while (len) {
@@ -1138,7 +1170,8 @@ auto dataitem_get_values_as_int_list(const Wrapper& self) -> std::vector<Int32> 
 	SizeT n = unit_prepared_count(adi->GetAbstrDomainUnit());
 	std::vector<Int32> result(n);
 	if (n) {
-		PreparedDataReadLock dlr(adi, "geodms::get_values_as_int_list");
+		py_geodms::DetermineMetaInfoBeforeDataRequest(adi);
+		PreparedDataReadLock dlr(adi, "@geodms::get_values_as_int_list");
 		auto ado = adi->GetRefObj();
 		SizeT index = 0, len = n; Int32* ptr = result.data();
 		while (len) {
@@ -1170,7 +1203,8 @@ template <typename Wrapper>
 auto dataitem_get_value_as_float(const Wrapper& self, SizeT i) -> Float64 {
 	auto adi = self.Get();
 	SharedTreeItemInterestPtr ip(adi.get());
-	PreparedDataReadLock dlr(adi.get(), "geodms::get_value_as_float");
+	py_geodms::DetermineMetaInfoBeforeDataRequest(adi.get());
+	PreparedDataReadLock dlr(adi.get(), "@geodms::get_value_as_float");
 	auto ado = adi->GetRefObj();
 	check_index(adi.get(), ado.get(), i, "get_value_as_float");
 	return ado->GetValueAsFloat64(i);
@@ -1180,7 +1214,8 @@ template <typename Wrapper>
 auto dataitem_get_value_as_int(const Wrapper& self, SizeT i) -> Int32 {
 	auto adi = self.Get();
 	SharedTreeItemInterestPtr ip(adi.get());
-	PreparedDataReadLock dlr(adi.get(), "geodms::get_value_as_int");
+	py_geodms::DetermineMetaInfoBeforeDataRequest(adi.get());
+	PreparedDataReadLock dlr(adi.get(), "@geodms::get_value_as_int");
 	auto ado = adi->GetRefObj();
 	check_index(adi.get(), ado.get(), i, "get_value_as_int");
 	return ado->GetValueAsInt32(i);
@@ -1193,7 +1228,8 @@ template <typename Wrapper>
 auto dataitem_get_value_as_str(const Wrapper& self, SizeT i) -> std::string {
 	auto adi = self.Get();
 	SharedTreeItemInterestPtr ip(adi.get());
-	PreparedDataReadLock dlr(adi.get(), "geodms::get_value_as_str");
+	py_geodms::DetermineMetaInfoBeforeDataRequest(adi.get());
+	PreparedDataReadLock dlr(adi.get(), "@geodms::get_value_as_str");
 	auto ado = adi->GetRefObj();
 	check_index(adi.get(), ado.get(), i, "get_value_as_str");
 	GuiReadLock tileLock;
@@ -1544,7 +1580,7 @@ auto dataitem_statistics(const Wrapper& self) -> py::dict {
 	auto adiHolder = self.Get();
 	const AbstrDataItem* adi = adiHolder.get();
 	SharedTreeItemInterestPtr ip(adi); // the page is made of an item that holds an interest
-	DMS_TreeItem_Update(adi);
+	py_geodms::UpdateAsDataRequest(adi, "@geodms::statistics");
 	throw_if_failed(adi, "statistics");
 
 	vos_buffer_type page;

@@ -467,6 +467,32 @@ try:
         after = y.get_value_as_float(0)
         check(before == after == -499999.5, f"a calculation after release_free_memory() gives the same result ({before} and {after})")
 
+    # #1413: a calculation that a script asks for is a data request, as one on the command line of GeoDmsRun,
+    # and does not get the warning 'operator modus is not suitable for processing ...' that is meant for
+    # meta-scripting. Meta-scripting that an item needs still gets it, once, when its meta info is determined.
+    # Each request runs in a configuration of its own, so that it calculates /m itself.
+    def suitability_warnings(request):
+        with engine.load_config(config_file) as config:
+            root = config.root().find('/meta_scripting_check')
+            take_messages()  # what loading reported
+            result = request(root)
+            return result, [text for severity, text in take_messages() if 'is not suitable for processing' in text]
+
+    data_requests = {
+        'update()': (lambda root: root.find('a').update(), True),
+        'get_value_as_int()': (lambda root: root.find('m').asDataItem().get_value_as_int(0), 0),
+        'get_values_as_int_list()': (lambda root: root.find('a').asDataItem().get_values_as_int_list()[9], 3),
+        'statistics()': (lambda root: root.find('a').asDataItem().statistics().get('Count'), '10'),
+        'hold()': (lambda root: root.find('m').hold().release(), None),
+    }
+    for name, (request, expected) in data_requests.items():
+        result, warnings = suitability_warnings(request)
+        check(result == expected and warnings == [],
+              f"{name} of an item calculated with modus gives no meta-scripting warning (got {result!r}, {warnings})")
+    result, warnings = suitability_warnings(lambda root: root.find('meta/gen').update())
+    check(result and len(warnings) == 1 and 'UpdateMetaInfo' in warnings[0],
+          f"update() of items that meta-scripting with modus makes warns once, for the meta info (got {warnings})")
+
     # #1403: a message reaches the callback during the call that caused it. The callback writes to the
     # stderr of the process, so a child process runs the call, with its stdout and stderr in one pipe. The
     # call is update_metainfo() of a broken item, which reports the error without raising, and whose C
