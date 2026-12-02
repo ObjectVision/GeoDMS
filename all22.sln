@@ -437,6 +437,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "testcases", "testcases", "{
 		testcases\oper_cumulate_overflow_neg.dms = testcases\oper_cumulate_overflow_neg.dms
 		testcases\oper_district.dms = testcases\oper_district.dms
 		testcases\oper_district_neg.dms = testcases\oper_district_neg.dms
+		testcases\oper_district_strips.dms = testcases\oper_district_strips.dms
 		testcases\oper_district_uint8_full_neg.dms = testcases\oper_district_uint8_full_neg.dms
 		testcases\oper_district_uint8_max.dms = testcases\oper_district_uint8_max.dms
 		testcases\oper_dms_buffer.dms = testcases\oper_dms_buffer.dms

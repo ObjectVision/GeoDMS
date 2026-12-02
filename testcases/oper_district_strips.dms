@@ -1,0 +1,36 @@
+// #1417: district, district_4 and district_8 cut each row into runs of equal values, label strips of
+// rows of at least 2^20 cells in parallel and then join the runs on both sides of each strip border.
+// This grid of 2.2 million cells has two strips, and every pattern crosses the border between them.
+// The expected counts come from an independent labelling with union-find over the cells (in Python).
+// Expected: exit 0 on /checks.
+container oper_district_strips
+{
+	unit<spoint> grid := range(point_xy(0s, 0s), point_xy(1000s, 2200s));
+
+	attribute<uint32> r    (grid) := uint32(pointrow(id(grid)));
+	attribute<uint32> c    (grid) := uint32(pointcol(id(grid)));
+	attribute<uint32> cell (grid) := r * 1000 + c;
+
+	// every even row, joined alternately at its right and its left end: one district of TRUE cells over all rows
+	attribute<bool> snake  (grid) := r % 2 == 0 || (r % 4 == 1 && c == 999) || (r % 4 == 3 && c == 0);
+	// a staircase whose cells touch only diagonally: district_8 joins it into lines of 1000 cells, district_4 does not
+	attribute<bool> stairs (grid) := c == r % 1000;
+
+	unit<uint32> snake4  := district_4(snake)  { attribute<uint32> size := pcount(Districts); attribute<uint32> first := min(cell, Districts); }
+	unit<uint32> snake8  := district_8(snake)  { attribute<uint32> size := pcount(Districts); attribute<uint32> first := min(cell, Districts); }
+	unit<uint32> stairs4 := district  (stairs) { attribute<uint32> size := pcount(Districts); attribute<uint32> first := min(cell, Districts); }
+	unit<uint32> stairs8 := district_8(stairs) { attribute<uint32> size := pcount(Districts); attribute<uint32> first := min(cell, Districts); }
+
+	container checks
+	{
+		parameter<bool> snake4_ok  := #snake4  == 1101 && max(snake4/size)  == 1101100, IntegrityCheck = "snake4_ok == true";
+		parameter<bool> snake8_ok  := #snake8  == 1101 && max(snake8/size)  == 1101100, IntegrityCheck = "snake8_ok == true";
+		parameter<bool> stairs4_ok := #stairs4 == 2204,                                  IntegrityCheck = "stairs4_ok == true";
+		parameter<bool> stairs8_ok := #stairs8 == 4    && max(stairs8/size) == 2197800, IntegrityCheck = "stairs8_ok == true";
+
+		// districts are numbered in the row-major order of their first cell
+		parameter<bool> snake4_order  := all(snake4/first == sort(snake4/first)), IntegrityCheck = "snake4_order == true";
+		parameter<bool> stairs4_order := all(stairs4/first == sort(stairs4/first)), IntegrityCheck = "stairs4_order == true";
+		parameter<bool> stairs8_order := all(stairs8/first == sort(stairs8/first)), IntegrityCheck = "stairs8_order == true";
+	}
+}

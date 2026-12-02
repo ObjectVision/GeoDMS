@@ -15,6 +15,7 @@
 #include "vt/Conversions.h"
 #include "geom/Point.h"
 #include "mci/CompositeCast.h"
+#include "ptr/OwningPtrSizedArray.h"
 #include "ser/AsString.h"
 
 #include "Param.h"
@@ -23,6 +24,194 @@
 #include "Unit.h"
 #include "UnitClass.h"
 #include "DataArrayValue.h"
+
+// *****************************************************************************
+//											Districting
+// *****************************************************************************
+//
+// A district is a maximal set of cells with the same defined value that are connected through their
+// 4 neighbours, or through their 8 neighbours when rule8 is set. Districts are numbered from 0 in the
+// row-major order of their first cell; cells with an undefined value get no district.
+//
+// Each row is cut into runs: maximal sequences of cells with the same value. Runs of adjacent rows
+// that have the same value and touch (overlapping columns, or with rule8 also diagonally) are joined
+// with union-find. Strips of rows are labelled in parallel, after which the runs on both sides of each
+// strip border are joined. A root is always the run with the lowest index of its set, so that a final
+// pass over the runs in row-major order meets each district at its first cell, as the earlier flood
+// fill did, and numbers it there.
+
+namespace {
+
+	// the grid is split into strips of rows of at least this many cells, which are labelled as parallel tasks
+	constexpr SizeT DISTRICT_MIN_CELLS_PER_STRIP = SizeT(1) << 20;
+
+	template <typename RunIndex>
+	RunIndex FindRootRun(RunIndex* parent, RunIndex i)
+	{
+		while (parent[i] != i)
+		{
+			parent[i] = parent[parent[i]]; // path halving; keeps parent[i] <= i
+			i = parent[i];
+		}
+		return i;
+	}
+
+	template <typename RunIndex>
+	void UniteRuns(RunIndex* parent, RunIndex a, RunIndex b)
+	{
+		a = FindRootRun(parent, a);
+		b = FindRootRun(parent, b);
+		if (a < b)
+			parent[b] = a;
+		else if (b < a)
+			parent[a] = b;
+	}
+
+	template <typename T, typename D, typename RunIndex>
+	D DistrictingImpl(UGrid<const T> input, UGrid<D> output, bool rule8)
+	{
+		const UCoordType nrRows = input.GetSize().Row();
+		const UCoordType nrCols = input.GetSize().Col();
+		assert(nrRows > 0 && nrCols > 0);
+
+		const auto inputData = input.GetDataPtr();
+		const auto outputData = output.GetDataPtr();
+		auto value = [inputData, nrCols](UCoordType row, UCoordType col) -> T { return inputData[SizeT(row) * nrCols + col]; };
+
+		const SizeT nrCells = SizeT(nrRows) * nrCols;
+		const SizeT nrStrips = std::max<SizeT>(1, std::min<SizeT>(nrRows, nrCells / DISTRICT_MIN_CELLS_PER_STRIP));
+		auto stripFirstRow = [nrRows, nrStrips](SizeT s) -> UCoordType { return UCoordType(s * nrRows / nrStrips); };
+
+		// count the runs of each row
+		std::vector<SizeT> rowRunStart(SizeT(nrRows) + 1, 0);
+		parallel_for<SizeT>(nrStrips, [&](SizeT s)
+			{
+				for (UCoordType row = stripFirstRow(s), rowEnd = stripFirstRow(s + 1); row != rowEnd; ++row)
+				{
+					SizeT nrRuns = 1;
+					T prev = value(row, 0);
+					for (UCoordType col = 1; col != nrCols; ++col)
+					{
+						T curr = value(row, col);
+						if (curr != prev)
+						{
+							++nrRuns;
+							prev = curr;
+						}
+					}
+					rowRunStart[SizeT(row) + 1] = nrRuns;
+				}
+			});
+		for (SizeT row = 0; row != nrRows; ++row)
+			rowRunStart[row + 1] += rowRunStart[row];
+		const SizeT nrRuns = rowRunStart[nrRows];
+
+		OwningPtrSizedArray<UCoordType> runFirstCol(nrRuns, dont_initialize MG_DEBUG_ALLOCATOR_SRC("district: runFirstCol"));
+		OwningPtrSizedArray<RunIndex>   runParent  (nrRuns, dont_initialize MG_DEBUG_ALLOCATOR_SRC("district: runParent"));
+		const auto firstCol = runFirstCol.begin();
+		const auto parent   = runParent.begin();
+
+		auto runEndCol = [&](SizeT run, SizeT rowRunEnd) -> SizeT { return run + 1 < rowRunEnd ? firstCol[run + 1] : nrCols; };
+
+		// joins the runs of row-1 and row that have the same defined value and touch
+		const SizeT diagonal = rule8 ? 1 : 0;
+		auto joinWithRowAbove = [&](UCoordType row)
+			{
+				assert(row > 0);
+				SizeT a = rowRunStart[row - 1], aEnd = rowRunStart[row], bEnd = rowRunStart[SizeT(row) + 1];
+				for (SizeT b = aEnd; b != bEnd; ++b)
+				{
+					SizeT bFirst = firstCol[b], bEndCol = runEndCol(b, bEnd);
+					T bValue = value(row, bFirst);
+					if (!IsBitValueOrDefined(bValue))
+						continue;
+					while (runEndCol(a, aEnd) + diagonal <= bFirst) // the last run of a row ends at nrCols, so a stays below aEnd
+						++a;
+					for (SizeT j = a; j != aEnd && firstCol[j] < bEndCol + diagonal; ++j)
+						if (value(row - 1, firstCol[j]) == bValue)
+							UniteRuns<RunIndex>(parent, RunIndex(j), RunIndex(b));
+				}
+			};
+
+		// label the runs of each strip; a task writes only the runs of its own rows
+		parallel_for<SizeT>(nrStrips, [&](SizeT s)
+			{
+				UCoordType firstRow = stripFirstRow(s), rowEnd = stripFirstRow(s + 1);
+				for (UCoordType row = firstRow; row != rowEnd; ++row)
+				{
+					SizeT run = rowRunStart[row];
+					firstCol[run] = 0;
+					parent[run] = RunIndex(run);
+					T prev = value(row, 0);
+					for (UCoordType col = 1; col != nrCols; ++col)
+					{
+						T curr = value(row, col);
+						if (curr != prev)
+						{
+							++run;
+							firstCol[run] = col;
+							parent[run] = RunIndex(run);
+							prev = curr;
+						}
+					}
+					assert(run + 1 == rowRunStart[SizeT(row) + 1]);
+					if (row != firstRow)
+						joinWithRowAbove(row);
+				}
+			});
+
+		// join the strips
+		for (SizeT s = 1; s < nrStrips; ++s)
+			joinWithRowAbove(stripFirstRow(s));
+
+		// number the districts in the order of their first run; parent[run] <= run, and every run before
+		// this one already holds its district number
+		SizeT nrDistricts = 0;
+		for (UCoordType row = 0; row != nrRows; ++row)
+			for (SizeT run = rowRunStart[row], runEnd = rowRunStart[SizeT(row) + 1]; run != runEnd; ++run)
+			{
+				if (!IsBitValueOrDefined(value(row, firstCol[run])))
+					continue;
+				RunIndex p = parent[run];
+				if (p == run)
+				{
+					// the id after the largest one is the null value (255 for uint8)
+					if (nrDistricts > SizeT(MAX_VALUE(D)))
+						throwErrorF("district", "number of found districts exceeds the maximum of the chosen district operator that stores only {} bytes per cell", sizeof(D));
+					parent[run] = RunIndex(nrDistricts++);
+				}
+				else
+					parent[run] = parent[p];
+			}
+
+		// write the district number of each run into its cells
+		parallel_for<SizeT>(nrStrips, [&](SizeT s)
+			{
+				for (UCoordType row = stripFirstRow(s), rowEnd = stripFirstRow(s + 1); row != rowEnd; ++row)
+				{
+					auto rowOutput = outputData + SizeT(row) * nrCols;
+					for (SizeT run = rowRunStart[row], runEnd = rowRunStart[SizeT(row) + 1]; run != runEnd; ++run)
+					{
+						SizeT first = firstCol[run], last = runEndCol(run, runEnd);
+						if (IsBitValueOrDefined(value(row, first)))
+							std::fill(rowOutput + first, rowOutput + last, D(parent[run]));
+						else
+							fast_undefine(rowOutput + first, rowOutput + last);
+					}
+				}
+			});
+		return D(nrDistricts);
+	}
+
+	template <typename T, typename D>
+	D Districting(UGrid<const T> input, UGrid<D> output, bool rule8)
+	{
+		assert(input.GetSize() == output.GetSize());
+		if (input.size() < SizeT(MAX_VALUE(UInt32)))
+			return DistrictingImpl<T, D, UInt32>(input, output, rule8);
+		return DistrictingImpl<T, D, UInt64>(input, output, rule8);
+	}
+}
 
 // *****************************************************************************
 //											DistrictOperator

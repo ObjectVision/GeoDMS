@@ -97,14 +97,14 @@ struct Districter : SpatialAnalyzer<T>
 		: SpatialAnalyzer<T>(input)
 	{}
 
-	D GetDistricts(UGrid<D> output, bool rule8);
+	// flood fill of the one district that contains seedPoint, for the selection by district in a map view;
+	// the district operators label all districts of a grid with Districting() in OperDistrict.cpp
 	void GetDistrict(DistrDataPtr output, UGridPoint seedPoint, UGridRect& resRect); // only for T==Bool?
 
 private:
 	void ConsiderPoint(DistrDataPtr output, UGridPoint seedPoint, D districtId, DataGridValType val, std::vector<IGridPoint>& stack);
 	void GetDistrict  (DistrDataPtr output, UGridPoint seedPoint, D districtId, bool rule8);
 	void SetDistrictId(DistrDataPtr output, SizeT pos, D districtId);
-	bool FindFirstNotProcessedPoint(UGridPoint& foundPoint);
 
 	UGridRect       m_ResRect;
 	DistrSelVecType m_Processed;
@@ -173,21 +173,6 @@ void Districter<T, D>::ConsiderPoint(DistrDataPtr output, UGridPoint seedPoint, 
 }
 
 template <typename T, typename D>
-bool Districter<T, D>::FindFirstNotProcessedPoint(UGridPoint& point)
-{
-	typename sequence_traits<T>::const_pointer inputData = this->m_Input.GetDataPtr();
-	auto pos = this->Pos(point);
-	auto end = this->GridSize();
-	assert(pos < end);
-	while (Bool(m_Processed[pos]) || !IsDefined(inputData[pos]))
-		if (++pos == end)
-			return false;
-	assert(pos < end);
-	point = this->GetPoint(pos);
-	return true;
-}
-
-template <typename T, typename D>
 void Districter<T, D>::GetDistrict(DistrDataPtr output, UGridPoint seedPoint, D districtId, bool rule8)
 {
 	assert(IsStrictlyLower(seedPoint, this->m_Input.GetSize()));
@@ -236,39 +221,7 @@ void Districter<T, D>::GetDistrict(DistrDataPtr output, UGridPoint seedPoint, UG
 	resRect = m_ResRect;
 }
 
-template <typename T, typename D>
-D Districter<T, D>::GetDistricts(UGrid<D> output, bool rule8)
-{
-	assert(this->m_Input.GetSize() == output.GetSize()); // PRECONDITION;
-
-	auto point = UGridPoint(0, 0);
-
-	fast_undefine(output.begin(), output.end());
-
-	m_Processed = DistrSelVecType(this->GridSize(), false MG_DEBUG_ALLOCATOR_SRC("GetDistricts"));
-	//	vector_zero_n(m_Processed, GridSize());
-	
-	D resNrDistricts = 0;
-	for (; FindFirstNotProcessedPoint(point); ++resNrDistricts)
-	{
-		// test before labelling: the id after the largest one is the null value (255 for uint8), so the
-		// wrap to 0 that was tested for came one district late, and exactly 2^bits districts gave an
-		// empty unit while the cells carried ids up to the null
-		if (resNrDistricts > MAX_VALUE(D))
-			throwErrorF("district", "number of found districts exceeds the maximum of the chosen district operator that stores only {} bytes per cell", sizeof(D));
-
-		GetDistrict(output.GetDataPtr(), point, resNrDistricts, rule8);
-	}
-	return resNrDistricts;
-}
-
 //==================================================== dispatching functions
-
-template <typename ZoneType, typename ResultType>
-ResultType Districting(UGrid<const ZoneType> input, UGrid<ResultType> output, bool rule8)
-{ 
-	return Districter<ZoneType, ResultType>(input).GetDistricts(output, rule8);
-}
 
 template <typename ZoneType>
 void Diversity(UGrid<const ZoneType> input, Range<ZoneType> valuesRange, RadiusType radius, bool isCircle, UGrid<ZoneType> divOutput)
