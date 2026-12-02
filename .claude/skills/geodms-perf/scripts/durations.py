@@ -6,7 +6,7 @@
 #
 # usage: python durations.py <folder> [<folder> ...]
 #   <folder>  a full.py result folder, e.g. 20_22_0_m, looked up in the results base of machine_paths.py
-#             and then in its parent, where OVSRV10 keeps a round moved aside (_aside_<label>_<date>), or an
+#             and then in its parent, where the development machine keeps a round moved aside (_aside_<label>_<date>), or an
 #             absolute path; the experiment logs are in its log/ subfolder
 import sys, os, re, glob
 from datetime import datetime

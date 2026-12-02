@@ -59,4 +59,7 @@ todo*.txt
 
 analyze_*.warnings.log
 analyze.log
+
+# A developer's own notes of debugger command lines; they name local folders, so they stay local.
+DebugSettings.txt
 /.claude/skills/geodms-perf/scripts/__pycache__/machine_paths.cpython-313.pyc

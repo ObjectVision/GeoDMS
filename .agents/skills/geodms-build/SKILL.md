@@ -7,10 +7,11 @@ description: Compiling GeoDMS on this shared working tree and running the per-ch
 
 AGENTS.md holds the policy: build only through the committed solution or presets, never a
 single project, never an improvised script. This skill is the operational side of that policy
-on this machine, where `C:\dev\GeoDMS_2026` is one tree used at the same time by the user in
-Visual Studio and by other agent sessions, all writing to the same `bin\<Config>\x64`.
+on the development machine, where `<repo>` (AGENTS.md, Machines and folders) is one tree used at
+the same time by the user in Visual Studio and by other agent sessions, all writing to the same
+`bin\<Config>\x64`.
 
-## Build in `C:\dev\GeoDMS_2026`, NEVER inside a worktree
+## Build in the main checkout `<repo>`, NEVER inside a worktree
 
 A session may be started in a git worktree, a checkout of its own (Claude Code puts them under
 `.claude\worktrees\<name>\`; other agents elsewhere). **Never build or
@@ -22,7 +23,7 @@ throwaway folder, while the real tree sits provisioned next door. There is also 
 run out of the main checkout's.
 
 So when the edits are in a worktree and they need compiling, do not build; carry them into
-`C:\dev\GeoDMS_2026` first (`git diff > patch` + `git apply`, or merge the branch), after checking
+the main checkout first (`git diff > patch` + `git apply`, or merge the branch), after checking
 the tree is quiet as below. Say so rather than building where you stand.
 
 ## Before you build: ask, then check that the tree is quiet
@@ -72,10 +73,10 @@ report results gathered while another build was running; rerun once the tree is 
 ## The one incremental build
 
 ```powershell
-Set-Location C:\dev\GeoDMS_2026
+Set-Location <repo>
 $msbuild = "C:\Program Files\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\amd64\MSBuild.exe"
-& $msbuild C:\dev\GeoDMS_2026\all22.sln -p:Configuration=Release -p:Platform=x64 -nologo -m -nr:false -v:minimal `
-  > C:\dev\GeoDMS_2026\scratch\build_<topic>.log 2>&1
+& $msbuild <repo>\all22.sln -p:Configuration=Release -p:Platform=x64 -nologo -m -nr:false -v:minimal `
+  > <repo>\scratch\build_<topic>.log 2>&1
 ```
 
 - VS18 (`\18\`) only. The VS2022 msbuild on this machine fails with MSB8020 on toolset v145.
@@ -119,7 +120,7 @@ and no `GeoDmsRun`, `cdb` or `WerFault` of yours parked on a dialog (see geodms-
   see geodms-release.
 - Building or testing from a worktree checkout (`.claude\worktrees\<name>\` or any other), whatever the tool. See the
   top of this skill: an unprovisioned tree makes vcpkg rebuild the world into a throwaway
-  folder. Move the change to `C:\dev\GeoDMS_2026` and build there.
+  folder. Move the change to the main checkout and build there.
 
 If the build cannot be run exactly this way, stop and ask.
 
@@ -140,7 +141,7 @@ If the build cannot be run exactly this way, stop and ask.
   `build\windows-x64-<config>\bin`, which the `TestCMake*Unit.bat` launchers test, so a `.c`
   build leaves `bin\Release\x64` alone. The setup script only configures when
   `CMakeCache.txt` is absent; a `CMakeLists.txt` edit forces the reconfigure.
-- Linux: from WSL, `cd /mnt/c/dev/GeoDMS_2026`, presets `linux-x64-release` / `-debug`, same
+- Linux: from WSL, `cd` to `<repo>` under `/mnt/c/`, presets `linux-x64-release` / `-debug`, same
   tree, no separate checkout. A file that WSL claims is missing over 9p may exist; verify
   from the Windows side before concluding anything. The preset `linux-x64-ubsan` is the
   release build with gcc's undefined-behaviour checks (`-fsanitize=undefined -g` on the
@@ -177,7 +178,7 @@ If the build cannot be run exactly this way, stop and ask.
 | 0 | a headless `GeoDmsRun` probe with `@statistics` or an IntegrityCheck (geodms-debug) | seconds | the one thing you changed, on the data |
 | 1 | `testcases\run_testcases.bat`; on Linux its twin `testcases/run_testcases.sh` | minutes, offline | the typed-function battery, ~600 configs, positives exit 0, `_neg` exit nonzero with the message of their `// EXPECT-FAILURE:` lines, exit 3 and a guard limit always fail |
 | 2 | `batch\TestReleaseUnit.bat` / `TestDebugUnit.bat` (`.m`), `TestCMakeReleaseUnit.bat` / `TestCMakeDebugUnit.bat` (`.c`), `TestGlobioReleaseUnit.bat` / `TestGlobioDebugUnit.bat` (`.g`), `TestLinuxReleaseUnit.sh` / `TestLinuxDebugUnit.sh` (`.l`) | 5 to 15 min | the `tst` unit suite, plus tier 1 and (`.m`, `.g`) the XML and DMS round trips over its configurations (the DMS one also requires the `// EXPECT-DUMP:` fragments of a case in its dump), plus (Release) the shipped-content test |
-| 3 | `python full.py -version <installed>` in `C:\dev\tst\batch` | hours | the project regressions; the only thing that trips threading, stack-pressure and meta-thread bugs |
+| 3 | `python full.py -version <installed>` in `%TstDir%\batch` | hours | the project regressions; the only thing that trips threading, stack-pressure and meta-thread bugs |
 
 Rules per tier:
 
@@ -233,7 +234,7 @@ Rules per tier:
   `unit.bat` call), exits 1 when no new aggregate appeared and 2 when the new aggregate lists
   a failing test, a line with `FAILED` or `not OK` in it; the launcher prints which of the
   two it was and exits 1 for either. The verdict is the aggregate
-  `C:\LocalData\GeoDMSTestResults\unit\v<selector>.<flavour>_<stamp>.txt` (`vR64.off_`,
+  `%LocalDataDir%\GeoDMSTestResults\unit\v<selector>.<flavour>_<stamp>.txt` (`vR64.off_`,
   `vGR64.g_`, `v20.19.1.g_`): it lists only failures, plus two `python ... OK` lines and one
   `shipped examples\testcases battery OK` line (the battery run from the build under test).
   A configuration's own test log words a failure as `... result: not OK`, and until
@@ -253,7 +254,7 @@ Rules per tier:
   a copy of the output folder on the Linux file system; it needs the
   network and the memory it names at its top, and fails without either. Both may be run by
   hand against an existing output folder; the third argument names the folder in which the
-  temporary `SourceDataDir` is made (`%TEMP%`, `/tmp` by default). On OVSRV10 on
+  temporary `SourceDataDir` is made (`%TEMP%`, `/tmp` by default). On the development machine on
   2026-11-17 the grid_to_polygon step, download included, took 12 s on Windows and 18 to 19 s
   in WSL, with a peak of about 12 GB on both. The `shipped_*.dms` cases read
   `library\` and `examples\` from the output folder, so an edit there is green only after
@@ -264,7 +265,7 @@ Rules per tier:
   user's profile, launch from a scheduled task so the run survives this session and the
   agent app's self-update, never set `PYTHONUTF8`, quote `set "VAR=value"` in cmd
   one-liners, and resume an aborted round with a bare `-version` (a `-tests` argument wipes
-  the caches). `C:\dev\tst\CLAUDE.md` has the rest.
+  the caches). `%TstDir%\CLAUDE.md` has the rest.
 - Why only tier 3 finds a thread, stack or meta-thread bug: the configurations of the lower
   tiers are small, with shallow supplier chains. `TreeItem::UpdateMetaInfo` and
   `TreeItem::SuspendibleUpdate` (`rtc/dll/src/tic/TreeItemMetaInfo.cpp`) move their work to a

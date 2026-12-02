@@ -114,7 +114,7 @@ $lines = New-Object System.Collections.Generic.List[string]
 $lines.Add("# $(Split-Path -Leaf $Root) - Lines of Code")
 $lines.Add("")
 $lines.Add("_Generated: $date_")
-$lines.Add("_Workspace: $Root (excludes vcpkg trees, bin/obj/build, .vs, .git, LOC)_")
+$lines.Add("_Workspace: $(Split-Path -Leaf $Root) (excludes vcpkg trees, bin/obj/build, .vs, .git, LOC)_")
 $lines.Add("")
 $lines.Add("| Extension | Files | LOC | SLOC |")
 $lines.Add("|---|---:|---:|---:|")

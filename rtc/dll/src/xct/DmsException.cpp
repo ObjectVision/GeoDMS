@@ -673,9 +673,11 @@ unsigned int GetLastExceptionCode()
 // exception filter installed below.
 //
 // The rules below all follow from "the process is already broken":
-// - the crash path allocates, looks up and converts nothing: the folder is captured at startup,
-//   the writer thread and its events are created at startup, and the file name is formatted
-//   into a static buffer. The heap may be the very thing that broke;
+// - the faulting thread allocates, looks up and converts nothing: the folder is captured at
+//   startup, the writer thread and its events are created at startup, and the file name is
+//   formatted into a static buffer. The heap may be the very thing that broke. The writer cannot
+//   avoid the heap: CreateDirectoryW, CreateFileW and MiniDumpWriteDump all allocate from it, so
+//   the faulting thread waits only briefly for the file to be open (s_CrashDumpState, #1410);
 // - the dump is written by that separate, parked thread, on a stack of its own. That is what
 //   makes EXCEPTION_STACK_OVERFLOW dumpable at all: the filter runs on the stack that is already
 //   exhausted, with about a page to spare, where MiniDumpWriteDump would fault again, and the
@@ -703,8 +705,22 @@ namespace { // crash dump state; all of it prepared by InitCrashDumpSupport whil
 
 	HANDLE s_CrashDumpThread    = nullptr;
 	HANDLE s_CrashDumpRequested = nullptr; // set once, by the faulting thread
+	HANDLE s_CrashDumpOpened    = nullptr; // set once, by the writer thread, when its dump file is open
 	HANDLE s_CrashDumpDone      = nullptr; // set once, by the writer thread, dump or no dump
 	HANDLE s_CrashDumpFile      = INVALID_HANDLE_VALUE;
+
+	// The writer's first calls, CreateDirectoryW and CreateFileW, allocate from the process heap, and so
+	// does MiniDumpWriteDump. When the thread that faulted holds the lock of that heap, as one that faulted
+	// inside RtlFreeHeap does, the writer waits for that lock while that thread waits for the writer
+	// (#1410). So the faulting thread waits for the dump in two steps: first, briefly, for the dump file to
+	// be open, which proves that the heap lock could be taken; only then for the dump itself. Whichever of
+	// the two threads moves s_CrashDumpState first decides whether a dump is still wanted, so that a writer
+	// that gets the heap lock after the faulting thread has given up leaves no file behind.
+	constexpr DWORD CRASH_DUMP_OPEN_TIMEOUT_MS  =  10000; // the dump file is open: folder and file made with the heap lock taken
+	constexpr DWORD CRASH_DUMP_WRITE_TIMEOUT_MS = 120000; // the dump is written: a crash path that never ends is worse than one without a dump
+
+	enum CrashDumpState : LONG { CDS_Requested, CDS_Opened, CDS_Abandoned };
+	LONG s_CrashDumpState = CDS_Requested;
 
 	LPTOP_LEVEL_EXCEPTION_FILTER s_PrevUnhandledExceptionFilter = nullptr;
 
@@ -735,6 +751,17 @@ namespace { // crash dump state; all of it prepared by InitCrashDumpSupport whil
 		s_CrashDumpFile = CreateFileW(s_CrashDumpPathW, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
 		if (s_CrashDumpFile == INVALID_HANDLE_VALUE)
 			return;
+
+		if (InterlockedCompareExchange(&s_CrashDumpState, CDS_Opened, CDS_Requested) != CDS_Requested)
+		{
+			// the faulting thread stopped waiting before the file was open, and the process is on its way out
+			CloseHandle(s_CrashDumpFile);
+			s_CrashDumpFile = INVALID_HANDLE_VALUE;
+			DeleteFileW(s_CrashDumpPathW);
+			return;
+		}
+		if (s_CrashDumpOpened)
+			SetEvent(s_CrashDumpOpened);
 
 		MINIDUMP_EXCEPTION_INFORMATION mei = { req.threadId, req.pExp, FALSE }; // FALSE: pExp is in this process
 		auto dumpType = MINIDUMP_TYPE(MiniDumpNormal
@@ -789,13 +816,17 @@ namespace { // crash dump state; all of it prepared by InitCrashDumpSupport whil
 		s_CrashDumpRequest = CrashDumpRequest{ code, pExp, GetCurrentThreadId() };
 
 		// Hand the request to the parked writer and wait for it, so that the faulting thread sits
-		// here in the filter, its frames intact, until the dump has them. Bounded, and satisfied by
-		// the writer ending as well: a crash path that never ends is worse than one without a dump.
+		// here in the filter, its frames intact, until the dump has them. Bounded, in the two steps
+		// that s_CrashDumpState describes, and satisfied by the writer ending as well.
 		if (s_CrashDumpThread)
 		{
 			SetEvent(s_CrashDumpRequested);
+			HANDLE openedOrDoneOrGone[3] = { s_CrashDumpOpened, s_CrashDumpDone, s_CrashDumpThread };
+			WaitForMultipleObjects(3, openedOrDoneOrGone, FALSE, CRASH_DUMP_OPEN_TIMEOUT_MS);
+			if (InterlockedCompareExchange(&s_CrashDumpState, CDS_Abandoned, CDS_Requested) == CDS_Requested)
+				return; // the writer did not get its file open in time: most likely it waits for a heap lock that this thread holds
 			HANDLE doneOrGone[2] = { s_CrashDumpDone, s_CrashDumpThread };
-			WaitForMultipleObjects(2, doneOrGone, FALSE, 120000);
+			WaitForMultipleObjects(2, doneOrGone, FALSE, CRASH_DUMP_WRITE_TIMEOUT_MS);
 		}
 		else if (code != EXCEPTION_STACK_OVERFLOW)
 			WriteCrashDumpImpl(s_CrashDumpRequest); // no writer thread: from here is better than not at all, except on a stack that is already gone
@@ -845,9 +876,12 @@ RTC_CALL void InitCrashDumpSupport()
 			*p = L'\\';
 
 	s_CrashDumpRequested = CreateEventW(nullptr, TRUE, FALSE, nullptr); // manual reset: each is set once, for the one dump
+	s_CrashDumpOpened    = CreateEventW(nullptr, TRUE, FALSE, nullptr);
 	s_CrashDumpDone      = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-	if (s_CrashDumpRequested && s_CrashDumpDone)
-		s_CrashDumpThread = CreateThread(nullptr, 0, CrashDumpThreadFunc, nullptr, 0, nullptr);
+	if (s_CrashDumpRequested && s_CrashDumpOpened && s_CrashDumpDone)
+		// the stack size given here is committed at once: MiniDumpWriteDump needs stack, and at the commit
+		// limit of a job object it could not grow it (#1412)
+		s_CrashDumpThread = CreateThread(nullptr, THREAD_STACK_COMMIT_SIZE, CrashDumpThreadFunc, nullptr, 0, nullptr);
 	if (s_CrashDumpThread)
 	{
 		// named, so that it can be told apart in a debugger and in the dump itself; resolved at run time

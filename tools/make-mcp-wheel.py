@@ -3,8 +3,8 @@
 
 """Make the wheel of the GeoDMS MCP server, geodms_mcp-<version>-py3-none-any.whl (#1356).
 
-The server is pure Python (python/mcp/geodms_mcp) and runs the GeoDmsRun of an installed GeoDMS, so
-its wheel holds no engine and fits every platform. The name, the dependencies and the rest of the
+The server is pure Python (python/mcp/geodms_mcp) and runs an installed GeoDMS, through its GeoDmsRun
+and the geodms module beside it, so its wheel holds no engine and fits every platform. The name, the dependencies and the rest of the
 metadata come from python/mcp/pyproject.toml, the long description from python/mcp/README.md and the
 version from rtc/dll/src/RtcVersionNumbers.h, the version of the GeoDMS that the server is meant to
 run; the wheel gets a geodms_mcp/_version.py that says it.

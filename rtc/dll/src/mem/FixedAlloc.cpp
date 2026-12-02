@@ -343,6 +343,21 @@ struct VirtualAllocChunk
 #endif
 	}
 
+	// The same for ReleaseFreeStackMemory, which hands the store back on Linux as well: there
+	// MADV_DONTNEED drops the pages of the private anonymous mapping at once, the range stays
+	// readable and writable, and its next touch reads zero pages, which is all that a fresh store
+	// promises. The pressure drain keeps the posture of decommit_free_store on Linux.
+	static void release_free_store(BYTE_PTR objectPtr, object_size_t objectStoreSize)
+	{
+#if defined(WIN32)
+		decommit_free_store(objectPtr, objectStoreSize);
+#else
+		assert(std::popcount(objectStoreSize) == 1);
+		VmSysCallScope scope(s_DrainCount, s_DrainTicks);
+		madvise(objectPtr, objectStoreSize, MADV_DONTNEED);
+#endif
+	}
+
 private:
 	BYTE_PTR chunkPtr;
 	SizeT chunkSize;
@@ -618,6 +633,13 @@ struct FreeStackAllocator
 	// stack cold at the BACK, so for those classes nr_deallocated stays 0 and the existing
 	// recommit() covers reuse.
 	objectstore_count_t nr_deallocated = 0;
+#if !defined(WIN32)
+	// On Linux the drain step leaves the stores it counts as drained resident (decommit_free_store),
+	// so the cold prefix has two parts: freeStack[0 .. nr_released) was handed back by
+	// ReleaseFreeStackMemory, freeStack[nr_released .. nr_deallocated) is still resident. INVARIANT:
+	// nr_released <= nr_deallocated, kept by the pop, the only mutation that shrinks the prefix.
+	objectstore_count_t nr_released = 0;
+#endif
 	// ONE mutex for all FreeStackAllocators (user ruling 2026-08-03): allocation traffic is
 	// block-size correlated -- a workload hammers one or two classes at a time, so the per-class
 	// striping this replaces mostly serialized the same hot class anyway -- and a single lock is
@@ -637,7 +659,17 @@ struct FreeStackAllocator
 
 		std::pair<BYTE_PTR, bool> result;
 		if (freeStack.empty())
+		{
+			// Giving a store back must not allocate: it runs in destructors, often while an exception
+			// unwinds, and at a commit limit a growing freeStack throws from the new handler and ends
+			// the process in std::terminate (#1412). So freeStack has room for every store this
+			// allocator owns, the ones handed out (objectCount) and the ones it holds, made here,
+			// before a new store is taken, where a refusal fails the allocation like any other.
+			SizeT nrOwnedStores = SizeT(objectCount) + freeStack.size() + 1;
+			if (freeStack.capacity() < nrOwnedStores)
+				freeStack.reserve(std::max<SizeT>(nrOwnedStores, 2 * freeStack.capacity()));
 			result = { inner.get_reserved_objectstore(), true }; // may refuse (MemoryAllocFailure): counted below, once a store is ours
+		}
 		else
 		{
 			assert(nr_deallocated <= freeStack.size());
@@ -647,7 +679,13 @@ struct FreeStackAllocator
 			result = { freeStack.back(), poppedColdStore };
 			freeStack.pop_back();
 			if (poppedColdStore)
+			{
 				--nr_deallocated; // was decommitted: it held no commit charge, so the dead pool is unchanged
+#if !defined(WIN32)
+				if (nr_released > nr_deallocated)
+					nr_released = nr_deallocated;
+#endif
+			}
 			else if (inner.objectStoreSize < VirtualAllocChunk::DECOMMIT_MIN_SIZE)
 				s_FreeStackDeadBytes.fetch_sub(inner.objectStoreSize, std::memory_order_relaxed); // a committed dead store came back to life
 		}
@@ -710,6 +748,34 @@ struct FreeStackAllocator
 		return stillCommitted > keepHot ? stillCommitted - keepHot : 0;
 	}
 
+	// Hands every free store of this stack back to the OS, kept-hot band included, and returns
+	// the bytes handed back (ReleaseFreeStackMemory); assumes the shared allocSection is held by
+	// the caller. Afterwards the whole stack is the cold prefix, so each pop commits its store again.
+	SizeT drain_all_free_stores_lockHeld()
+	{
+		if (inner.objectStoreSize >= VirtualAllocChunk::DECOMMIT_MIN_SIZE)
+			return 0; // release() decommits these at free
+		SizeT released = 0;
+#if !defined(WIN32)
+		// On Linux the part of the cold prefix that the drain step left resident (see nr_released)
+		for (; nr_released != nr_deallocated; ++nr_released)
+		{
+			VirtualAllocChunk::release_free_store(freeStack[nr_released], inner.objectStoreSize);
+			released += inner.objectStoreSize;
+		}
+#endif
+		SizeT nrDead = 0;
+		for (; nr_deallocated < freeStack.size(); ++nr_deallocated, ++nrDead)
+			VirtualAllocChunk::release_free_store(freeStack[nr_deallocated], inner.objectStoreSize);
+#if !defined(WIN32)
+		nr_released = nr_deallocated;
+#endif
+		SizeT deadBytes = nrDead << inner.log2ObjectStoreSize;
+		s_DrainedStackBytes.fetch_add(deadBytes, std::memory_order_relaxed);
+		s_FreeStackDeadBytes.fetch_sub(deadBytes, std::memory_order_relaxed); // handed back to the OS: no longer committed
+		return released + deadBytes;
+	}
+
 	// A store whose commit the OS refused (#1269) goes back into the stack as a COLD store: it
 	// holds no commit charge, so it is neither dead-pool nor gate-relevant, and it must not be
 	// handed out as-if committed by the next pop. Below DECOMMIT_MIN_SIZE that means joining
@@ -754,6 +820,7 @@ struct FreeStackAllocator
 
 		objectCount--;
 		s_FreeStackLiveBytes.fetch_sub(inner.objectStoreSize, std::memory_order_relaxed);
+		assert(freeStack.size() < freeStack.capacity()); // reserved when the store was taken: no allocation here (#1412)
 		freeStack.emplace_back(ptr);
 		if (inner.objectStoreSize < VirtualAllocChunk::DECOMMIT_MIN_SIZE)
 		{
@@ -902,6 +969,22 @@ static void DrainAllFreeStacks_lockHeld()
 		&& !s_DrainSweepMaxTicks.compare_exchange_weak(prevMax, ticks, std::memory_order_relaxed))
 		;
 #endif
+}
+
+// The whole dead pool at once, on request, where the drain sweep above takes a budget per
+// allocation and only while drainage is on. A process that outlives its calculations, such as
+// one that uses the geodms module for Python, calls it between them; nothing else in the
+// engine does. Holds allocSection for one decommit per free store, so an allocation on another
+// thread waits until it is done.
+SizeT ReleaseFreeStackMemory()
+{
+	std::lock_guard guard(FreeStackAllocator::allocSection);
+	auto& fsaa = GetFreeStackAllocatorArray();
+	SizeT released = 0;
+	for (alloc_index_t i = 0; i != NR_DRAINABLE_FSA; ++i)
+		released += fsaa[i].drain_all_free_stores_lockHeld();
+	s_DeallocatedButNotYetDecommitted = 0; // nothing left to drain: the sweep gate closes
+	return released;
 }
 
 // =========================================  FreeListAllocator definition section

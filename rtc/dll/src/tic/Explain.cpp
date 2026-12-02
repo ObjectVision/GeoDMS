@@ -1021,8 +1021,20 @@ namespace Explain { // local defs
 			}
 			else
 			{
-				if (!WaitForReadyOrSuspendTrigger(resultData->GetCurrUltimateItem().get()))
-					return nullptr;
+				auto ultimateItem = resultData->GetCurrUltimateItem();
+				if (!WaitForReadyOrSuspendTrigger(ultimateItem.get()))
+				{
+					if (SuspendTrigger::DidSuspend())
+						return nullptr;
+					// #1411: the wait also returns false when the item failed while it was waited for. Its
+					// failure is the value to show, as for a failure found by PrepareDataUsage above, and
+					// it is passed on to the item, as TreeItem::PrepareData does; returning nullptr reported
+					// the page as not done, and every renderer rendered it again.
+					assert(ultimateItem->WasFailed());
+					if (ultimateItem.get() != resultData)
+						resultData->ThrowFail(ultimateItem.get());
+					ultimateItem->ThrowFail();
+				}
 
 				DataReadLock dlr(AsDataItem(resultData));
 				dms_assert(dlr.IsLocked());

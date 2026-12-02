@@ -715,6 +715,9 @@ gdalThread::~gdalThread()
 	}
 }
 
+// Limit of GDAL's block cache when GDAL_CACHEMAX is not set; GDAL reads a value below 100000 as MB.
+constexpr CharPtr DEFAULT_GDAL_CACHEMAX_MB = "256";
+
 void initializeGDAL()
 {
 	DMS_SE_CALLBACK_BEGIN
@@ -728,6 +731,14 @@ void initializeGDAL()
 		//   overrides geotransform/SRS/nodata of a benign raster.
 		CPLSetConfigOption("GDAL_VRT_ENABLE_PYTHON", "NO");
 		CPLSetConfigOption("GDAL_PAM_ENABLED",       "NO");
+
+		// GDAL's block cache keeps each raster block it reads as a separate heap allocation and
+		// discards none while it is below its limit, which GDAL sets at 5% of physical memory.
+		// Closing a dataset then frees its blocks one by one, which took minutes on the Windows
+		// process heap (#1414). With this limit GDAL reuses the memory of discarded blocks.
+		// GDAL_CACHEMAX, as configuration option or environment variable, overrides it.
+		if (!CPLGetConfigOption("GDAL_CACHEMAX", nullptr))
+			CPLSetConfigOption("GDAL_CACHEMAX", DEFAULT_GDAL_CACHEMAX_MB);
 
 		gdalComponentImpl::s_OldErrorHandler = CPLSetErrorHandler(gdalComponentImpl::ErrorHandler); // can throw
 

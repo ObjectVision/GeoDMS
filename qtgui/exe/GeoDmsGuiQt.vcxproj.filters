@@ -169,7 +169,6 @@
     </QtUic>
   </ItemGroup>
   <ItemGroup>
-    <Text Include="DebugSettings.txt" />
     <Text Include="CMakeLists.txt" />
   </ItemGroup>
 </Project>

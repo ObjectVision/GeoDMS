@@ -484,13 +484,6 @@ TIC_CALL void TreeItem::DisableStorage(bool disabledStorage) // does not call Up
 	}
 }
 
-[[maybe_unused]] static bool HasCfsStorage(const TreeItem* obj)
-{
-	auto storageHolder = obj->GetStorageParent(false);
-
-	return storageHolder && !stricmp(storageHolder->GetStorageManager()->GetClsName().c_str(), "cfs");
-}
-
 bool TreeItem::HasConfigData() const
 {
 	if (IsCacheItem())

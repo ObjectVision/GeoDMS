@@ -1041,10 +1041,25 @@ namespace {
 	}
 #endif
 
+#if defined(_MSC_VER)
+	// The frame of this function holds THREAD_STACK_COMMIT_SIZE bytes, so its prologue calls __chkstk,
+	// which touches every page of it from the top down, as Windows requires for a stack to grow: each
+	// touch commits the next page. Committed stack pages stay committed for the life of the thread.
+	__declspec(noinline) void CommitThreadStack()
+	{
+		volatile char frame[THREAD_STACK_COMMIT_SIZE];
+		frame[0] = 0; // keeps the frame, and with it the probe
+	}
+#endif
+
 } // end anonymous namespace
 
 void DMS_CONV DBG_InstallFatalHandlers()
 {
+#if defined(_MSC_VER)
+	CommitThreadStack(); // before anything else: see THREAD_STACK_COMMIT_SIZE (#1412)
+#endif
+
 	// MSVC keeps the terminate handler PER THREAD -- verified with a standalone probe: with the handler
 	// installed on the main thread only, an exception escaping a std::thread does NOT call it and the
 	// process dies at 0xC0000409 with no output, whereas installing it inside that thread does call it.

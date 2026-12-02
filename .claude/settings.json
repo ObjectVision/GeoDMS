@@ -29,9 +29,6 @@
       "PowerShell(Get-Content *)",
       "PowerShell(Get-Process *)",
       "PowerShell(Get-Item *)"
-    ],
-    "additionalDirectories": [
-      "C:\\dev\\tst"
     ]
   }
 }

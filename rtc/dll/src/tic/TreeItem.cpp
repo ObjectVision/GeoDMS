@@ -23,6 +23,7 @@
 #include "mci/ValueComposition.h"
 #include "act/ActorLock.h"
 #include "act/ActorVisitor.h"
+#include "act/MainThread.h" // PostMainThreadOper (#1416)
 #include "act/InterestRetainContext.h"
 #include "act/SupplierVisitFlag.h"
 #include "act/TriggerOperator.h"
@@ -2542,6 +2543,23 @@ bool TreeItem::DoFail(ErrMsgPtr msg, FailType ft) const
 			si->DoFailCaller(msg, ft);
 			si = si->GetNextItem();
 		}
+
+		// #1416: the config item that refers to this cache item takes over its failure, also when the failure
+		// arose in a task that a reader started (a PreparedDataReadLock, such as a reader or hold() of the
+		// Python binding): only TreeItem::PrepareData copied it, so after a failed read the item itself, and the
+		// supplier whose operator threw, said nothing. This mostly runs on a worker thread, and a config item is
+		// failed on the main thread only, so it goes there as a posted operation; every call of the Python
+		// binding processes those before it returns, also when it raises. By then the config item may refer to
+		// another cache item, or this one may have been invalidated; then nothing is copied.
+		if (!m_BackRef.expired())
+			PostMainThreadOper([configItem = m_BackRef, cacheItem = make_weak_tree(this)]()
+				{
+					auto config = configItem.lock();
+					auto cache = cacheItem.lock();
+					if (config && cache && cache->WasFailed() && config->mc_RefItem.lock() == cache)
+						config->Fail(cache.get());
+				}
+			);
 	}
 	NotifyStateChange(this, NotificationCodeFromProblem(ft));
 	return true;

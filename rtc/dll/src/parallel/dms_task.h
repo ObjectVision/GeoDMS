@@ -13,6 +13,8 @@
 #include <thread>
 #include <utility>
 
+#include "DbgInterface.h" // DBG_InstallFatalHandlers
+
 class dms_task {
 public:
 	dms_task() = default;
@@ -20,7 +22,11 @@ public:
 	template <typename F>
 	explicit dms_task(F&& f)
 	{
-		std::thread(std::forward<F>(f)).detach();
+		std::thread([f = std::forward<F>(f)]() mutable
+		{
+			DBG_InstallFatalHandlers(); // per thread, as every thread that can throw: see DbgInterface.h
+			f();
+		}).detach();
 	}
 
 	dms_task(dms_task&&) = default;

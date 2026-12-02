@@ -148,6 +148,11 @@ void ResolveStartupConfig(CmdLineSetttings& cmdLineSettings);
 // the placement the user left behind.
 void SetPersistWindowGeometry(bool enable);
 
+// Whether this session replays a test script given with /T. Set once at startup, before the
+// script runs; test aids such as the image file of a clipboard copy are written only then.
+void SetTestScriptRun(bool isTestScriptRun);
+bool IsTestScriptRun();
+
 // The status flags the user set with /S<X> or /C<X>. Recorded once, right after the command line
 // has been parsed, so that a configuration carrying its own value for one of those settings knows
 // to leave it alone: an explicit /SA must keep working on the very configurations that ship with

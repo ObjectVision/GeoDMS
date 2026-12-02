@@ -1,7 +1,5 @@
 # Stg - Storage library
 # Source list matches StgDll.vcxproj
-# Excluded: cfs/CompoundStorageManager.cpp (Windows COM/OLE Structured Storage)
-#           e00/ sources (not used)
 set(STG_SOURCES
     src/bmp/BmpImp.cpp
     src/bmp/BmpStorageManager.cpp
@@ -37,7 +35,6 @@ target_precompile_headers(DmStg PRIVATE src/StoragePCH.h)
 target_include_directories(DmStg
     PUBLIC  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
-            ${CMAKE_CURRENT_SOURCE_DIR}/src/e00
             ${CMAKE_CURRENT_SOURCE_DIR}/src/bmp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/shp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/tif
@@ -46,7 +43,6 @@ target_include_directories(DmStg
             ${CMAKE_CURRENT_SOURCE_DIR}/src/odbc
             ${CMAKE_CURRENT_SOURCE_DIR}/src/str
             ${CMAKE_CURRENT_SOURCE_DIR}/src/fss
-            ${CMAKE_CURRENT_SOURCE_DIR}/src/cfs
             ${CMAKE_CURRENT_SOURCE_DIR}/src/gdal
 )
 
@@ -70,7 +66,7 @@ if(PROJ_FOUND)
 endif()
 
 if(WIN32)
-    target_link_libraries(DmStg PRIVATE odbc32 odbccp32 ole32)
+    target_link_libraries(DmStg PRIVATE odbc32 odbccp32)
 else()
     target_link_libraries(DmStg PRIVATE odbc)
     # DmStg holds the engine's only GDAL, with everything GDAL links statically; the top-level

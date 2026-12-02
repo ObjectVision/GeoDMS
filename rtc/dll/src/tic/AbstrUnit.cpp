@@ -586,8 +586,8 @@ SharedStr AbstrUnit::GetBackgroundReference() const
 	// metric's base-unit symbol after a 0xFF separator -- is gone with the packing
 	// (Stage 7). The registry is per-CRS and first-wins where that decode was per-unit and
 	// exact; that difference is only observable when one configuration declares a single
-	// CRS with two different background layers, which a scan of the repo and C:/dev/tst
-	// found NO configuration doing. See doc/development/crs-metric-decoupling.md.
+	// CRS with two different background layers, which a scan of the configurations in this
+	// repository and in GeoDMS-Test found none doing. See doc/development/crs-metric-decoupling.md.
 	auto dd = TreeItem_GetDialogData(this);
 	if (not dd.empty())
 		return dd;

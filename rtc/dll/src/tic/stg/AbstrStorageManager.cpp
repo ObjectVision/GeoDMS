@@ -991,7 +991,7 @@ ReadCallSpec AbstrStorageManager::DescribeTableRead(const TreeItem* storageHolde
 	tail = LispRef(ExprList(table->GetValueType()->GetNameID()), tail); // the domain's value type, as a unit argument (decision 3)
 
 	// the table element of the spec: the table's path relative to the storage holder (its own name when
-	// it is the holder), which names the layer (gdal.vect) or the folder (FSS, cfs)
+	// it is the holder), which names the layer (gdal.vect) or the folder (FSS)
 	SharedStr tablePath = (table == storageHolder) ? table->GetName() : table->GetRelativeName(storageHolder);
 
 	ReadCallSpec result;
@@ -1079,7 +1079,7 @@ ReadCallSpec AbstrStorageManager::DescribeAttrRead(const TreeItem* storageHolder
 	SharedStr sqlString = FindSqlString(item, storageHolder);
 
 	// the table element of the spec: the attribute's path relative to the storage holder, which names
-	// the container it is found in (the layer, for gdal.vect) and the file (for FSS, cfs and MMD)
+	// the container it is found in (the layer, for gdal.vect) and the file (for FSS and MMD)
 	SharedStr relPath = item->GetRelativeName(storageHolder);
 
 	ReadCallSpec result;

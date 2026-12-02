@@ -210,7 +210,7 @@ future thrower, not just the generic-domain one.
   `@dumpconfig` then reload the dumped `.dms` and recompute its item (the dumped IntegrityChecks
   re-verify the semantics). **All 79 round-trip, BAD=0.** `fn_test_prelude` is the one documented
   skip (explicit `#include` of the auto-imported prelude — see limitations above).
-- The **tst Operator suite** (`C:/dev/tst/Operator/cfg/operator.dms`, item `/results/tests_regression`)
+- The **tst Operator suite** (`%TstDir%/Operator/cfg/operator.dms`, item `/results/tests_regression`)
   is the guard on the *property* side of the raw/cooked split: it asserts
   `PropValue(A,'ValuesUnit') == '../meter'`. Any change to `DomainUnitPropDef`/`ValuesUnitPropDef`
   must be checked against **both** it and the round-trip sweep — they pull in opposite directions,

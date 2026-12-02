@@ -206,7 +206,6 @@
     <ClInclude Include="src\utl\TypeListOper.h" />
     <ClInclude Include="src\ptr\AutoDeletePtr.h" />
     <ClInclude Include="src\ptr\IterCast.h" />
-    <ClInclude Include="src\ptr\OLEPtr.h" />
     <ClInclude Include="src\ptr\OwningPtr.h" />
     <ClInclude Include="src\ptr\PersistentObject.h" />
     <ClInclude Include="src\ptr\PtrBase.h" />

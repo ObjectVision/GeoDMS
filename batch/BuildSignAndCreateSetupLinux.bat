@@ -54,7 +54,7 @@ set geodms_rootdir=%cd%
 set GeoDmsVersion=%DMS_VERSION_MAJOR%.%DMS_VERSION_MINOR%.%DMS_VERSION_PATCH%
 
 REM WSL view of the repo root, derived from %cd% so this script is not tied to a
-REM specific checkout path (was hardcoded to /mnt/c/dev/GeoDMS_2026). wslpath maps the
+REM specific checkout path (it used to be hardcoded). wslpath maps the
 REM Windows path to /mnt/<drive>/...; used in the `wsl bash -c` invocations below.
 for /f "usebackq delims=" %%i in (`wsl wslpath -a "%geodms_rootdir%"`) do set "geodms_wsldir=%%i"
 

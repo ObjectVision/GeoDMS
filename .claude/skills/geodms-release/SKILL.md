@@ -42,7 +42,7 @@ Before it builds, each Windows script runs `git pull` in `..\tst`, the checkout 
 reads, and stops when the pull fails; the `.g` one always did, the `.m` and `.c` ones since
 2026-10-07, after the 20.23.0.m suite failed `Operator\cfg\operator.dms` on the conflict
 markers a conflicting pull had left in `tst` that night. When a setup stops there, resolve
-the merge in `C:\dev\tst` (or ask whether to abort it) and run the setup again.
+the merge in `%TstDir%` (or ask whether to abort it) and run the setup again.
 Before it installs, each Windows script removes a previous installation of the same version
 with that installation's own uninstaller, so a file the new `.nsh` no longer lists cannot
 survive into the post-install suite; the `.m` script installed over it until BAT-A35, and
@@ -220,7 +220,7 @@ pass:
 
 - `Test-Path 'C:\Program Files\ObjectVision\GeoDms<ver>.<f>\GeoDmsGuiQt.exe'`
 - `(Get-AuthenticodeSignature 'distr\GeoDms<ver>.<f>-Setup-x64.exe').Status` is `Valid`
-- the unit aggregate `C:\LocalData\GeoDMSTestResults\unit\v<ver>.<f>_<stamp>.txt` lists no
+- the unit aggregate `%LocalDataDir%\GeoDMSTestResults\unit\v<ver>.<f>_<stamp>.txt` lists no
   failures: the header, two `python ... OK` lines and one `shipped examples\testcases
   battery OK` line (the battery run from the installed copy), nothing else
 - `.g`: the launcher's summary at the end of the log reads `UNIT SUITE PASSED`,
@@ -236,11 +236,11 @@ pass:
 ## Release tests
 
 A publication is the one occasion for a full regression: `python full.py -version <ver>.<f>`
-from `C:\dev\tst\batch`, per flavour, against the installed build. Ask before starting one;
+from `%TstDir%\batch`, per flavour, against the installed build. Ask before starting one;
 it takes hours. Use the user's Python 3.13, start it from a scheduled task so it survives
 this session and the agent app's self-update, keep the console visible, clear
 `NoDefaultCurrentDirectoryInExePath`, never set `PYTHONUTF8`, and read
-`C:\dev\tst\CLAUDE.md` for the report and reference rules. A real regression is not hidden by
+`%TstDir%\CLAUDE.md` for the report and reference rules. A real regression is not hidden by
 regenerating its reference from the regressing build.
 
 ## Release notes
@@ -253,7 +253,13 @@ built version: interim builds in `distr\` are often never published (20.13 to 20
 and skipped; 20.16.0's notes covered everything since 20.12.0). The notes of a pre-release
 also cover everything since that full release, the pre-releases in between included, and mark
 what is new since the previous pre-release with *(new in <major>.<minor>)*: 20.28.0 to 20.30.0
-each covered everything since 20.26.0, and 20.28.0 and 20.30.0 marked what was new. Start
+each covered everything since 20.26.0, and 20.28.0 and 20.29.0 marked what was new. The notes
+of a full release mark nothing: its reader compares with the previous full release. 20.30.0, a
+full release after the pre-releases 20.28.0 and 20.29.0, has no markers and gives the pip
+install command of each package in a third column of the asset table. A full release ends with
+a rule and a link to the report of its full.py round on www.geodms.nl, which
+`%TstDir%\batch\publish_results.py` uploads: `[Test report](https://www.geodms.nl/tests/reports/<newest>___<oldest>.html)`,
+the name that `regression.py` gives the report, such as `20_30_0_m___16_0_5.html`. Start
 from the previous notes, check each item against the commits since the previous release tag
 (`git log v<prev>..HEAD --format='%h %s'`), and add the new work.
 
@@ -314,10 +320,14 @@ gh release create v<ver> --draft --title "GeoDms <ver>" --notes-file doc\release
    the draft. A pre-release is not marked Latest. A full release, published as one or turned
    from a pre-release into one, also starts `.github\workflows\pypi-upload.yml`, which
    uploads the wheel assets of that release to PyPI: the `geodms-*` wheels to the project
-   `geodms`, and a `geodms_globio-*` wheel to the project `geodms-globio`. The wheel
-   `geodms_mcp-*` is not uploaded: there is no PyPI project for it yet. A file on PyPI can
-   never be replaced, so say so when asking for the go-ahead of a full release; a pre-release
-   stays off PyPI.
+   `geodms`, a `geodms_globio-*` wheel to the project `geodms-globio`, and a `geodms_mcp-*`
+   wheel to the project `geodms-mcp`. Each of the three projects needs a trusted publisher on
+   PyPI for this repository, the workflow `pypi-upload.yml` and the environment `pypi`. The
+   release event runs the workflow as it is in the commit the tag points to, so a release whose
+   tag points to a commit from before the MCP step (v20.30.0 and earlier) gets its MCP wheel
+   from a run by hand from `main` (`gh workflow run pypi-upload.yml -f tag=v<ver>`), which skips
+   the wheels that are already there. A file on PyPI can never be replaced, so say so when
+   asking for the go-ahead of a full release; a pre-release stays off PyPI.
 4. Check `gh release view v<ver>` afterwards: title, target, assets, pre-release flag.
 
 Never test what a release or asset operation does by writing placeholder text to a live

@@ -1016,7 +1016,7 @@ template struct DataArrayBase<Bool>;
 // 'template class DataArrayBase<T>' became possible once the uninstantiable dead members
 // (Set/GetIndexedValueArray) were removed. The TileFunctor<T> RTTI members and the factory need
 // their own lines: explicit class instantiation does not cover base-class templates, nor does
-// instantiating the base cover the derived. TODO: confirm the Linux link on OVSRV10 before merge.
+// instantiating the base cover the derived.
 #if !defined(_MSC_VER)
 using String = SharedStr;
 #define INSTANTIATE(T) \

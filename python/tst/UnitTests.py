@@ -134,6 +134,14 @@ try:
             return fragment in str(e)
         return False
 
+    def raises_as(fn, exc_type, fragments):
+        try:
+            fn()
+        except exc_type as e:
+            text = str(e)
+            return all(fragment in text for fragment in fragments) and 'internal error' not in text
+        return False
+
     check(raises(lambda: engine.load_config(config_file), "close()"),
           "load_config refuses while the Config of the loaded configuration exists, and names close()")
     config.close()
@@ -153,6 +161,155 @@ try:
     check(raises(lambda: loose.size(), "has been closed"),
           "load_config closes a configuration that only loose items hold, and those items raise")
     config.close()
+
+    # #1356: a loaded configuration grows from call to call, as the worker of the MCP server uses it: items
+    # are added with the builders, calculated, read and explained, and an expression is changed, all in the
+    # configuration as it was loaded once. take_messages() returns what the engine reported since the
+    # previous call.
+    with engine.load_config(config_file) as config:
+        root = config.root()
+        take_messages()  # what loading reported
+        kinds = {path: root.find(path).kind() for path in ['/parameters', '/reference', '/reference/IntegerAtt',
+                                                          '/parameters/test_param', '/red_items_check/tmpl']}
+        check(kinds == {'/parameters': 'container', '/reference': 'unit', '/reference/IntegerAtt': 'attribute',
+                        '/parameters/test_param': 'parameter', '/red_items_check/tmpl': 'template'},
+              f"kind() names what an item is (got {kinds})")
+        reference = root.find('/reference').asUnitItem()
+        check(reference.value_type() == 'uint32' and reference.asConst().value_type() == 'uint32',
+              "value_type() of a unit, mutable and read-only")
+        integers = [0, 1, 256, -100, 9999]  # /reference/IntegerAtt
+
+        total = root.add_param('total', 'int32')
+        total.set_expr('sum(reference/IntegerAtt)')
+        check(total.update() and total.get_value_as_int(0) == sum(integers),
+              f"an added parameter is calculated from the loaded configuration (got {total.get_value_as_int(0)})")
+        doubled = root.find('/reference').add_attribute('doubled', reference.asConst(), 'int32')
+        doubled.set_expr('IntegerAtt * 2i')
+        check(doubled.update() and doubled.get_values_as_int_list() == [2 * v for v in integers],
+              f"an added attribute is calculated (got {doubled.get_values_as_int_list()})")
+        stats = doubled.statistics()
+        check(stats.get('Count') == '5' and stats.get('Minimum') == '-200' and 'Sum' in stats and 'Average' in stats,
+              f"statistics() of an added attribute (got {stats})")
+        check(all(k == k.strip() and v == v.strip() for k, v in stats.items()), "statistics() trims names and values")
+        total.set_expr('sum(reference/doubled)')
+        check(total.update() and total.get_value_as_int(0) == 2 * sum(integers),
+              f"after set_expr the parameter is calculated again (got {total.get_value_as_int(0)})")
+        page = doubled.value_info(3)
+        check('<BODY' in page.upper() and 'IntegerAtt' in page, "value_info() gives the Value Info page of one value")
+        check(raises_as(lambda: doubled.value_info(5), IndexError, ['5']), "value_info() of a row outside the domain raises")
+
+        export = root.find('/export')
+        check(export.get_property('StorageType') == 'gdalwrite.vect', "get_property() reads a property as text")
+        check(raises_as(lambda: export.get_property('NoSuchProperty'), KeyError, ['NoSuchProperty']),
+              "get_property() of an unknown property raises a KeyError")
+        check('export_using_python' in root.find('/export/IntegerAtt').source_descr('write_only'),
+              "source_descr('write_only') names the storage that an item writes")
+        check(raises_as(lambda: export.source_descr('nonsense'), ValueError, ['nonsense']),
+              "source_descr() of an unknown mode raises a ValueError")
+
+        total.set_expr('sum(reference/IntegerAtt')  # a syntax error
+        check(not total.update(), "update() of an expression with a syntax error returns False")
+        messages = take_messages()
+        check(any(severity in 'EF' for severity, text in messages),
+              f"take_messages() returns the error that the engine reported (got {messages})")
+        check(take_messages() == [], "take_messages() clears what it returned")
+
+    # #1356: a DataHandle keeps a result calculated between calls. Without one, the engine frees a calculated
+    # result of more than 128 bytes when the call that read it returns, so that every read calculates it
+    # again; here a sort of 10 million values. The handle reports a result as stale when something it depends
+    # on changes, and the next read calculates it again; the interest count counts its handles; closing the
+    # configuration releases them.
+    import time
+
+    def seconds(fn):
+        started = time.perf_counter()
+        fn()
+        return time.perf_counter() - started
+
+    with engine.create_config_root('held') as config:
+        root = config.root()
+        cell = root.create_unit('cell', 'uint32')
+        cell.set_expr('range(uint32, 0u, 10000000u)')
+        r = root.add_attribute('r', cell.asConst(), 'float64')
+        r.set_expr('rnd_uniform(1u, cell, range(float64, 0.0, 1.0))')
+        srt = root.add_attribute('sorted', cell.asConst(), 'float64')
+        srt.set_expr('sort(r)')
+        after = root.add_attribute('after_sort', cell.asConst(), 'float64')
+        after.set_expr('sorted * 2.0')
+        total = root.add_param('total', 'float64')
+        total.set_expr('sum(after_sort)')
+
+        unheld = [seconds(lambda: srt.get_value_as_float(7)) for _ in range(2)]
+        started = time.perf_counter()
+        h = srt.hold()
+        hold_seconds = time.perf_counter() - started
+        check(h.is_held() and h.state() == 'current' and h.is_current() and h.full_name() == '/sorted',
+              f"hold() calculates the result and holds it (state {h.state()!r})")
+        held = [seconds(lambda: srt.get_value_as_float(7)), seconds(lambda: srt.get_value_as_float(8)),
+                seconds(lambda: total.get_value_as_float(0))]
+        print(f"  a sort of 10 million values: read without a handle {unheld[0]:.3f} s and {unheld[1]:.3f} s, "
+              f"hold() {hold_seconds:.3f} s, two reads and the sum of an item calculated from it while held "
+              f"{held[0]:.3f}, {held[1]:.3f} and {held[2]:.3f} s")
+        # The first read calculates the sort, since nothing did before it. hold() calculates it again only when
+        # the engine freed it after the reads without a handle, which it usually does but not always: on Linux
+        # the second read and hold() once took 0.000 s. So the reads while held are set against the first read.
+        check(max(held) < unheld[0] / 4,
+              f"a held result, and an item calculated from it, are read without calculating it again "
+              f"({max(held):.3f} s against {unheld[0]:.3f} s for the first read, which calculated it)")
+        check(h.refresh() is False and h.state() == 'current', "refresh() of a current result calculates nothing")
+        check(h.item().full_name() == '/sorted' and h.item().asDataItem().size() == 10000000, "item() gives the held item")
+
+        count = h.interest_count()
+        second = srt.hold()
+        check(count >= 1 and h.interest_count() == count + 1, f"a second handle adds one interest ({count} -> {h.interest_count()})")
+        second.release()
+        check(h.interest_count() == count and second.state() == 'released' and not second.is_held(),
+              "release() takes its interest away again")
+        second.release()
+        check(second.release_reason() == 'released by release() or at the end of its with-block' and h.is_current(),
+              "releasing a released handle does nothing, and the other handle still holds the result")
+
+        before = srt.get_value_as_float(7)
+        r.set_expr('rnd_uniform(2u, cell, range(float64, 0.0, 1.0))')
+        check(h.state() == 'stale' and not h.is_current(), f"a change of a supplier makes the held result stale (got {h.state()!r})")
+        changed = srt.get_value_as_float(7)
+        check(changed != before and h.state() == 'current',
+              f"the next read calculates it again from the changed supplier ({before} -> {changed}) and it is current again")
+        srt.set_expr('sort(r * 2.0)')
+        check(h.state() == 'stale', "a change of the held item itself makes it stale")
+        check(h.refresh() is True and h.is_current() and srt.get_value_as_float(7) == 2 * changed,
+              "refresh() calculates a stale result again")
+
+        later = after.hold(calculate=False)
+        check(later.state() == 'not calculated', f"hold(calculate=False) calculates nothing (got {later.state()!r})")
+        after.get_value_as_float(0)
+        check(later.state() == 'current', "a result held without calculating it is kept from its first read on")
+
+        with srt.hold() as scoped:
+            check(scoped.is_current(), "a handle in a with-block")
+        check(scoped.state() == 'released', "the end of the with-block releases it")
+
+        check(raises_as(lambda: root.add_container('box').hold(), TypeError, ['/box', 'container']),
+              "hold() of a container raises a TypeError")
+        check(raises_as(lambda: engine.default_unit('float64').hold(), TypeError, ['default unit']),
+              "hold() of a default unit raises a TypeError")
+        bad_hold = root.add_param('bad_hold', 'float64')
+        bad_hold.set_expr('no_such_item + 1')
+        check(raises_as(lambda: bad_hold.hold(), RuntimeError, ['no_such_item']), "hold() of an item that fails raises with the reason")
+        check(raises_as(lambda: after.set_expr('sorted * no_such_item'), RuntimeError, ['no_such_item']) and later.state() == 'failed',
+              f"a held result whose expression is changed into one that fails is failed (got {later.state()!r})")
+
+        # The range of a unit is calculated when something waits for it, not by PrepareDataUsage alone.
+        sel = root.create_unit('sel', 'uint32')
+        sel.set_expr('select_with_org_rel(r > 0.5)')
+        held_unit = sel.hold()
+        check(held_unit.state() == 'current', f"hold() of a unit calculates it (got {held_unit.state()!r})")
+        check(0 < sel.count() < 10000000 and held_unit.refresh() is False, "the held unit has its count and stays current")
+        take_messages()
+    check(h.state() == 'released' and h.release_reason() == 'the configuration was closed' and later.state() == 'released'
+          and held_unit.state() == 'released',
+          "closing the configuration releases its handles")
+    check(raises(lambda: h.item(), 'released'), "item() of a released handle raises")
 
     # #1373: a domain sized by set_count or set_range keeps that range when it is first used, here by
     # count() and by writing values over it.
@@ -207,14 +364,6 @@ try:
         by_range.set_range(0.5, 3.0)
         check(by_range.count() == 0 and by_range.get_range() == (0.5, 3.0),
               f"get_range() of a float unit sized with set_range, after count() (got {by_range.get_range()})")
-
-        def raises_as(fn, exc_type, fragments):
-            try:
-                fn()
-            except exc_type as e:
-                text = str(e)
-                return all(fragment in text for fragment in fragments) and 'internal error' not in text
-            return False
 
         int_unit = root.create_unit('int_unit', 'int32')
         check(raises_as(lambda: int_unit.set_count(3), TypeError, ['set_count', 'int_unit', 'uint32']),
@@ -297,6 +446,97 @@ try:
               "a unit, mutable and read-only, has update(), update_metainfo() and fail_reason()")
         check(sub.update() is True, "update() of a container returns True")
 
+    # #1356: the engine keeps the tile buffers that a calculation freed, for reuse by the next calculation,
+    # until the process ends; release_free_memory() hands them back and says how many bytes that was, so a
+    # second call at once has next to nothing left to hand back. A calculation after it takes memory again
+    # and gives the same result.
+    with engine.create_config_root('released') as config:
+        root = config.root()
+        cell = root.create_unit('cell', 'uint32')
+        cell.set_expr('range(uint32, 0u, 1000000u)')
+        x = root.add_attribute('x', cell.asConst(), 'float64')
+        x.set_expr('float64(id(cell)) * 0.5')
+        y = root.add_attribute('y', cell.asConst(), 'float64')
+        y.set_expr('sort(x * -1.0)')
+        release_free_memory()  # what the tests above left, so that the count below is that of the sort
+        before = y.get_value_as_float(0)  # sorts the whole attribute, and frees it again when the call returns
+        released = release_free_memory()
+        again = release_free_memory()
+        check(released >= 8 * 1000000, f"release_free_memory() hands back the freed tiles of a calculation (got {released} bytes)")
+        check(again <= released // 10, f"a second release_free_memory() at once hands back next to nothing (got {again} bytes after {released})")
+        after = y.get_value_as_float(0)
+        check(before == after == -499999.5, f"a calculation after release_free_memory() gives the same result ({before} and {after})")
+
+    # #1413: a calculation that a script asks for is a data request, as one on the command line of GeoDmsRun,
+    # and does not get the warning 'operator modus is not suitable for processing ...' that is meant for
+    # meta-scripting. Meta-scripting that an item needs still gets it, once, when its meta info is determined.
+    # Each request runs in a configuration of its own, so that it calculates /m itself.
+    def suitability_warnings(request):
+        with engine.load_config(config_file) as config:
+            root = config.root().find('/meta_scripting_check')
+            take_messages()  # what loading reported
+            result = request(root)
+            return result, [text for severity, text in take_messages() if 'is not suitable for processing' in text]
+
+    data_requests = {
+        'update()': (lambda root: root.find('a').update(), True),
+        'get_value_as_int()': (lambda root: root.find('m').asDataItem().get_value_as_int(0), 0),
+        'get_values_as_int_list()': (lambda root: root.find('a').asDataItem().get_values_as_int_list()[9], 3),
+        'statistics()': (lambda root: root.find('a').asDataItem().statistics().get('Count'), '10'),
+        'hold()': (lambda root: root.find('m').hold().release(), None),
+    }
+    for name, (request, expected) in data_requests.items():
+        result, warnings = suitability_warnings(request)
+        check(result == expected and warnings == [],
+              f"{name} of an item calculated with modus gives no meta-scripting warning (got {result!r}, {warnings})")
+    result, warnings = suitability_warnings(lambda root: root.find('meta/gen').update())
+    check(result and len(warnings) == 1 and 'UpdateMetaInfo' in warnings[0],
+          f"update() of items that meta-scripting with modus makes warns once, for the meta info (got {warnings})")
+
+    # #1408: update() of an attribute, a parameter or a unit calculates its data, as a data request of GeoDmsRun
+    # does, and returns False with the reason when that fails; before, it returned True for an item whose data
+    # could not be calculated, and the error came with the first read. A reader of an item that failed raises
+    # with that reason instead of returning a value.
+    with engine.load_config(os.path.join(script_dir, 'update_calculates.dms')) as config:
+        root = config.root()
+        d = root.find('/fails_in_data/d').asDataItem()
+        check(d.update() is False and 'ValidateCount' in d.fail_reason(),
+              f"update() of a parameter whose data cannot be calculated returns False with the reason (got {d.fail_reason()!r})")
+        check(d.update() is False, "a second update() of that parameter returns False as well")
+        check(raises(lambda: d.get_value_as_int(0), 'ValidateCount'), "a reader of a parameter that failed raises with the reason")
+        z = root.find('/fails_in_data/z').asDataItem()
+        check(z.update() is False and 'ValidateCount' in z.fail_reason(),
+              "update() of an attribute whose data cannot be calculated returns False with the reason")
+        calculates = root.find('/calculates')
+        for name in ('c', 'w', 'u', 'sub'):
+            item = calculates.find(name)
+            check(item.update() is True and item.fail_reason() == '', f"update() of /calculates/{name}, which calculates, returns True")
+        check(calculates.find('c').asDataItem().get_value_as_int(0) == 45, "the parameter reads after update()")
+        check(calculates.update() is True, "update() of a container returns True")
+        for name in ('a', 'b'):
+            item = root.find('/fails_integrity_check/' + name).asDataItem()
+            check(item.update() is False and 'IntegrityCheck' in item.fail_reason(),
+                  f"update() of /fails_integrity_check/{name} returns False with the failed IntegrityCheck")
+            check(raises(lambda: item.get_value_as_float(0), 'IntegrityCheck'),
+                  f"a reader of /fails_integrity_check/{name}, which failed its IntegrityCheck, raises")
+        check(raises(lambda: root.find('/fails_integrity_check/a').asDataItem().get_values_as_int_list(), 'IntegrityCheck'),
+              "a list reader of an item that failed raises")
+
+    # #1416: when the first request for the data is a read or hold(), which do not go through update(), the item
+    # read and the supplier whose operator threw carry the failure afterwards as well. Each request runs in a
+    # configuration of its own, so that it is the first.
+    first_requests = {
+        'get_value_as_float()': lambda d: d.get_value_as_float(0),
+        'hold()': lambda d: d.hold(),
+    }
+    for name, request in first_requests.items():
+        with engine.load_config(os.path.join(script_dir, 'update_calculates.dms')) as config:
+            d = config.root().find('/fails_in_data/d').asDataItem()
+            z = config.root().find('/fails_in_data/z').asDataItem()
+            check(raises(lambda: request(d), 'ValidateCount'), f"{name} of a parameter whose data cannot be calculated raises")
+            check('ValidateCount' in d.fail_reason() and 'ValidateCount' in z.fail_reason(),
+                  f"after {name} fails, the parameter and its failing supplier give the reason (got {d.fail_reason()!r}, {z.fail_reason()!r})")
+
     # #1403: a message reaches the callback during the call that caused it. The callback writes to the
     # stderr of the process, so a child process runs the call, with its stdout and stderr in one pipe. The
     # call is update_metainfo() of a broken item, which reports the error without raising, and whose C
@@ -325,7 +565,8 @@ try:
     lines = run.stdout.splitlines()
     between = lines[lines.index('before the call') + 1:lines.index('after the call')] \
         if 'before the call' in lines and 'after the call' in lines else []
-    check(any(line.startswith('[geodms]') and 'no_such_item' in line for line in between),
+    # in a Debug build the CRT copy of the message comes first on the same line, before '[geodms]'
+    check(any('[geodms]' in line and 'no_such_item' in line for line in between),
           f"the message of a failing call is printed before the call returns (child output: {lines})")
 
     print("UnitTests.py: PASS")

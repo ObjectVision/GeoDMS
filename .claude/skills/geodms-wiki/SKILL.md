@@ -1,11 +1,11 @@
 ---
 name: geodms-wiki
-description: Documenting a GeoDMS behaviour change on the GitHub wiki at C:\dev\GeoDMS.wiki, which is published to geodms.nl. When a page is due (any change a modeller can notice), pull before edit, reference and not a log (the present tense, no "Since GeoDMS x.y.z" paragraphs, a version only in the since-version section), topic page not changelog, the page-name and menu mechanics of the site converter, operator spelling, and what belongs in the issue and the release notes instead. Use when a change alters observable behaviour, when asked to update or write a wiki page, or when a page is found to disagree with the engine.
+description: Documenting a GeoDMS behaviour change on the GitHub wiki, whose clone is beside the repository, and which is published to geodms.nl. When a page is due (any change a modeller can notice), pull before edit, reference and not a log (the present tense, no "Since GeoDMS x.y.z" paragraphs, a version only in the since-version section), topic page not changelog, the page-name and menu mechanics of the site converter, operator spelling, and what belongs in the issue and the release notes instead. Use when a change alters observable behaviour, when asked to update or write a wiki page, or when a page is found to disagree with the engine.
 ---
 
 # The GeoDMS wiki
 
-`C:\dev\GeoDMS.wiki` is the clone of `ObjectVision/GeoDMS.wiki.git`, branch `master`. Every
+`..\GeoDMS.wiki`, beside `<repo>`, is the clone of `ObjectVision/GeoDMS.wiki.git`, branch `master`. Every
 page is also a page on www.geodms.nl, generated nightly and on each change by the converter
 in `ObjectVision/GeoDmsWikiToStaticHtml`. So an edit here is an edit to a public website, and
 the only way to make one. The wiki's own `CLAUDE.md` is not loaded in an engine session; read
@@ -65,7 +65,7 @@ option, a GUI behaviour. Verifying tells you it works; the wiki makes it usable.
   may open with its `## syntax` section; the first sentence of its `## definition` (or
   `## description`) then becomes the snippet and must stand on its own, and its entry in
   www.geodms.nl/llms.txt starts with the syntax (#1363). The rules are in `CLAUDE.md` of the
-  converter repository, `C:\dev\GeoDmsWikiToStaticHtml`.
+  converter repository, `GeoDmsWikiToStaticHtml`, whose clone is beside `<repo>` as well.
 - The wiki documents the software. Project, client and publication lists live on
   objectvision.nl; link, do not copy.
 - **A `[[label|Page-Name]]` link inside a table cell needs its pipe escaped**, or the table

@@ -1203,11 +1203,11 @@ def main():
     return
     
 if __name__=="__main__":
-    main() # python Profiler.py -direct_call test_profile_direct_call;'C:/Program Files/ObjectVision/GeoDms17.4.6/GeoDmsRun.exe' /LE:/experiments/direct_call/log.txt 'c:/users/cicada/prj/edm/cfg/stam.dms' @statistics /Evaluatie/test_tov_vorige_versie/checks/FR/test;E:/experiments/direct_call;E:/experiments/direct_call/log.txt
-    #python Profiler.py -direct_call naam_van_run E:/experiments/direct_call E:/experiments/direct_call/log.txt "C:/Program Files/ObjectVision/GeoDms17.4.6/GeoDmsRun.exe" /LE:/experiments/direct_call/log.txt "c:/users/cicada/prj/edm/cfg/stam.dms" @statistics /Evaluatie/test_tov_vorige_versie/checks/FR/test
-    #RunTestDirectCall("test_profile_direct_call;'C:/Program Files/ObjectVision/GeoDms17.4.6/GeoDmsRun.exe' /LE:/experiments/direct_call/log.txt 'c:/users/cicada/prj/edm/cfg/stam.dms' @statistics /Evaluatie/test_tov_vorige_versie/checks/FR/test;E:/experiments/direct_call;E:/experiments/direct_call/log.txt") # name, command, experiment_folder, geodms_logfile
+    main() # python Profiler.py -direct_call <name>;'<install folder>/GeoDmsRun.exe' /L<experiment folder>/log.txt '<config>.dms' @statistics <item>;<experiment folder>;<experiment folder>/log.txt
+    #python Profiler.py -direct_call <name> <experiment folder> <experiment folder>/log.txt "<install folder>/GeoDmsRun.exe" /L<experiment folder>/log.txt "<config>.dms" @statistics <item>
+    #RunTestDirectCall("<name>;'<install folder>/GeoDmsRun.exe' /L<experiment folder>/log.txt '<config>.dms' @statistics <item>;<experiment folder>;<experiment folder>/log.txt") # name, command, experiment_folder, geodms_logfile
     #RunTestConfig("./profile_setups.txt")
-    #RunTestConfig("C:/Users/Cicada/prj/GeoDMS-Test/Performance/scripts/profiler_rework.txt")
+    #RunTestConfig("<GeoDMS-Test>/Performance/scripts/profiler_rework.txt")
     #RunTestConfig("./profile_setups_profile_rework.txt")
     #testReadLog()
     #testReadAllocatorInfoLog()

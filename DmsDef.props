@@ -10,7 +10,6 @@
     <OutDir>$(DmsBinaryRoot)\$(Configuration)\$(Platform)\</OutDir>
     <IntDir>$(DmsIntermediateRoot)\$(Configuration)\$(Platform)\$(ProjectName)\</IntDir>
     <RunCodeAnalysis>false</RunCodeAnalysis>
-	<CAExcludePath>c:\SourceData\ext\boost;$(CAExcludePath)</CAExcludePath>
 	<Platforms>x64;x86</Platforms>
 	<!-- /analyze:stacksize raises the C6262 (excessive-stack) warning threshold; it is an
 	     /analyze: sub-option and is only valid while Code Analysis runs. Emit it ONLY when

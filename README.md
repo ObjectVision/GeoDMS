@@ -77,13 +77,13 @@ Many projects do not need the module and exchange data files instead. A configur
 
 - The [GeoDMS Academy](https://github.com/ObjectVision/GeoDMS_Academy/wiki) teaches the language step by step, from installation to land-use allocation and network calculations.
 - The [wiki](https://github.com/ObjectVision/GeoDMS/wiki), also published as [geodms.nl](https://geodms.nl), is the reference for the language, the operators, the GUI and GeoDmsRun, with worked [configuration examples](https://github.com/ObjectVision/GeoDMS/wiki/Configuration-examples).
-- The methods and the models built with GeoDMS, such as land-use allocation, accessibility, the network models for the Netherlands and Europe, RSopen, CRISP and the BAG tools, are documented in the wikis of their own repositories, which the wiki page [Project wikis](https://github.com/ObjectVision/GeoDMS/wiki/Project-wikis) lists with their key pages.
+- The methods and the models built with GeoDMS, such as land-use allocation, accessibility, the network model for Europe, RSopen, CRISP, GLOBIO and the BAG tools, are documented in their own repositories, mostly in a wiki, which the wiki page [Project wikis](https://github.com/ObjectVision/GeoDMS/wiki/Project-wikis) lists with their key pages.
 
 ## GeoDMS as a tool for AI agents
 
 GeoDMS is scriptable end to end: `GeoDmsRun.exe` installs unattended, calculates any item of a configuration headlessly, prints statistics, explains individual values, dumps configuration trees, and reports through exit codes, a tool contract that coding agents can drive directly. Ready-made agent skills (Claude Code / Codex `SKILL.md` format) for running GeoDMS, polygon simplification, discrete land-use allocation and travel-time calculation are catalogued at [GeoDMS AI skills](https://github.com/ObjectVision/GeoDMS/wiki/GeoDMS-AI-skills); the command-line reference is [User Guide GeoDMS Run](https://github.com/ObjectVision/GeoDMS/wiki/User-Guide-GeoDMS-Run).
 
-An agent without a shell can use GeoDMS through the [GeoDMS MCP server](https://github.com/ObjectVision/GeoDMS/wiki/GeoDMS-MCP-server), the wheel `geodms_mcp` among the release assets: tools to load a configuration, list its tree, compute an item and explain a value, each in a GeoDmsRun of its own that runs in [restricted mode](https://github.com/ObjectVision/GeoDMS/wiki/Restricted-mode), with no command lines and no writes outside its own folders.
+An agent without a shell can use GeoDMS through the [GeoDMS MCP server](https://github.com/ObjectVision/GeoDMS/wiki/GeoDMS-MCP-server), the package `geodms-mcp` on PyPI: tools to load a configuration and keep it loaded, list its tree, add items and change expressions, compute an item, read its values and explain a value. Each loaded configuration lives in a worker process of its own that runs in [restricted mode](https://github.com/ObjectVision/GeoDMS/wiki/Restricted-mode), with no command lines and no writes outside its own folders and the export folder.
 
 ## Verifying downloads
 
@@ -131,6 +131,23 @@ from alternative sources, and how to inspect the signer identity, see
 
 Build instructions for GeoDMS can be found at our [wiki compilation page](https://github.com/ObjectVision/GeoDMS/wiki/Compiling-the-GeoDMS) or our [website](https://geodms.nl/docs/compiling-the-geodms.html).
 For a technical overview of the GeoDMS software, see [readme-dms.MD](readme-dms.MD) in the root folder of the source code.
+
+## Dependencies
+
+GeoDMS is built with the libraries that [vcpkg.json](vcpkg.json) declares, such as GDAL, GEOS, Boost and CGAL, and the libraries they use in turn, among them PROJ and Apache Arrow, all of which vcpkg builds from source. The GUI uses Qt 6. The compiler on Windows is Microsoft's MSVC, from Visual Studio, and on Linux GCC. The wiki page [Compiling the GeoDMS](https://github.com/ObjectVision/GeoDMS/wiki/Compiling-the-GeoDMS) gives the versions, and [doc/licensing.md](doc/licensing.md) the licences.
+
+The letter in the name of a setup says how it was built and which libraries it contains:
+
+| Setup | Built with | Libraries it contains |
+|---|---|---|
+| `.m`, Windows | MSBuild | the vcpkg ports of `vcpkg.json`, and Qt from the Qt installer |
+| `.c`, Windows | CMake | the same as `.m` |
+| `.g`, Windows, for use with GLOBIO | MSBuild | GDAL, PROJ, GEOS and most other libraries from the conda packages of the GLOBIO environment ([vcpkg-globio/environment.yml](vcpkg-globio/environment.yml)); a few vcpkg ports, and Qt from the Qt installer |
+| `.l`, Linux | CMake | Qt and the libraries that Qt uses, copied from the packages of Ubuntu; the vcpkg ports are linked into the GeoDMS libraries |
+
+The Windows setups also install the files of Microsoft's Visual C++ runtime, such as `vcruntime140.dll` and `msvcp140.dll`, which Microsoft allows to be redistributed with a program built by Visual Studio. They are the only part of a setup that is not open source. The GLOBIO environment also contains Intel's MKL and OpenMP runtime, which are not open source either; the `.g` setup installs neither. Each setup installs a table, `licenses/README.txt`, of which installed file comes from which library, at which version and under which licence.
+
+The ODBC storage uses the ODBC interface of the operating system, `odbc32` on Windows and unixODBC on Linux, with the driver or data source that a configuration names; only for a `.mdb` file without a driver does it fill in Microsoft's Access driver. Of the tests in this repository, only [testcases/stor_odbc_dbf.dms](testcases/stor_odbc_dbf.dms) needs a driver of Microsoft, the Access dBASE driver, so it runs on Windows only.
 
 ## How to cite
 

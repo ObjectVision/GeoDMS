@@ -119,8 +119,8 @@ R SqrMaxDistToBox(const Point<T>& p, const Range<Point<T>>& box)
 // When an arc gets run boxes, and how long its runs are.
 namespace ArcRunParams
 {
-	// An arc gets run boxes when it has at least this many vertices. Measured on OVSRV10 with dist_info of 1 million points to
-	// 400 rings (#1334), per round: with 9 vertices the boxes cost 0.005 to 0.007 s of about 0.065 s, with 17 they made no
+	// An arc gets run boxes when it has at least this many vertices. Measured with dist_info of 1 million points to 400
+	// rings (#1334), per round: with 9 vertices the boxes cost 0.005 to 0.007 s of about 0.065 s, with 17 they made no
 	// difference, with 33 they saved 0.007 to 0.012 s of about 0.11 s and with 65 0.07 to 0.09 s of about 0.18 s.
 	constexpr SizeT MinVertices = 32;
 

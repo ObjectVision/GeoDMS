@@ -30,6 +30,7 @@
 #include <QGuiApplication>
 #include <QClipboard>
 #include <QApplication>
+#include <QDir>
 
 #include "dbg/DmsCatch.h"
 #include "dbg/SeverityType.h"
@@ -1504,14 +1505,11 @@ void QDmsViewArea::VH_CopyToClipboard(const GRect& rect)
 
     QApplication::clipboard()->setImage(cropped);
 
-    // Also save to file so test scripts can inspect the output
+    // In a test script run, also save the image to a numbered file in the temp folder, so that the
+    // run's output can be inspected without reading the clipboard. Other sessions write no file.
+    if (!IsTestScriptRun())
+        return;
     static int s_CopyCount = 0;
-#ifdef _WIN32
-    QString dir = QString::fromLocal8Bit(qgetenv("TEMP").constData());
-    if (dir.isEmpty()) dir = "C:\\temp";
-#else
-    QString dir = "/tmp";
-#endif
-    QString path = QString("%1/geodms_copy_%2.png").arg(dir).arg(s_CopyCount++);
+    QString path = QString("%1/geodms_copy_%2.png").arg(QDir::tempPath()).arg(s_CopyCount++);
     cropped.save(path);
 }

@@ -107,27 +107,21 @@ static void DumpValueInfo(std::ostream& out, const TreeItem* item, SizeT index)
 
 	auto context = Explain::CreateContext();
 
-	// AttrValueToXML reports not-done while suppliers are still being calculated; the GUI retries on
-	// a timer, here we simply re-render until it is done. Each attempt writes a whole page, so the
-	// buffer is per attempt.
-	for (UInt32 attempt = 0; ; ++attempt)
+	// AttrValueToXML returns not-done only when the suspend trigger interrupted it; the GUI and the
+	// Python bindings then render the page again. Here main1 holds a SuspendTrigger::FencedBlocker
+	// for the whole run, so the trigger never fires and the page completes in one call, waiting for
+	// its suppliers (#1411).
+	VectorOutStreamBuff outStreamBuff;
+	bool done;
 	{
-		VectorOutStreamBuff outStreamBuff;
-		auto xmlOut = OutStream_HTM(&outStreamBuff, "html", nullptr);
-
-		SuspendTrigger::Resume();
-		bool done = Explain::AttrValueToXML(context.get(), studyObject, &xmlOut, index, "", true);
-		ProcessMainThreadOpers();
-
-		if (done || attempt == 1000)
-		{
-			std::lock_guard lock(s_ConsoleSection);
-			if (!done)
-				out << "@valueinfo: gave up waiting for the explanation to complete" << std::endl;
-			out << outStreamBuff.AsString().c_str() << std::endl;
-			return;
-		}
+		OutStream_HTM xmlOut(&outStreamBuff, "html", nullptr); // closes its elements when it goes
+		done = Explain::AttrValueToXML(context.get(), studyObject, &xmlOut, index, "", true);
 	}
+	MG_CHECK(done);
+	ProcessMainThreadOpers();
+
+	std::lock_guard lock(s_ConsoleSection);
+	out << outStreamBuff.AsString().c_str() << std::endl;
 }
 
 // The item that an item argument of the command line names, or null. With null, whyNot is empty when

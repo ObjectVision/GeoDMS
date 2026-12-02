@@ -123,7 +123,10 @@ void MainWindow::ProcessAppOpers()
 }
 
 void MainWindow::saveValueInfo() {
-    SaveValueInfoImpl("C:/LocalData/test/test_value_info.txt");
+    // In LocalDataDir, where the GUI also writes trace.log, as a fixed drive and folder exist on some machines only.
+    auto fileName = AbstrStorageManager::Expand("", "%LocalDataDir%/value_info.txt");
+    SaveValueInfoImpl(fileName.c_str());
+    reportF(MsgCategory::commands, SeverityTypeID::ST_MajorTrace, "Saved the value info page(s) to {}", fileName);
 }
 
 CalculationTimesWindow::CalculationTimesWindow()
@@ -331,6 +334,16 @@ static bool s_PersistWindowGeometry = true;
 
 void SetPersistWindowGeometry(bool enable) {
     s_PersistWindowGeometry = enable;
+}
+
+static bool s_IsTestScriptRun = false;
+
+void SetTestScriptRun(bool isTestScriptRun) {
+    s_IsTestScriptRun = isTestScriptRun;
+}
+
+bool IsTestScriptRun() {
+    return s_IsTestScriptRun;
 }
 
 static UInt32 s_CmdLineStatusFlagMask = 0;

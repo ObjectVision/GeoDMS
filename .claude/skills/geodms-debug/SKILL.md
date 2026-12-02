@@ -5,7 +5,7 @@ description: Reproducing and diagnosing GeoDMS engine and GUI behaviour from the
 
 # Reproducing and diagnosing on the local build
 
-The binaries are `C:\dev\GeoDMS_2026\bin\Release\x64` and `bin\Debug\x64` (see geodms-build
+The binaries are `<repo>\bin\Release\x64` and `bin\Debug\x64` (see geodms-build
 for making them current). Everything below assumes the tree is quiet; a probe that runs
 during someone else's link reports nonsense. It also assumes the user has agreed to the run:
 ask before a build, a `cdb` session or a test run, because the machine may be carrying
@@ -43,7 +43,7 @@ GeoDmsRun.exe [/L<LogFile>] [/S1 /S2 /S3 /SP /SW ...] <Config.dms> [<Item>|@<ver
 Invoke it through `cmd /c` from PowerShell 5.1, or from Bash with `MSYS_NO_PATHCONV=1`:
 
 ```powershell
-& cmd /c "C:\dev\GeoDMS_2026\bin\Release\x64\GeoDmsRun.exe /LC:\dev\GeoDMS_2026\scratch\p.log /S1 /S2 /S3 C:\dev\GeoDMS_2026\scratch\probe.dms @statistics /checks > C:\dev\GeoDMS_2026\scratch\p.out 2>&1"
+& cmd /c "<repo>\bin\Release\x64\GeoDmsRun.exe /L<repo>\scratch\p.log /S1 /S2 /S3 <repo>\scratch\probe.dms @statistics /checks > <repo>\scratch\p.out 2>&1"
 ```
 
 PowerShell that pipes a native exe's stderr reports exit 255 on success; Bash rewrites
@@ -51,7 +51,7 @@ PowerShell that pipes a native exe's stderr reports exit 255 on success; Bash re
 (`<skill folder>` is `.claude\skills\geodms-debug`, or its copy under `.agents\skills`):
 
 ```powershell
-<skill folder>\scripts\run-item.ps1 -Config C:\dev\GeoDMS_2026\scratch\probe.dms -Item /checks -Statistics
+<skill folder>\scripts\run-item.ps1 -Config <repo>\scratch\probe.dms -Item /checks -Statistics
 ```
 
 It times the run, prints the exit code, the `[E]` lines, anything on stderr (that is where
@@ -87,7 +87,7 @@ is theirs.
 cdb cannot usefully launch the Debug binary: the multithreaded process crawls under the
 debugger and never reaches the fault. Attach instead.
 
-1. `$env:_NT_SYMBOL_PATH = 'C:\dev\GeoDMS_2026\bin\Debug\x64'` (local PDBs; the public
+1. `$env:_NT_SYMBOL_PATH = '<repo>\bin\Debug\x64'` (local PDBs; the public
    symbol server makes the walk hang).
 2. Run the binary plain in the background. Without a debugger a `dms_assert` now exits 3
    straight away (#1265), in the GUI as well, so there is nothing to attach to afterwards:
@@ -121,7 +121,7 @@ GeoDmsGuiQt.exe /L<abs log> /T<abs scriptfile> <config.dms>
 ```
 
 The verbs are in `qtgui/exe/src/TestScript.cpp` and on the wiki page `Gui-scripting`; the
-test scripts in `C:\dev\tst\dmsscript` are worked examples. The app does not quit by itself,
+test scripts in `%TstDir%\dmsscript` are worked examples. The app does not quit by itself,
 so end the script with the `WM_CLOSE` send; a modal box (a failed export, for instance)
 swallows it, and the log tells you which. `SEND` sub-object paths are 1-based and a 0 ends
 the path; the log lines `Activate <class>`, `Execute <caption>` and `exit at end of menu`
@@ -207,7 +207,7 @@ assertion: `Get-Clipboard -Raw` and `-Format Image`.
   still wraps. Read the log of the fixed run once to see that the error is the intended one.
 - A `/L` log is appended to, not replaced: in a log that a battery wrote twice, the lines
   of the last run start after the last *Logging started* line.
-- Old configs under `C:\dev\tst` may use removed syntax such as `point()`; write a fresh one.
+- Old configs under `%TstDir%` may use removed syntax such as `point()`; write a fresh one.
 
 ## When a probe is not enough
 

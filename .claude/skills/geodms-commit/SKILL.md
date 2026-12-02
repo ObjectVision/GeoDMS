@@ -1,6 +1,6 @@
 ---
 name: geodms-commit
-description: Committing in the three GeoDMS repositories, the engine (C:\dev\GeoDMS_2026), the wiki (C:\dev\GeoDMS.wiki) and the regression suite (C:\dev\tst). The commit message convention (subject starts with #<issue>, cross-repo references, the body), the staging discipline needed because several sessions share one working copy and one index, the line-ending facts (git status lies, git diff does not), and the rule that nothing is ever pushed. Use for every commit, amend, or question about what to commit where.
+description: Committing in the three GeoDMS repositories, the engine, the wiki and the regression suite (GeoDMS-Test). The commit message convention (subject starts with #<issue>, cross-repo references, the body), the staging discipline needed because several sessions share one working copy and one index, the line-ending facts (git status lies, git diff does not), and the rule that nothing is ever pushed. Use for every commit, amend, or question about what to commit where.
 ---
 
 # Committing in the GeoDMS repositories
@@ -9,9 +9,9 @@ Three repositories, one set of rules:
 
 | Repo | Path | Branch | Holds |
 |---|---|---|---|
-| ObjectVision/GeoDMS | `C:\dev\GeoDMS_2026` | `main` | engine, GUI, `testcases\`, `doc\`, `nsi\`, `batch\`, these skills |
-| ObjectVision/GeoDMS.wiki | `C:\dev\GeoDMS.wiki` | `master` | the user documentation, published to geodms.nl |
-| ObjectVision/GeoDMS-Test | `C:\dev\tst` | `main` | the unit and regression suite, `full.py`, the test references |
+| ObjectVision/GeoDMS | `<repo>` | `main` | engine, GUI, `testcases\`, `doc\`, `nsi\`, `batch\`, these skills |
+| ObjectVision/GeoDMS.wiki | `..\GeoDMS.wiki`, beside `<repo>` | `master` | the user documentation, published to geodms.nl |
+| ObjectVision/GeoDMS-Test | `%TstDir%`, by default `..\tst` beside `<repo>` | `main` | the unit and regression suite, `full.py`, the test references |
 
 Never push, in any of them, not even a tag. The user pushes. Commit only when asked; "commit
 X to the wiki" means a local commit there. A behaviour change is one commit in the engine, one
@@ -119,8 +119,8 @@ order, each on a fresh temporary index read from the then current `HEAD` (`<skil
 `.claude\skills\geodms-commit`, or its copy under `.agents\skills`):
 
 ```
-python <skill folder>\scripts\commit-items.py --repo C:\dev\GeoDMS_2026 --plan <plan.py> --dry
-python <skill folder>\scripts\commit-items.py --repo C:\dev\GeoDMS_2026 --plan <plan.py>
+python <skill folder>\scripts\commit-items.py --repo <repo> --plan <plan.py> --dry
+python <skill folder>\scripts\commit-items.py --repo <repo> --plan <plan.py>
 ```
 
 The plan is a Python file with `ITEMS = [(message_file, [whole files], {file: [key strings]}), ...]`.
@@ -151,7 +151,7 @@ which `--verified "<text>"` replaces, so the battery result goes into every mess
   `git reset -q -- <the paths it committed>`, so the shared index is back on the new `HEAD`
   for those paths and nobody else's staging is touched. Then check `git diff --name-only`:
   what is left must be exactly the work that was not part of the round.
-- The same script commits wiki pages per subject: `--repo C:\dev\GeoDMS.wiki --branch master`.
+- The same script commits wiki pages per subject: `--repo <repo>\..\GeoDMS.wiki --branch master`.
 
 ## Wiki repo
 
@@ -165,7 +165,7 @@ Several machines commit here. After a pull or merge, check for loss with
 `git diff <incoming> HEAD -- <file>` and account for every removed line in the message.
 Machine-specific paths are never hardcoded; `full.py` takes an overridable parameter with an
 environment variable. After a change under `Operator\cfg\Operator\`, regenerate the
-pre-18.1.0 mirror with `python batch\make_operator_pre1810.py`. `C:\dev\tst\CLAUDE.md` has the
+pre-18.1.0 mirror with `python batch\make_operator_pre1810.py`. `%TstDir%\CLAUDE.md` has the
 rest.
 
 ## Case-sensitive paths

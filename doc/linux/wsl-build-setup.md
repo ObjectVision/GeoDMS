@@ -6,8 +6,8 @@ display, against the shared Windows source tree.
 
 ## Source location — shared, not duplicated
 
-The Windows source tree (your checkout, e.g. `C:\dev\GeoDMS26`) is shared with WSL
-at the corresponding `/mnt/<drive>/...` path (e.g. `/mnt/c/dev/GeoDMS26`). There is
+The Windows source tree (your checkout, `<repo>`) is shared with WSL
+at the corresponding `/mnt/<drive>/...` path (e.g. `/mnt/c/<your-checkout>`). There is
 **no** separate Linux checkout — both platforms build from the same files.
 
 Build outputs land in `build/linux-x64-{debug,release}/` and

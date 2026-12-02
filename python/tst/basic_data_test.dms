@@ -20,6 +20,26 @@
 		}
 	}
 
+	// fixtures for the warning about operators that are better not used in meta-scripting (#1413): modus
+	// has that policy. A data request of the binding calculates m without the warning; the for_each in
+	// meta needs m to make its items, which is meta-scripting, and keeps the warning.
+	container meta_scripting_check
+	{
+		unit<uint32> u := range(uint32, 0, 10);
+		attribute<int32> v (u) := int32(id(u)) / 3i;
+		parameter<int32> m := modus(v);
+		attribute<int32> a (u) := v, IntegrityCheck = "m < 10i";
+
+		container meta
+		{
+			unit<uint32> names := range(uint32, 0, uint32(m) + 2u)
+			{
+				attribute<string> name := 'n' + string(id(.));
+			}
+			container gen := for_each_nedv(names/name, 'int32(1)', void, int32);
+		}
+	}
+
 	// a point converted through PROJ, which needs the proj.db among the resources beside the engine
 	// (proj4data), also in an installed wheel (#1355)
 	container proj_check

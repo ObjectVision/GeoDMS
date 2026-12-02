@@ -24,8 +24,8 @@
 namespace ArcRunIndexParams
 {
 	// The long arcs get run boxes only when there are at least this many points per long arc. Building the boxes of an arc
-	// reads its vertices once and costs less than one walk over it: for one ring of 16.8 million vertices on OVSRV10 (#1334),
-	// a single point took no measurably longer with the boxes than without, and 4 points 0.08 to 0.11 s less.
+	// reads its vertices once and costs less than one walk over it: for one ring of 16.8 million vertices (#1334), a single
+	// point took no measurably longer with the boxes than without, and 4 points 0.08 to 0.11 s less.
 	constexpr SizeT MinPointsPerArc = 1;
 }
 

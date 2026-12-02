@@ -9,8 +9,7 @@
 /*
  *  AbstrStreamManager: intermediate base for storage managers that read and
  *  write their data through sequential streams (one InpStreamBuff/OutStreamBuff
- *  per data item), such as the compound (cfs) and file-system (fss) storage
- *  managers. Derived classes provide DoOpenInpStream/DoOpenOutStream; this base
+ *  per data item), such as the file-system (fss) storage manager. Derived classes provide DoOpenInpStream/DoOpenOutStream; this base
  *  implements the ReadDataItem/WriteDataItem and unit-range plumbing on top of
  *  them. Moved here from rtc/tic/stg (2026-08): stg was its only consumer.
  */

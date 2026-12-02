@@ -17,7 +17,7 @@
 #    as it is, and the environment's Library\bin is taken off PATH as well. There
 #    python\tst\GlobioCompatibility.py --installed must pass too, in both import orders.
 # 5. For m only, the wheel of the MCP server (#1356), geodms_mcp-<version>-py3-none-any.whl, which is
-#    pure Python and runs the GeoDmsRun of an installed GeoDMS: tools\make-mcp-wheel.py writes it to
+#    pure Python and runs the GeoDmsRun and the geodms module of a GeoDMS: tools\make-mcp-wheel.py writes it to
 #    -Dist and twine check --strict checks it. It is installed with --no-deps in a venv that holds the
 #    MCP Python SDK of python\mcp\tests\requirements.txt, kept in -McpVenv (default
 #    %LOCALAPPDATA%\ObjectVision\GeoDMS\mcp-test) and made again when that file changes, and

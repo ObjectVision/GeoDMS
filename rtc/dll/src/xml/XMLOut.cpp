@@ -620,17 +620,24 @@ XML_OutElement::XML_OutElement(OutStreamBase& xmlStream, CharPtr tagName, CharPt
 		++m_XmlStream.m_Level;
 }
 
-XML_OutElement::~XML_OutElement() 
+XML_OutElement::~XML_OutElement()
 {
-	m_XmlStream.CloseAttrList();
-	if (!m_HasSubItems)
-		m_XmlStream.ItemEnd();
-	if (IsPaired())
+	// Closing the element writes to the stream, which allocates, and at a commit limit that allocation
+	// can be refused; a throw from a destructor ends the process in std::terminate (#1412). The output
+	// then lacks its closing tags, which is what an output cut short by an error looks like anyway.
+	try
 	{
-		if (m_XmlStream.m_Level) // prevent underflow due to non-levelled docType tag
-			--m_XmlStream.m_Level;
-		m_XmlStream.CloseTag(m_TagName, m_ClosePolicy);
+		m_XmlStream.CloseAttrList();
+		if (!m_HasSubItems)
+			m_XmlStream.ItemEnd();
+		if (IsPaired())
+		{
+			if (m_XmlStream.m_Level) // prevent underflow due to non-levelled docType tag
+				--m_XmlStream.m_Level;
+			m_XmlStream.CloseTag(m_TagName, m_ClosePolicy);
+		}
 	}
+	catch (...) {}
 }
 void XML_OutElement::SetHasSubItems()
 {

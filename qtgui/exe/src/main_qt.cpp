@@ -460,6 +460,7 @@ int main_without_SE_handler(int argc, char *argv[]) {
         dms_app_on_heap->installNativeEventFilter(native_event_filter_on_heap.get());
 
         SharedStr tsn = settingsFrame.m_TestScriptName;
+        SetTestScriptRun(!tsn.empty());
 
         // Resolve up front what -- if anything -- this session loads, because it decides how the
         // window comes up. With a configuration to parse there is no splash screen and no one-second
