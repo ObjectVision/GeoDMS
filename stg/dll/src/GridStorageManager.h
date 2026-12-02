@@ -11,6 +11,7 @@
 
 #include "StgBase.h"
 #include <optional>
+#include <vector>
 
 #include "vt/CheckedCalc.h" // CheckedMul
 #include "vt/Conversions.h"
@@ -560,6 +561,7 @@ namespace Grid {
 		OwningPtrSizedArray<T> strip(tile_wh, dont_initialize MG_DEBUG_ALLOCATOR_SRC("GridStorageManager.WriteTiles: strip"));
 		SizeT tileByteSize = array_traits<T>::ByteSize(tile_wh);
 		TileCRef dmsTileLock;
+		std::vector<tile_id> rowTiles; // the tiles of the item that overlap the current row of tif tiles
 
 		UInt32 tile_y = tyr.t_min * tileSize.Y();
 		for (UInt32 ty = 0; ty<tyr.t_cnt; ++ty, tile_y += tileSize.Y()) if (tile_y < h)
@@ -571,7 +573,18 @@ namespace Grid {
 
 			TGridBase<T, UInt32> stripGrid(UPoint(shp2dms_order(tw_aligned, tileSize.Y())), strip.begin());
 
-			UInt32 tile_x = txr.t_min * tileSize.X();
+			// Only a tile of the item that overlaps this row of tif tiles can overlap one of its tiles. Selecting those
+			// once per row keeps the search for each tif tile to the tiles of one row, instead of all tiles of the
+			// item, which made writing a raster grow with the product of both numbers of tiles.
+			UInt32 rowFirstX = txr.t_min * tileSize.X();
+			UInt32 rowLastX = rowFirstX + (txr.t_cnt - 1) * tileSize.X();
+			IRect tiffRowRect(shp2dms_order(rowFirstX, tile_y), shp2dms_order(rowLastX, tile_y) + tileSize);
+			rowTiles.clear();
+			for (tile_id t = 0; t != nrTiles; ++t)
+				if (IsIntersecting(tiffRowRect, segmInfo[t]))
+					rowTiles.push_back(t);
+
+			UInt32 tile_x = rowFirstX;
 			for (UInt32 tx = 0; tx<txr.t_cnt; ++tx, tile_x += tileSize.X()) if (tile_x < w)
 			{
 
@@ -584,7 +597,7 @@ namespace Grid {
 				fast_zero(strip.begin(), strip.end());
 
 				IRect tiffTileRect(shp2dms_order(tile_x, tile_y), shp2dms_order(tile_x, tile_y) + tileSize);
-				for (tile_id t = 0; t != nrTiles; ++t)
+				for (tile_id t : rowTiles)
 					if (IsIntersecting(tiffTileRect, segmInfo[t]))
 					{
 						RectCopy(stripGrid, UGrid<const T>(Size(segmInfo[t]), tilesArray->GetTile(t).begin()), tiffTileRect.first - segmInfo[t].first);
