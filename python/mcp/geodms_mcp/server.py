@@ -17,8 +17,8 @@ server found. Every worker runs
   defaults of testcases/case_guard.ps1: 8 GB and 300 s. A call that reaches one returns LIMIT(commit),
   LIMIT(memory) on Linux, or LIMIT(time). At LIMIT(commit) the worker goes on, with its held results,
   but stays at its limit, and GeoDMS refuses every large allocation in it from then on (the server
-  then has GeoDMS hand the memory that it keeps for reuse back to the operating system); or GeoDMS
-  crashes; or it hangs until the time limit ends it, unless GeoDMS crashes first. At the other two the
+  then has GeoDMS hand the memory that it keeps for reuse back to the operating system); in rare
+  cases GeoDMS crashes instead (#1418). At the other two the
   worker is killed. After a kill, or when GeoDMS crashed, the server starts a new worker, loads the
   configuration again, makes the changes
   of the client again and holds the held results again, each with why its result was lost.
@@ -107,19 +107,17 @@ GeoDMS runs in restricted mode: it runs no command line and writes only in a fol
 in the export folder, so an item that would write a storage elsewhere, itself or through an item it
 depends on, fails with a message that says so. A loaded configuration has a memory limit and each
 call a time limit. A call that reaches the memory limit on Windows returns LIMIT(commit) and fails.
-Then the configuration stays loaded with its held results, which stay readable; or GeoDMS crashes;
-or it hangs until the time limit ends it, which returns LIMIT(time), unless GeoDMS crashes first.
-When the configuration stays loaded, its worker stays at its limit: GeoDMS
+Then the configuration stays loaded with its held results, which stay readable; in rare cases
+GeoDMS crashes instead. The worker of the configuration stays at its limit: GeoDMS
 refuses every large allocation in it, so a calculation that needs memory fails with "memory
-allocation failed", or ends or hangs the worker as above, though much more rarely, because the
-server has GeoDMS hand the memory that it keeps for reuse back right after the refusal. The session
+allocation failed". The session
 record says so under allocations_refused until load_config loads the configuration afresh. A call that reaches the time
 limit returns LIMIT(time), and one that reaches the memory limit on Linux LIMIT(memory); GeoDMS
 cannot be stopped in the middle of a calculation, so the server then ends it, loads the configuration
 again and makes the same changes again, so that added items remain, and holds the same items again
 under the same names. Their
 results were lost: each held result says why under 'lost' until a call calculates it again. The same
-happens when GeoDMS ends or hangs at LIMIT(commit)."""
+happens when GeoDMS ends at LIMIT(commit)."""
 
 
 class Settings:

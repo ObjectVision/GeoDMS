@@ -492,7 +492,7 @@ async def main_checks(args, examples: Path, configs: Path, export: Path, work: P
             elif data.get('result') == 'LIMIT(time)':  # GeoDMS hung at the limit, until the time limit ended it
                 print('  (the worker hung at the limit: ' + data.get('limit_note', '') + ')')
                 await lost_checks(session, replay_dms, data, pid, 'LIMIT(time)', 'made the 5 changes again', '/total_a', 12)
-            else:  # the worker ended at the limit, mostly with a stack overflow
+            else:  # the worker ended at the limit (#1418)
                 print('  (the worker ended at the limit: ' + data.get('limit_note', '') + ')')
                 await lost_checks(session, replay_dms, data, pid, 'LIMIT(commit)', 'made the 5 changes again', '/total_a', 12)
 

@@ -18,14 +18,13 @@ Every worker
 - is held to a memory limit (8 GB of commit on Windows, of resident memory on Linux), and each
   call to a wall-clock limit (300 s). A call that reaches one returns `LIMIT(commit)`,
   `LIMIT(memory)` or `LIMIT(time)` instead of a result. On Windows the memory limit refuses the
-  allocation inside the worker, and then one of three things happens, each of which does occur.
-  The worker goes on with its held results; or GeoDMS crashes; or it hangs
-  until the time limit ends it, which returns `LIMIT(time)`, unless GeoDMS crashes first.
+  allocation inside the worker: the calculation fails with "memory allocation failed", and the
+  worker goes on with its held results. In rare cases GeoDMS crashes there instead (#1418).
   A worker that went on stays at its limit: GeoDMS refuses every large allocation in it, so a
-  calculation that needs memory fails, or ends or hangs the worker in the same way, until
-  `load_config` loads the configuration afresh; every result says so under `allocations_refused`.
+  calculation that needs memory fails in the same way, until `load_config` loads the
+  configuration afresh; every result says so under `allocations_refused`.
   Right after the refusal the server has GeoDMS hand the memory that it keeps for reuse back to the
-  operating system, which makes it much rarer that a later calculation ends or hangs the worker.
+  operating system.
   GeoDMS cannot be stopped in the middle of a calculation, so at the time limit, and at the memory
   limit on Linux, the server ends the worker. After that, or when GeoDMS crashed, the
   server starts a new one, loads the configuration again, adds the same items, changes the same

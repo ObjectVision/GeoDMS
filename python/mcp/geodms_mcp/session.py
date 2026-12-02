@@ -12,10 +12,8 @@ A held result stays held as long as its worker lives. A worker that reaches the 
 can live on: the allocation was refused inside it (runner.py), and the engine keeps the held results,
 but refuses every large allocation from then on (s_BlockNewAllocations in the engine), so the session
 reports that with every call until the client loads the configuration again; right after the refusal it
-has the engine hand the memory that it keeps for reuse back to the operating system, which in a probe kept
-the worker alive at the next calculation far more often (_free_after_refusal). Or the worker ends, mostly
-with a stack overflow; or the engine hangs until the wall-clock limit ends it, unless it crashes first. Each happens, at the call
-that reaches the limit or at a later one.
+has the engine hand the memory that it keeps for reuse back to the operating system (_free_after_refusal).
+In rare cases the worker ends instead, at the call that reaches the limit or at a later one (#1418).
 
 When the worker is killed at a limit (the wall-clock limit, or the memory limit on Linux), or ends
 without an answer, the session starts a new worker, loads the configuration again and makes the same
@@ -48,7 +46,7 @@ GB = 1024 ** 3
 TOOLS = {'compute': 'compute', 'values': 'get_values', 'explain': 'explain_value', 'hold': 'hold_result',
          'add': 'add_item', 'set_expr': 'set_expr', 'list': 'list_items', 'info': 'item_info'}  # what the client called
 REFUSED = ('A calculation that needs memory now fails with "memory allocation failed", also after release_handle, '
-           'or ends or hangs the worker; the held results stay readable. load_config loads the configuration in a new worker, without the held '
+           'and the held results stay readable. load_config loads the configuration in a new worker, without the held '
            'results, the added items and the changed expressions of this one.')
 
 
@@ -126,9 +124,8 @@ class Session:
 
     def _free_after_refusal(self, refused: Exchange) -> tuple[bool, str, str]:
         """Hands the freed memory that the engine keeps for reuse back to the operating system, right after the
-        memory limit refused an allocation in a worker that went on. In a probe of 76 such workers, the next
-        calculation that needed memory crashed or hung 10 of the 36 without it; of the 40 with it, 1 ended right
-        after the refusal, before that calculation, and none at it (#1356). Returns whether the worker lives on,
+        memory limit refused an allocation in a worker that went on. It was added when the engine often crashed
+        at a later calculation (#1356); since #1412 it makes no measurable difference to that. Returns whether the worker lives on,
         what happened, for the note of the call, and the limit note of the call."""
         ex, reply = self._send({'op': 'free'}, self.timeout_sec)
         if reply is None or not self.process.alive():

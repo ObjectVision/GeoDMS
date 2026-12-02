@@ -24,8 +24,7 @@ A worker is killed at a limit only where nothing else stops it: at the wall-cloc
 engine cannot be interrupted from outside, and at the memory limit on Linux, where nothing refuses
 the allocation. On Windows the job refuses it; the engine reports the calculation as failed, keeps
 the results that were held, and refuses every large allocation after it, and the worker goes on.
-Or it ends, mostly with a stack overflow (0xC00000FD), as a killed worker would. Or the engine hangs, until
-the wall-clock limit kills it, unless it crashes first. Each happens.
+In rare cases it ends instead, as a killed worker would (#1418).
 """
 
 from __future__ import annotations
@@ -314,7 +313,7 @@ class GuardedProcess:
     limit. At the wall-clock limit the worker is killed, since the engine cannot be interrupted from outside,
     and so it is at the memory limit on Linux, which nothing there refuses. On Windows the job refuses the
     allocation, and the worker answers and goes on: the exchange reports the limit, but the worker lives;
-    or the engine ends at the limit, mostly with a stack overflow, or it hangs until the wall-clock limit, unless it crashes first."""
+    in rare cases the engine ends at the limit instead (#1418)."""
 
     def __init__(self, args: list[str], env: dict[str, str], cwd: str, log_file: str, max_memory_gb: float):
         self.max_memory_gb = max_memory_gb
@@ -393,7 +392,7 @@ class GuardedProcess:
                 if sys.platform == 'win32':
                     if answer is not None:  # refused inside the worker, which answered
                         return Exchange(answer.rstrip('\r\n'), seconds, limit_name, self._memory_note('goes on'))
-                    # the engine ended at the limit, mostly with a stack overflow (0xC00000FD)
+                    # the engine ended at the limit (#1418)
                     self.proc.wait()
                     return Exchange(None, seconds, limit_name, self._memory_note(f'ended with exit code {self.proc.returncode}'))
                 self.kill()

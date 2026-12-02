@@ -25,8 +25,7 @@ read the item, or calculate something from it, use it, until something it depend
 memory the engine keeps in part for its next calculations (pieces of 8 KB to 1 MB), so memory_bytes need
 not fall when a result is released. When an allocation is refused at the memory limit of the job on
 Windows, the engine fails that calculation, keeps the held results and refuses every large allocation
-after it, and the worker goes on; or the process ends, mostly with a stack overflow, or the engine
-hangs.
+after it, and the worker goes on; in rare cases the process ends instead (#1418).
 
 The operations:
 
