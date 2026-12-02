@@ -62,7 +62,10 @@ So before any bisect:
 2. Run the experiment on both, interleaved (A, B, A, B), with nothing else heavy on the machine:
    `run_exp.py` below. One pair is enough to see a factor; three are needed to quote a range.
 3. Only when B is slower than A in every pair, bisect between them, again with kept copies, and refute
-   by reading the diff before trusting a candidate that merely fits.
+   by reading the diff before trusting a candidate that merely fits. A bisect checks out older commits,
+   and with them older versions of these scripts, so run the scripts of main from a folder outside the
+   working copy (`git archive --format=zip -o <folder>\scripts.zip origin/main:.claude/skills/geodms-perf/scripts`),
+   with `PERF_OUT` and `TstDir` set; without `PERF_OUT`, `run_exp.py` stops there.
 
 ## Comparing rounds: durations.py
 
@@ -90,7 +93,7 @@ python scripts\run_exp.py 20_22_1_m t101_A %LocalDataDir%/GeoDMS_engine/<regress
 It reads the experiment from `<label>`'s `.bin` files, so the command line and environment are exactly
 what full.py used, and redirects the log, the local data (`fp_<tag>` beside the round's own, so
 `%LocalDataDir%\runs\fp_<tag>`) and the results (`PERF_OUT`, default
-`scratch\perf_runs\<tag>` in the tree the script is in) per tag, so runs on different builds do not share
+`scratch\perf_runs\<tag>` in the working copy the script is in) per tag, so runs on different builds do not share
 data. It prints `rc` and seconds per experiment and the metrics of every `*.result.json`, which is how a
 changed result is told from a slower one; a metric that holds counts instead of a value (`n_total`,
 `n_diff`: t101, t200, t300, ...) is printed whole. `--dry-run` loads the experiments and prints the

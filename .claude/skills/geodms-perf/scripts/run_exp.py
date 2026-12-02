@@ -16,7 +16,9 @@
 #                 may start with a verb (t101_network_od_pc4_dense@@statistics /netwerk/...), and the log is
 #                 named after the first item that is not one
 #   --dry-run     load the experiments and print what would be deleted and started, without touching anything
-# Set PERF_OUT to choose <out>; the default is scratch/perf_runs in the tree this script is in.
+# Set PERF_OUT to choose <out>; the default is scratch/perf_runs in the working copy this script is in. A copy
+# of the scripts outside a working copy, such as one taken from main for a bisect that checks out older
+# versions of them, runs with PERF_OUT set and stops without it.
 import sys, os, pickle, subprocess, time, json, shutil, glob, re
 from pathlib import Path
 from machine_paths import RESULTS_BASE, harness_on_path
@@ -27,7 +29,17 @@ if dry:
     argv.remove('--dry-run')
 label, tag, exe_dir = argv[0], argv[1], os.path.abspath(argv[2]).replace('\\', '/')
 SRC = f"{RESULTS_BASE}/{label}/bin"
-OUT = os.environ.get('PERF_OUT', str(Path(__file__).resolve().parents[4] / 'scratch' / 'perf_runs')).replace('\\', '/')
+
+def out_dir():
+    """<out>: PERF_OUT, else scratch/perf_runs of the working copy whose .claude or .agents skills hold this script."""
+    if os.environ.get('PERF_OUT'):
+        return os.environ['PERF_OUT']
+    up = Path(__file__).resolve().parent.parents  # geodms-perf, skills, .claude or .agents, the working copy, ...
+    if len(up) < 4 or up[1].name != 'skills' or up[2].name not in ('.claude', '.agents'):
+        raise SystemExit(f"{Path(__file__).resolve().parent} is not in the skills of a working copy: set PERF_OUT to the folder for the output")
+    return str(up[3] / 'scratch' / 'perf_runs')
+
+OUT = out_dir().replace('\\', '/')
 harness_on_path(sys.path)  # the pickled Experiment class lives there
 d = f"{OUT}/{tag}"
 if not dry:
