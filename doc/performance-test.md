@@ -2320,7 +2320,7 @@ finding.
   not have. And `Pand_rel` in t2000, 0.64 s slower since #1320, inside a t2000 that is faster on the whole.
 - Memory: the peak commit of the A/B is level, t2000's 1 GB more on 20.29.0 included, which is within its spread.
 
-## Results (OVSRV05), the release v20.30.0 (tag `1fc34f29b`), `.m`
+## Results (regression machine), the release v20.30.0 (tag `1fc34f29b`), `.m`
 
 `GeoDms20.30.0.m-Setup-x64.exe`, fetched from the distribution folder of Object Vision on SharePoint a few hours before the
 release was published on GitHub, has the sha256 of the release's asset (`180c2824...`) and a valid signature of Object Vision B.V.;
@@ -2330,7 +2330,7 @@ installed in `C:\Program Files\ObjectVision`, kept as `release_1fc34f29b_m`. Aga
 links), #1396 (`GetArgs` holds every argument it calculates for its whole loop) and #1394 (a Debug check removed).
 GeoDMS-Test at `4a9ea15`, as for 20.29.0. One round from a scheduled task (`scratch\launch_perf_20300_release.cmd`),
 2026-11-29 16:50 to 19:54, threshold 60, put back to 95, no reuse. Running on the machine, from 37 five-minute samples
-(`scratch\perf_ovsrv05\machine_watch_20300_release.txt`): the Chrome Remote Desktop host 1 756 s of CPU, which did not
+(`scratch\perf_<regression machine>\machine_watch_20300_release.txt`): the Chrome Remote Desktop host 1 756 s of CPU, which did not
 run during the rounds of 20.29.0, and the Claude desktop app and its Claude Code sessions 1 460 s. In the same account the
 OneDrive synchronisation of a SharePoint library was being set up twice during the round: from 16:55 to 17:03, during the end of t060 and t100 to t300, and from
 19:18 to 19:29, with two restarts of OneDrive, during the end of t641.2, its indicator step, t710 and t720.
@@ -2347,7 +2347,7 @@ more, none fewer, in 12 clusters. That raster is the BBG 2020 class 51 (`NBBG20`
 `geos_buffer_multi_polygon(geometry, 1d, 4b)`, `geos_split_union_polygon` and `poly2grid`. A probe over the 184 BBG polygons
 whose bounding box touches a cluster (`scratch\t641_probe\`) finds ten polygons, 60.7 ha together, whose first ring is a
 hole: 20.29.0 keeps 4 to 25 m² of each after the buffer, 20.30.0 the whole polygon plus its margin of 1 m. That is the
-case of #1390. A bisect of t641 on this machine (2026-11-30, `C:\LocalData\GeoDMS_Test_Results\_Temp\bisect_t641_2_20300`)
+case of #1390. A bisect of t641 on this machine (2026-11-30, `%LocalDataDir%\GeoDMS_Test_Results\_Temp\bisect_t641_2_20300`)
 puts the change at `43f63c73d`, the commit of #1390. `d05a8c542`, the last commit before it that the bisect built, gives all
 14 indicators of 20.29.0, and `43f63c73d` and `1fc34f29b` give those of 20.30.0. Among the sources of GeoDmsRun only
 `geo/dll/src` changes between `d05a8c542` and `43f63c73d`; the two commits between them change only the MCP server, its
@@ -2384,7 +2384,7 @@ it.
 The A/B took t101, which lay above the range, and t405.2 and t720, which lay within the range but were 57 and 42 s slower than in
 the round of the local build `79284c387` of 25 to 26 November under the same Remote Desktop session (not recorded here).
 t641.1, 32 s slower there, was left out; a run of it takes 50 minutes. 2026-11-29 21:05 to 22:58, threshold 60, put back
-to 95, started once the Chrome Remote Desktop host had been idle for three minutes (`scratch\perf_ovsrv05\ab_20300.cmd`).
+to 95, started once the Chrome Remote Desktop host had been idle for three minutes (`scratch\perf_<regression machine>\ab_20300.cmd`).
 A = `release_a0a454738_m`, B = `release_1fc34f29b_m`, A B A B per test, t405.1 and t405.2 as one chain. Seconds:
 
 | test | A1 | B1 | A2 | B2 |
@@ -2395,7 +2395,7 @@ A = `release_a0a454738_m`, B = `release_1fc34f29b_m`, A B A B per test, t405.1 a
 | t720 | 433 | 438 | 468 | 438 |
 
 From about 22:41 the Remote Desktop host was active again (41, 120 and 26 s of CPU in the samples of 22:46, 22:51 and
-22:56, `scratch\perf_ovsrv05\machine_watch_ab_20300.txt`), during both runs of t720's second pair, which therefore does
+22:56, `scratch\perf_<regression machine>\machine_watch_ab_20300.txt`), during both runs of t720's second pair, which therefore does
 not count. t405.1's A1, the first run of t405 in the A/B, is 58 to 72 s slower than the three after it. Unlike the earlier A/Bs
 above, this one did not read its inputs once beforehand, so A1 read the source data of t405 first; whether that explains
 its time is not measured.
