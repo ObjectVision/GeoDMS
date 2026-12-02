@@ -522,6 +522,21 @@ try:
         check(raises(lambda: root.find('/fails_integrity_check/a').asDataItem().get_values_as_int_list(), 'IntegrityCheck'),
               "a list reader of an item that failed raises")
 
+    # #1416: when the first request for the data is a read or hold(), which do not go through update(), the item
+    # read and the supplier whose operator threw carry the failure afterwards as well. Each request runs in a
+    # configuration of its own, so that it is the first.
+    first_requests = {
+        'get_value_as_float()': lambda d: d.get_value_as_float(0),
+        'hold()': lambda d: d.hold(),
+    }
+    for name, request in first_requests.items():
+        with engine.load_config(os.path.join(script_dir, 'update_calculates.dms')) as config:
+            d = config.root().find('/fails_in_data/d').asDataItem()
+            z = config.root().find('/fails_in_data/z').asDataItem()
+            check(raises(lambda: request(d), 'ValidateCount'), f"{name} of a parameter whose data cannot be calculated raises")
+            check('ValidateCount' in d.fail_reason() and 'ValidateCount' in z.fail_reason(),
+                  f"after {name} fails, the parameter and its failing supplier give the reason (got {d.fail_reason()!r}, {z.fail_reason()!r})")
+
     # #1403: a message reaches the callback during the call that caused it. The callback writes to the
     # stderr of the process, so a child process runs the call, with its stdout and stderr in one pipe. The
     # call is update_metainfo() of a broken item, which reports the error without raising, and whose C
