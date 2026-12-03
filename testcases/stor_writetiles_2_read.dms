@@ -1,0 +1,37 @@
+// The read half of the WriteTiles case; stor_writetiles_1_write.dms writes the files and carries the description.
+// The files are read over an untiled domain of the same size whose origin is row 0 and column 0, the tif files
+// with tif and the gdalwrite.grid files with gdal.grid, and every cell must equal the value that was written to it:
+// cell (r, c) here holds the value of cell (r + 37, c + 53) of the written domain.
+// On its own this config fails because the files do not exist yet.
+// Expected: exit 0 on /checks.
+container stor_writetiles_2_read
+{
+	unit<spoint> dom := range(spoint, point_yx(0s, 0s), point_yx(1000s, 1300s));
+
+	container values
+	{
+		attribute<uint8>   u8  (dom) := uint8(((pointrow(id(dom)) + 37s) * 7s + (pointcol(id(dom)) + 53s) * 3s) % 251s);
+		attribute<int16>   i16 (dom) := (pointrow(id(dom)) + 37s) * 13s - (pointcol(id(dom)) + 53s);
+		attribute<float32> f32 (dom) := float32((pointrow(id(dom)) + 37s)) / 7f + float32((pointcol(id(dom)) + 53s));
+	}
+
+	container import
+	{
+		attribute<uint8>   tif_u8   (dom): StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_writetiles_tif_u8.tif",   StorageType = "tif",       StorageReadOnly = "True";
+		attribute<int16>   tif_i16  (dom): StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_writetiles_tif_i16.tif",  StorageType = "tif",       StorageReadOnly = "True";
+		attribute<float32> tif_f32  (dom): StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_writetiles_tif_f32.tif",  StorageType = "tif",       StorageReadOnly = "True";
+		attribute<uint8>   gdal_u8  (dom): StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_writetiles_gdal_u8.tif",  StorageType = "gdal.grid", StorageReadOnly = "True";
+		attribute<int16>   gdal_i16 (dom): StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_writetiles_gdal_i16.tif", StorageType = "gdal.grid", StorageReadOnly = "True";
+		attribute<float32> gdal_f32 (dom): StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_writetiles_gdal_f32.tif", StorageType = "gdal.grid", StorageReadOnly = "True";
+	}
+
+	container checks
+	{
+		parameter<bool> tif_u8   := all(import/tif_u8   == values/u8),  IntegrityCheck = "tif_u8 == true";
+		parameter<bool> tif_i16  := all(import/tif_i16  == values/i16), IntegrityCheck = "tif_i16 == true";
+		parameter<bool> tif_f32  := all(import/tif_f32  == values/f32), IntegrityCheck = "tif_f32 == true";
+		parameter<bool> gdal_u8  := all(import/gdal_u8  == values/u8),  IntegrityCheck = "gdal_u8 == true";
+		parameter<bool> gdal_i16 := all(import/gdal_i16 == values/i16), IntegrityCheck = "gdal_i16 == true";
+		parameter<bool> gdal_f32 := all(import/gdal_f32 == values/f32), IntegrityCheck = "gdal_f32 == true";
+	}
+}

@@ -1,0 +1,28 @@
+// #1414: write half of a round trip through the tile loop of Grid::WriteTiles; stor_writetiles_2_read.dms reads the
+// files back and checks them. The loop combines the tiles of the item with the tiles of 256 by 256 cells of the file,
+// and no other case reaches it: the stor_tif and stor_gdalgrid cases read rasters, and the two cases that write a grid
+// with tif or gdalwrite.grid are refused before the write starts. Here the domain starts at row 37 and column 53 and
+// has tiles of 300 rows by 200 columns, so that a row of file tiles meets two rows of item tiles and a file tile meets
+// up to four item tiles. Each storage manager writes a uint8, an int16 and a float32 grid. Run item: /export
+// (fnrun_itemmap.txt).
+container stor_writetiles_1_write
+{
+	unit<spoint> dom := TiledUnit(value(point_yx(300s, 200s, spoint), range(spoint, point_yx(37s, 53s), point_yx(1037s, 1353s))));
+
+	container values
+	{
+		attribute<uint8>   u8  (dom) := uint8((pointrow(id(dom)) * 7s + pointcol(id(dom)) * 3s) % 251s);
+		attribute<int16>   i16 (dom) := pointrow(id(dom)) * 13s - pointcol(id(dom));
+		attribute<float32> f32 (dom) := float32(pointrow(id(dom))) / 7f + float32(pointcol(id(dom)));
+	}
+
+	container export
+	{
+		attribute<uint8>   tif_u8   (dom) := values/u8,  StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_writetiles_tif_u8.tif",   StorageType = "tif";
+		attribute<int16>   tif_i16  (dom) := values/i16, StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_writetiles_tif_i16.tif",  StorageType = "tif";
+		attribute<float32> tif_f32  (dom) := values/f32, StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_writetiles_tif_f32.tif",  StorageType = "tif";
+		attribute<uint8>   gdal_u8  (dom) := values/u8,  StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_writetiles_gdal_u8.tif",  StorageType = "gdalwrite.grid";
+		attribute<int16>   gdal_i16 (dom) := values/i16, StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_writetiles_gdal_i16.tif", StorageType = "gdalwrite.grid";
+		attribute<float32> gdal_f32 (dom) := values/f32, StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_writetiles_gdal_f32.tif", StorageType = "gdalwrite.grid";
+	}
+}

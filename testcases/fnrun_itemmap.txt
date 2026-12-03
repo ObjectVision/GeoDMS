@@ -115,3 +115,4 @@ stor_mmd_carried_1_write.dms /store
 stor_mmd_carried_2_rewrite.dms /store/dom/w
 stor_mmd_unitcheck_1_write.dms /store
 stor_mmd_unitcheck_2_rewrite.dms /store/dom/w
+stor_writetiles_1_write.dms /export
