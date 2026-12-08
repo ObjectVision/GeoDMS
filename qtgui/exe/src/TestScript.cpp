@@ -52,6 +52,7 @@ static bool IsSpace(char ch)
 }
 
 // Every script error is an ST_Error message that starts with "TestScript:": from reportErr above,
+// which MainWindow::LoadConfigImpl also uses for a configuration that cannot be loaded in a /T run,
 // and from the pop-up menu path code in Shv's DataView.cpp, which a SEND reaches through the active
 // view. The GUI's message callback (geoDMSMessage) hands every message to CountScriptError, so both
 // are counted, and RunTestScript turns the count into the exit code of the run: 1 when a script

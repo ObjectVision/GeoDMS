@@ -56,6 +56,7 @@ struct CmdLineException : SharedStr, std::runtime_error {
             "\n"
             "\n  /L<LogFile>     write a session log; must be the first argument"
             "\n  /T<TestScript>  replay a GUI test script; the exit code is 1 when it reported a script error"
+            "\n                  or the configuration could not be loaded"
             "\n  /S<X>, /C<X>    set resp. clear status flag <X>; before the configuration file name."
             "\n                  /SA shows hidden items, /SC state colours, /SM debug mode,"
             "\n                  /S1 /S2 /S3 the multi-threading levels, /SP performance logging"

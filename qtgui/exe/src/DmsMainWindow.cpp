@@ -1684,8 +1684,16 @@ bool MainWindow::LoadConfigImpl(CharPtr configFilePath) {
         m_dms_model->setRoot(nullptr);
         setCurrentTreeItem(nullptr);
         auto x = catchException(false);
+        // A test script run has no one to close the modal dialog below, which blocks the main window,
+        // and on Windows such a run did not end. There the failure is a script error instead, which the
+        // log shows and which makes the run exit with 1 (#1380); the script goes on without a
+        // configuration.
+        if (IsTestScriptRun()) {
+            reportErr(mgFormat2string("the configuration {} could not be loaded: {}", configFilePath, x->GetAsText().c_str()).c_str());
+            return false;
+        }
         // The dialog below shows the error but does not log it. Reported as well, it reaches the
-        // event log and the session log, which is all that a run with /T and /L leaves behind.
+        // event log and the session log.
         reportF(MsgCategory::other, SeverityTypeID::ST_Error, "The configuration {} could not be loaded: {}", configFilePath, x->GetAsText().c_str());
         bool reloadSucceeded = reportErrorAndAskToReload(x);
         if (!reloadSucceeded)
