@@ -9,6 +9,8 @@
 #include "DmsMainWindow.h"
 #include "DmsTreeView.h"
 #include "ExportInfo.h"
+#include "TestScript.h"
+#include "dbg/Diagnostics.h"
 #include "utl/Environment.h"
 #include "utl/FileSystem.h"
 #include "utl/splitPath.h"
@@ -882,8 +884,14 @@ void DmsExportWindow::resetExportDialog()
 
 // #872: bring export failures to the user's attention immediately, instead of leaving
 // them waiting for an export that already failed with only an event-log trace.
+// In a test script run nobody closes the box, so there the failure is a script error, which makes
+// the run exit with 1 (#1424).
 static void reportExportError(QWidget* parent, CharPtr why)
 {
+    if (IsTestScriptRun()) {
+        reportErr(mgFormat2string("export failed: {}", why).c_str());
+        return;
+    }
     reportF(SeverityTypeID::ST_Error, "{}", why);
     QMessageBox::critical(parent, QObject::tr("Export failed"), QString::fromUtf8(why));
 }
@@ -1028,7 +1036,10 @@ void DmsExportWindow::exportActiveTabInfoOrCloseAfterExport()
     catch (...)
     {
         auto errMsgPtr = catchAndReportException();
-        QMessageBox::critical(this, tr("Export failed"), QString::fromUtf8(errMsgPtr->m_Why.c_str()));
+        if (IsTestScriptRun())
+            reportErr(mgFormat2string("export failed: {}", errMsgPtr->m_Why.c_str()).c_str());
+        else
+            QMessageBox::critical(this, tr("Export failed"), QString::fromUtf8(errMsgPtr->m_Why.c_str()));
         resetExportDialog();
     }
 }

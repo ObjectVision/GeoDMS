@@ -1123,6 +1123,14 @@ void MainWindow::code_analysis_clr_targets() {
 }
 
 bool MainWindow::reportErrorAndAskToReload(ErrMsgPtr error_message_ptr) {
+    // In a test script run nobody closes the modal dialog, so the run would hang on it. The error
+    // becomes a script error instead, which the log shows and which makes the run exit with 1, and
+    // no reload is done (#1424).
+    if (IsTestScriptRun()) {
+        reportErr(error_message_ptr->GetAsText().c_str());
+        return false;
+    }
+
     VectorOutStreamBuff buffer;
     auto streamType = OutStreamBase::ST_HTM;
     auto msgOut = XML_OutStream_Create(&buffer, streamType, "", calcRulePropDefPtr);
@@ -2618,6 +2626,13 @@ void MainWindow::checkAllFunctionDefinitions() {
         // the event log, not buried among the (unlogged) passing definitions higher up.
         for (const auto& f : log.failures)
             reportF(MsgCategory::commands, SeverityTypeID::ST_Error, "function definition FAILED: {}: {}", f.first, f.second);
+        // A test script run has no one to close the box below; a failed check then makes the run
+        // exit with 1 (#1424).
+        if (IsTestScriptRun()) {
+            if (nrFailed)
+                reportErr(mgFormat2string("{} of {} function definition(s) failed the definition-time type check", nrFailed, log.nrChecked).c_str());
+            return;
+        }
         QMessageBox::information(this, tr("Check all function definitions"),
             nrFailed
                 ? tr("%1 of %2 function definition(s) failed the definition-time type check.\nThe failures are listed at the end of the event log.").arg(nrFailed).arg(log.nrChecked)
