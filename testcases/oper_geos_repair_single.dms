@@ -1,0 +1,79 @@
+// Regression for issue #1406: the geos_ polygon operators repaired an invalid polygon only when a
+// union combined it with another one (#1390). A polygon alone in its result row went through as it
+// was: geos_polygon always, and geos_union_polygon and its split_ variants when they had one polygon,
+// or a group of one in a partitioning. Such a row is now checked and repaired before it is stored.
+//
+// The operand is a bow tie, a ring that crosses itself at (5, 5), with two lobes of 25 wound opposite
+// ways, so that its signed area as read is 0. Repaired by the structure method, it keeps both lobes:
+// 50, which fix_polygon also gives. In the partitioning, the bow tie is a group of its own and two
+// squares of 1 form the other group. Expected: exit 0 on /checks.
+container oper_geos_repair_single
+{
+	unit<uint32> Solo : nrofrows = 1;
+	unit<uint32> Groups : nrofrows = 2;
+
+	unit<uint32> BowPt : nrofrows = 5
+	{
+		attribute<float64> x : [ 0, 10, 10,  0, 0 ];
+		attribute<float64> y : [ 0, 10,  0, 10, 0 ];
+		attribute<Solo>    seq := const(0, ., Solo);
+		attribute<uint32>  ord := id(.);
+	}
+	attribute<dpoint> bow (Solo, polygon) := points2polygon(point_xy(BowPt/x, BowPt/y, dpoint), BowPt/seq, BowPt/ord);
+
+	// three features: the bow tie, and two squares of 1 far away, clockwise
+	unit<uint32> Three : nrofrows = 3
+	{
+		attribute<Groups> group_rel : [ 0, 1, 1 ];
+	}
+	unit<uint32> ThreePt : nrofrows = 15
+	{
+		attribute<float64> x : [ 0, 10, 10,  0, 0,   100, 100, 101, 101, 100,   200, 200, 201, 201, 200 ];
+		attribute<float64> y : [ 0, 10,  0, 10, 0,     0,   1,   1,   0,   0,     0,   1,   1,   0,   0 ];
+		attribute<Three>   seq : [ 0,  0,  0,  0, 0,     1,   1,   1,   1,   1,     2,   2,   2,   2,   2 ];
+		attribute<uint32>  ord := id(.) % 5;
+	}
+	attribute<dpoint> trio (Three, polygon) := points2polygon(point_xy(ThreePt/x, ThreePt/y, dpoint), ThreePt/seq, ThreePt/ord);
+
+	container checks
+	{
+		// the operand as read: the lobes cancel out
+		parameter<float64> a_bow := sum(area(bow, float64));
+		parameter<bool>    bow_ok := abs(a_bow) < 1e-6, IntegrityCheck = "bow_ok == true";
+
+		// fix_polygon, the reference
+		parameter<float64> a_fixed := sum(area(fix_polygon(bow), float64));
+		parameter<bool>    fixed_ok := abs(a_fixed - 50.0) < 1e-6, IntegrityCheck = "fixed_ok == true";
+
+		// geos_polygon: one polygon per row
+		parameter<float64> a_geos_polygon := sum(area(geos_polygon(bow), float64));
+		parameter<bool>    geos_polygon_ok := abs(a_geos_polygon - 50.0) < 1e-6, IntegrityCheck = "geos_polygon_ok == true";
+
+		// geos_union_polygon of one polygon
+		parameter<float64> a_union_one := area(geos_union_polygon(bow), float64);
+		parameter<bool>    union_one_ok := abs(a_union_one - 50.0) < 1e-6, IntegrityCheck = "union_one_ok == true";
+
+		// geos_union_polygon of three, which goes through the union and was already repaired
+		parameter<float64> a_union_three := area(geos_union_polygon(trio), float64);
+		parameter<bool>    union_three_ok := abs(a_union_three - 52.0) < 1e-6, IntegrityCheck = "union_three_ok == true";
+
+		// geos_union_polygon with a partitioning: the bow tie is a group of one
+		attribute<float64> a_per_group (Groups) := area(geos_union_polygon(trio, Three/group_rel), float64);
+		parameter<bool>    per_group_ok := abs(a_per_group[0[Groups]] - 50.0) < 1e-6 && abs(a_per_group[1[Groups]] - 2.0) < 1e-6
+			, IntegrityCheck = "per_group_ok == true";
+
+		// geos_split_polygon: the repaired bow tie has two parts, the lobes
+		unit<uint32> parts := geos_split_polygon(bow)
+		{
+			attribute<float64> a := area(geometry, float64);
+		}
+		parameter<bool> split_ok := #parts == 2 && abs(sum(parts/a) - 50.0) < 1e-6, IntegrityCheck = "split_ok == true";
+
+		// geos_split_union_polygon of one polygon: the same two parts
+		unit<uint32> union_parts := geos_split_union_polygon(bow)
+		{
+			attribute<float64> a := area(geometry, float64);
+		}
+		parameter<bool> split_union_ok := #union_parts == 2 && abs(sum(union_parts/a) - 50.0) < 1e-6, IntegrityCheck = "split_union_ok == true";
+	}
+}

@@ -1968,7 +1968,7 @@ class GEOS_PolygonOperator : public AbstrPolygonOperator
 	using RingType = traits_t::ring_type;
 	using PolygonType = traits_t::polygon_with_holes_type;
 	using MultiPolygonType = traits_t::multi_polygon_type;
-	using MultiPolygonTower = assoc_tower<std::unique_ptr<geos::geom::Geometry>, union_geos_multi_polygon>;
+	using MultiPolygonTower = assoc_tower<geos_fold_operand, union_geos_multi_polygon>;
 	using NumType = Float64;
 
 	typedef DataArray<SequenceType>   ArgPolyType;
@@ -2006,6 +2006,13 @@ public:
 			geometryTowerPtr = geometryTowerResourcePtr->begin();
 		}
 
+		// A row with one polygon has met no other one, so no union has checked it yet: geos_polygon, and
+		// geos_union_polygon of one polygon or of a group of one (#1406). This comes before the split
+		// count, as a repair can change the number of parts.
+		for (SizeT i = 0; i != domainCount; ++i)
+			if (!geometryTowerPtr[i].empty())
+				validate_geos_fold_result(geometryTowerPtr[i].front());
+
 		if (flags(m_Flags & PolygonFlags::F_DoSplit))
 		{
 			assert(resUnit);
@@ -2015,7 +2022,7 @@ public:
 			{
 				if (!geometryTowerIter->empty())
 				{
-					splitCount += geos_split_count_geometry(geometryTowerIter->front().get()); // geometryPtr 
+					splitCount += geos_split_count_geometry(geometryTowerIter->front().geometry.get());
 				}
 			}
 			resUnit->SetCount(splitCount); // we must be in delayed store now
@@ -2028,7 +2035,7 @@ public:
 				{
 					if (!geometryTowerIter->empty())
 					{
-						SizeT nrSplits = geos_split_count_geometry(geometryTowerIter->front().get());
+						SizeT nrSplits = geos_split_count_geometry(geometryTowerIter->front().geometry.get());
 						SizeT nextCount = splitCount2 + nrSplits;
 						while (splitCount2 != nextCount)
 							resRelLock->SetValueAsSizeT(splitCount2++, i);
@@ -2051,11 +2058,11 @@ public:
 		{
 			if (flags(m_Flags & PolygonFlags::F_DoSplit))
 			{
-				resIter = geos_split_assign_geometry(resIter, geometryTowerPtr->get_result().get());
+				resIter = geos_split_assign_geometry(resIter, geometryTowerPtr->get_result().geometry.get());
 			}
 			else
 			{
-				geos_assign_geometry(*resIter, geometryTowerPtr->get_result().get());
+				geos_assign_geometry(*resIter, geometryTowerPtr->get_result().geometry.get());
 				++resIter;
 			}
 		}

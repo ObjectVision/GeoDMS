@@ -1057,34 +1057,45 @@ using geos_difference = geos_operator_wrapper< geos_difference_base >;
 using geos_sym_difference = geos_operator_wrapper< geos_sym_difference_base >;
 
 
+// An element of the fold of geos_polygon, geos_union_polygon and their split_ variants. isValidated
+// says that the geometry is known to be valid: geos_union checks and repairs its operands and its
+// result, so the union of two elements always is. A geometry that never met another one, the only
+// one of its result row, is checked and repaired by validate_geos_fold_result before it is stored (#1406).
+struct geos_fold_operand
+{
+	std::unique_ptr<geos::geom::Geometry> geometry;
+	bool isValidated = false;
+};
+
 struct union_geos_multi_polygon
 {
-	using mp_ptr = std::unique_ptr<geos::geom::Geometry>;
-
-	void operator()(mp_ptr& lhs, mp_ptr&& rhs) const
+	void operator()(geos_fold_operand& lhs, geos_fold_operand&& rhs) const
 	{
-		if (!lhs)
+		if (!lhs.geometry)
 			lhs = std::move(rhs);
-		else if (rhs)
-			lhs = union_operator(lhs.get(), rhs.get());
+		else if (rhs.geometry)
+		{
+			lhs.geometry = union_operator(lhs.geometry.get(), rhs.geometry.get(), lhs.isValidated, rhs.isValidated);
+			lhs.isValidated = true;
+		}
 	}
 	geos_union union_operator;
 };
 
 template <typename E>
-void dms_assign(std::unique_ptr<geos::geom::Geometry>& lhs, E&& ref)
+void dms_assign(geos_fold_operand& lhs, E&& ref)
 {
-	lhs = geos_create_polygons(std::forward<E>(ref));
+	lhs.geometry = geos_create_polygons(std::forward<E>(ref));
+	lhs.isValidated = false;
 }
 
-template <typename E>
-void dms_insert(std::unique_ptr<geos::geom::Geometry>& lhs, E&& ref)
+inline void validate_geos_fold_result(geos_fold_operand& operand)
 {
-	std::unique_ptr<geos::geom::Geometry> res; 
-	dms_assign(res, std::forward<E>(ref));
-
-	union_geos_multi_polygon union_operator;
-	union_operator(lhs, std::move(res));
+	if (operand.isValidated)
+		return;
+	if (operand.geometry && !operand.geometry->isValid())
+		operand.geometry = clean_geos_geometry(operand.geometry.get());
+	operand.isValidated = true;
 }
 
 
