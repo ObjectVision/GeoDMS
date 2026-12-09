@@ -1,0 +1,63 @@
+// concat and concat_table as operators (#1321). concat writes its pieces after each other, a string as it is, a number,
+// a boolean or a point as string() writes it, and a null as nothing, so a row with a null piece keeps its other
+// pieces, where a row built with + becomes null and asList leaves it out. concat_table(.., sep) gives the text of
+// asList(concat(..), sep), also an empty row left out without its separator. The tiled domain has more rows than one
+// block of 4096 in each tile, so that blocks and tiles are joined in their order.
+// Expected: exit 0 on /checks.
+container oper_concat
+{
+	unit<uint32> E : nrofrows = 4
+	{
+		attribute<string>  s0 : ['a', '', 'c', 'd'];
+		attribute<float64> x0 : [1.5, 0.0, 3.25, -2.0];
+		attribute<int32>   i0 : [1, -2, 3, 40000];
+		attribute<string>  s := id(.) == 2 ? null_str : s0; // a, '', null, d
+		attribute<float64> x := id(.) == 1 ? null_d : x0; // 1.5, null, 3.25, -2
+		attribute<int32>   i := id(.) == 2 ? null_i : i0; // 1, -2, null, 40000
+		attribute<bool>    b := id(.) == 1 || id(.) == 2;
+		attribute<dpoint>  p := point_xy(float64(id(.)) + 0.5, float64(id(.)) + 10.0, dpoint);
+	}
+	parameter<float64> px := 7.25;
+	parameter<string>  pnull := null_str;
+
+	attribute<string> Row     (E) := concat(E/s, ';', E/x, ';', E/i, ';', E/b, ';', E/p, ';', px, pnull);
+	attribute<string> RowPlus (E) := MakeDefined(E/s, '') + ';' + MakeDefined(string(E/x), '') + ';' + MakeDefined(string(E/i), '') + ';' + string(E/b) + ';' + string(E/p) + ';' + string(px);
+	parameter<string> Table       := concat_table(E/s, ';', E/x, '\n');
+	parameter<string> TableList   := asList(concat(E/s, ';', E/x), '\n');
+	parameter<string> EmptyTable  := concat_table(E/s, '|');
+	parameter<string> EmptyList   := asList(concat(E/s), '|');
+	parameter<string> ParamsOnly  := concat('a', 1, 'b', px);
+	parameter<string> ParamTable  := concat_table('x', px, '\n');
+
+	unit<uint32> T := TiledUnit(value(7000, range(uint32, 0, 20000)))
+	{
+		attribute<uint32>  v := id(.);
+		attribute<float32> f := id(.) % 7 == 3 ? null_f : float32(id(.)) / 8f;
+		attribute<string>  s := id(.) % 5 == 0 ? null_str : 'r' + string(id(.));
+	}
+	attribute<string> TRow     (T) := concat(T/s, ';', T/v, ';', T/f);
+	attribute<string> TRowPlus (T) := MakeDefined(T/s, '') + ';' + string(T/v) + ';' + MakeDefined(string(T/f), '');
+	parameter<string> TTable       := concat_table(T/s, ';', T/v, ';', T/f, '\n');
+	parameter<string> TTableList   := asList(TRowPlus, '\n');
+	parameter<string> TTableRewr   := asList(concat(T/s, ';', T/v, ';', T/f), '\n'); // rewritten into concat_table_sep_first
+	parameter<string> TTableItem   := asList(TRow, '\n'); // the rule sees through TRow, so this is TTableRewr
+	parameter<string> NoPieces     := asList(concat(), '|');
+
+	container checks
+	{
+		parameter<bool> row_plus     := all(Row == RowPlus)                     , IntegrityCheck = "row_plus == true";
+		parameter<bool> row_first    := Row[0] == 'a;1.5;1;' + string(E/b[0]) + ';' + string(E/p[0]) + ';7.25', IntegrityCheck = "row_first == true";
+		parameter<bool> row_nulls    := Row[1] == ';;-2;' + string(E/b[1]) + ';' + string(E/p[1]) + ';7.25', IntegrityCheck = "row_nulls == true";
+		parameter<bool> table_list   := Table == TableList                      , IntegrityCheck = "table_list == true";
+		parameter<bool> table_text   := Table == 'a;1.5\n;\n;3.25\nd;-2'         , IntegrityCheck = "table_text == true";
+		parameter<bool> empty_table  := EmptyTable == EmptyList && EmptyTable == 'a|d', IntegrityCheck = "empty_table == true";
+		parameter<bool> params_only  := ParamsOnly == 'a1b7.25'                  , IntegrityCheck = "params_only == true";
+		parameter<bool> param_table  := ParamTable == 'x7.25'                    , IntegrityCheck = "param_table == true";
+		parameter<bool> tiled_row    := all(TRow == TRowPlus)                    , IntegrityCheck = "tiled_row == true";
+		parameter<bool> tiled_table  := TTable == TTableList                     , IntegrityCheck = "tiled_table == true";
+		parameter<bool> tiled_rewr   := TTableRewr == TTableList                 , IntegrityCheck = "tiled_rewr == true";
+		parameter<bool> tiled_item   := TTableItem == TTableList                 , IntegrityCheck = "tiled_item == true";
+		parameter<bool> no_pieces    := NoPieces == ''                           , IntegrityCheck = "no_pieces == true";
+		parameter<bool> tiled_length := strlen(TTable) == sum(strlen(TRowPlus)) + 19999, IntegrityCheck = "tiled_length == true";
+	}
+}

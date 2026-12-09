@@ -1,0 +1,14 @@
+// concat_table takes its last argument as the separator of the rows (#1321), which must be a parameter<string>;
+// an attribute there is refused with a message that says so, instead of being taken as one more piece.
+// EXPECT-FAILURE: the separator of the rows, is not a parameter<string>
+container oper_concat_table_neg_sep
+{
+	unit<uint32> E : nrofrows = 2
+	{
+		attribute<string> s : ['a', 'b'];
+	}
+	container checks
+	{
+		parameter<string> t := concat_table(E/s, ';', E/s);
+	}
+}

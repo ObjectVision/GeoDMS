@@ -1,7 +1,8 @@
 # Performance plan: the point-in-polygon operators and the other users of the spatial index
 
-*Status (2026-11-28): items 1 (#1319, done under #1398) and 2 (#1320) are done, see "As built" under each; item 5
-(the text of a table, outside the spatial index, #1321) is still a plan, items 3 and 4 wait for evidence from a model. Written after #1292
+*Status (2026-12-09): items 1 (#1319, done under #1398) and 2 (#1320) are done, see "As built" under each; of item 5
+(the text of a table, outside the spatial index, #1321) part 1 is built, with `concat_table` beside it, and parts 2 and 3
+are dropped, see "Decided and built" there; items 3 and 4 wait for evidence from a model. Written after #1292
 (the loose quadtree, 7c4000cdc, 20.25.0) closed. The measurements below were taken on the development machine with a kept copy of the Release build of
 c56fe51a2 (`%LocalDataDir%\GeoDMS_engine\20.25.0_c56fe51a2`), on an almost idle machine (2 to 7 % CPU
 load), from `scratch\perf_idx\probe_idx.dms`.*
@@ -232,6 +233,41 @@ in front, between and behind; the `+` chain against its result before the change
 A fourth step, not planned: a storage that writes the columns of a unit as CSV in parallel blocks
 straight to the file, with no string of the whole text at all. Only if the three parts above leave the
 write itself as the bottleneck.
+
+#### Decided and built (2026-12-09)
+
+- Part 3 is dropped. `asList` that reads the column of rows tile after tile can take each tile while
+  it is made and let it go before the next one (tile pipelining). A first pass for the lengths needs the
+  whole column, so the rows of every tile would stay in memory until the second pass has read them,
+  which is the memory that #1419 describes for a result shared by two users.
+- Part 2 is dropped. Which `+` is a string concatenation depends on the value types of its arguments,
+  so the rewrite would have to wait for the types and would change nothing for a model that uses
+  `concat`.
+- Part 1 is built as the operator `concat` (`clc/dll/src/OperAttrVar.cpp`), with the rule of the prelude
+  function: a null piece writes nothing. A piece of type string, number, boolean or point is written as
+  `string()` writes it; a piece with a void domain is formatted once. A tiled result is a
+  `LazyTileFunctor`: a tile is made when a consumer asks for it, from the same tile of every argument,
+  so that a consumer that goes through the tiles in order can let each go before the next is made.
+  Within a tile, blocks of 4096 rows are formatted in parallel into buffers of their own and copied
+  into the tile. The prelude keeps only the variant of `concat` without arguments.
+- Beside it `concat_table(a1, .., an, sep)`, the text of `asList(concat(a1, .., an), sep)` without the
+  column of rows. It takes the tiles in their order, at most one per thread at a time; each thread takes
+  the tile of every argument once, formats its rows and lets the tiles go. A single tile is split into
+  blocks of rows. Like `asList` it writes no separator for an empty row. The texts of the tiles are
+  kept until the end and then copied into the one string of the result, so at that moment the text is
+  in memory twice.
+- `RewriteExpr.lsp` rewrites `asList(concat(a1, .., an), sep)` into `concat_table_sep_first(sep, a1, ..,
+  an)`, which is `concat_table` with the separator first, because a pattern can only take the rest of
+  a list. The rule also applies when `asList` reads an item whose calculation rule is the `concat`,
+  because the calculation rule of that item is substituted first.
+- Tests: `testcases/oper_concat.dms` (against the `+` form with `MakeDefined(string(x), '')` per
+  piece and against `asList(concat(..))`, untiled and over three tiles of more than one block, with
+  nulls, an empty string, numbers, booleans, points and parameters) and
+  `testcases/oper_concat_table_neg_sep.dms`; the rewritten form, `asList` of a `concat` item (which shares its result with the rewritten form) and
+  `asList(concat(), sep)` are in `oper_concat.dms` too.
+- The GUI's export of a table to the clipboard or to a CSV file (`Table_Dump` in
+  `rtc/dll/src/tic/AbstrDataItem.cpp`) builds no `+` rows: it writes the columns row by row into one
+  stream, a null number as `null` and a string between single quotes, on one thread. It loses no rows and is left as it is.
 
 ## Not worth doing now
 

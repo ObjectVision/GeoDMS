@@ -105,9 +105,13 @@
 [(min_elem_fast _a1)          _a1]
 [(max_elem_fast _a1)          _a1]
 
-/* concat is RETIRED to a prelude variadic function ('...rest' fold): the variant
-   bodies spell the exact resolvents (MakeDefined wrap + right add-fold), so the
-   reduced keys equal this rule chain's fixpoint. */
+/* concat is an operator (#1321, clc/dll/src/OperAttrVar.cpp); the prelude keeps
+   only its variant without arguments. asList over the rows of a concat becomes
+   concat_table, which writes the text without the column of rows in between; the
+   separator goes first because a pattern can only take the rest of a list, and
+   concat_table_sep_first(sep, a1, .., an) is concat_table(a1, .., an, sep). */
+
+[(asList [concat _ARGS] _SEP)  [concat_table_sep_first [_SEP _ARGS]]]
 
 /*********** switch case   *********/
 

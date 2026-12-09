@@ -164,11 +164,11 @@ function EK     (item self) -> parameter<string> := PropValue(self, 'ExternalKey
 // the retained rules (MakeDefined -> iif, value -> convert) fire at body parse,
 // so the fully reduced keys equal the old rule-chain fixpoints byte for byte.
 
+// concat with one or more arguments is an operator (#1321, clc/dll/src/OperAttrVar.cpp), which writes
+// every piece once instead of a column per +; this variant serves only the call without arguments.
 function concat
 {
 	variant empty() -> parameter<string> := '';
-	variant one(attribute<string> head) -> attribute<string> := MakeDefined(head, '');
-	variant more(attribute<string> head; ...rest) -> attribute<string> := MakeDefined(head, '') + concat(rest);
 }
 
 function replace_value
