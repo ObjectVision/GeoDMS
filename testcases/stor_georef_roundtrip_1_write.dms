@@ -1,0 +1,20 @@
+// #1423: write half of a round trip through the world file that tif and gdalwrite.grid write next to a grid;
+// stor_georef_roundtrip_2_read.dms reads the files back over a TiledUnit of the domain they were written from, which
+// places that domain on the file through the world file. Both domains start at row 3 and column 5: one without a
+// projection, and one with a positive y factor, a grid whose rows go north. The world file used to put its origin at
+// the last row with the y scale of the domain, which placed the file beside its own domain. Run item: /export
+// (fnrun_itemmap.txt).
+container stor_georef_roundtrip_1_write
+{
+	unit<dpoint> rdc;
+	unit<spoint> plain := range(spoint, point_yx(3s, 5s), point_yx(13s, 17s));
+	unit<spoint> north := range(gridset(rdc, point_yx(100.0, 100.0, rdc), point_yx(300000.0, 155000.0, rdc), spoint), point_yx(3s, 5s), point_yx(13s, 17s));
+
+	container export
+	{
+		attribute<int16> tif_plain  (plain) := pointrow(id(plain)) * 100s + pointcol(id(plain)), StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_georef_roundtrip_tif_plain.tif",  StorageType = "tif";
+		attribute<int16> gdal_plain (plain) := pointrow(id(plain)) * 100s + pointcol(id(plain)), StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_georef_roundtrip_gdal_plain.tif", StorageType = "gdalwrite.grid";
+		attribute<int16> tif_north  (north) := pointrow(id(north)) * 100s + pointcol(id(north)), StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_georef_roundtrip_tif_north.tif",  StorageType = "tif";
+		attribute<int16> gdal_north (north) := pointrow(id(north)) * 100s + pointcol(id(north)), StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_georef_roundtrip_gdal_north.tif", StorageType = "gdalwrite.grid";
+	}
+}

@@ -66,34 +66,18 @@ auto GetAffineTransformationFromGridDataItem(const AbstrDataItem* grid_adi, bool
 	if (grid_projection)
 		factor = grid_projection->Factor();
 
-	DPoint gridOrigin, f2;
-	if (factor.X() < 0) {
-		f2.X() = -factor.X();
-		gridOrigin.Col() = grid_end.Col();
-	}
-	else
-	{
-		f2.X() = factor.X();
-		gridOrigin.Col() = grid_begin.Col();
-	}
-
-	if (factor.Y() > 0) {
-		f2.Y() = -factor.Y();
-		gridOrigin.Row() = grid_end.Row();
-	}
-	else
-	{
-		f2.Y() = factor.Y();
-		gridOrigin.Row() = grid_begin.Row();
-	}
-
-	auto offset = gridOrigin * factor;
+	// The raster writers put the first row and column of the domain in the first row and column of the
+	// file, whatever the signs of the factor, so the georeference starts at grid_begin and keeps the factor
+	// of the domain. A domain without projection, or with a positive y factor, thus gets a world file with a
+	// positive y scale; the origin used to be put at grid_end with the unflipped factor, which placed the
+	// file beside its own domain (#1423).
+	auto offset = grid_begin * factor;
 	if (grid_projection)
 		offset += grid_projection->Offset();
-	
+
 	if (offset_to_top_left_cell)
-		offset += 0.5 * f2;
-	
+		offset += 0.5 * factor;
+
 	auto affine_transformation = Transformation(offset, factor);
 	return affine_transformation;
 }
@@ -112,8 +96,6 @@ void CheckRasterHasCells(const TreeItem* writtenItem, const AbstrUnit* gridDomai
 FileResult WriteGeoRefFile(const AbstrDataItem* grid_adi, WeakStr geoRefFileName)
 {
 	dms_assert(grid_adi);
-	const AbstrUnit* colDomain = grid_adi->GetAbstrDomainUnit();
-	dms_assert(grid_adi);
 
 	FilePtrHandle bmpwHnd; 
 	auto r = bmpwHnd.OpenFH(geoRefFileName, FCM_CreateAlways, true, NR_PAGES_HDRFILE);
@@ -122,10 +104,8 @@ FileResult WriteGeoRefFile(const AbstrDataItem* grid_adi, WeakStr geoRefFileName
 		return r;
 
 	DMS_CALL_BEGIN
-		// MapObjects coordinate system is in cartesian order (LeftBottom -> RightTop)
-		// and wants offset of center of TopLeft cell, positive x factor and negative y factor.
-		// In DMS we defined grid as a series of half-open intervals starting from BottomLeft corner of BottomLeft cell.
-		const UnitProjection* colProj = colDomain->GetProjection(); // note that this doesn't have to be the composite projection
+		// A world file holds the x scale, two rotation terms, the y scale and the world coordinates of the centre
+		// of the first cell of the file; a north-up grid has a negative y scale.
 		auto affine_transformation = GetAffineTransformationFromGridDataItem(grid_adi);
 		// a world file has room for rotation terms, but Factor and Offset describe an axis-separable
 		// transformation only (asserted in a Debug build alone): refuse a rotated grid rather than
@@ -179,8 +159,6 @@ void ReadGeoRefFile(WeakStr geoRefFileName, AbstrUnit* uDomain, const AbstrUnit*
 	if (rotation.X() != 0.0 || rotation.Y() != 0.0)
 		throwErrorF("GeoRef", "{} describes a rotated grid, which this storage manager cannot represent; read the grid with gdal.grid"
 			, geoRefFileName);
-	assert(factor.X() > 0);
-	assert(factor.Y() < 0);
 
 	uBase->UpdateMetaInfo();
 	uDomain->SetProjection(new UnitProjection(AsUnit(uBase->GetCurrUltimateItem()).get(), offset - 0.5 * factor, factor));

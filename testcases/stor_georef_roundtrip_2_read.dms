@@ -1,0 +1,29 @@
+// The read half of the world file round trip; stor_georef_roundtrip_1_write.dms writes the files and carries the
+// description. Each file is read over a TiledUnit, with tiles of 4 by 4 cells, of the domain it was written from, the
+// tif files with tif and the gdalwrite.grid files with gdal.grid, and no cell may be null or differ from the value
+// that was written to it. On its own this config fails because the files do not exist yet.
+// Expected: exit 0 on /checks.
+container stor_georef_roundtrip_2_read
+{
+	unit<dpoint> rdc;
+	unit<spoint> plain  := range(spoint, point_yx(3s, 5s), point_yx(13s, 17s));
+	unit<spoint> north  := range(gridset(rdc, point_yx(100.0, 100.0, rdc), point_yx(300000.0, 155000.0, rdc), spoint), point_yx(3s, 5s), point_yx(13s, 17s));
+	unit<spoint> tplain := TiledUnit(value(point_yx(4s, 4s, spoint), plain));
+	unit<spoint> tnorth := TiledUnit(value(point_yx(4s, 4s, spoint), north));
+
+	container import
+	{
+		attribute<int16> tif_plain  (tplain): StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_georef_roundtrip_tif_plain.tif",  StorageType = "tif",       StorageReadOnly = "True";
+		attribute<int16> gdal_plain (tplain): StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_georef_roundtrip_gdal_plain.tif", StorageType = "gdal.grid", StorageReadOnly = "True";
+		attribute<int16> tif_north  (tnorth): StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_georef_roundtrip_tif_north.tif",  StorageType = "tif",       StorageReadOnly = "True";
+		attribute<int16> gdal_north (tnorth): StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_georef_roundtrip_gdal_north.tif", StorageType = "gdal.grid", StorageReadOnly = "True";
+	}
+
+	container checks
+	{
+		parameter<uint32> tif_plain  := sum(uint32(IsNull(import/tif_plain)  || import/tif_plain  != pointrow(id(tplain)) * 100s + pointcol(id(tplain)))), IntegrityCheck = "tif_plain == 0";
+		parameter<uint32> gdal_plain := sum(uint32(IsNull(import/gdal_plain) || import/gdal_plain != pointrow(id(tplain)) * 100s + pointcol(id(tplain)))), IntegrityCheck = "gdal_plain == 0";
+		parameter<uint32> tif_north  := sum(uint32(IsNull(import/tif_north)  || import/tif_north  != pointrow(id(tnorth)) * 100s + pointcol(id(tnorth)))), IntegrityCheck = "tif_north == 0";
+		parameter<uint32> gdal_north := sum(uint32(IsNull(import/gdal_north) || import/gdal_north != pointrow(id(tnorth)) * 100s + pointcol(id(tnorth)))), IntegrityCheck = "gdal_north == 0";
+	}
+}

@@ -293,22 +293,27 @@ bool AbstrGridStorageManager::DoCheck50PercentExtentOverlap(StorageMetaInfoPtr s
 	auto vpi = gbr->m_VPIP.value().GetViewportInfoEx(no_tile, smi);
 	auto grid_projection = gbr->m_VPIP->m_GridDomain->GetCurrProjection();
 	auto curr_projection = gbr->m_VPIP->m_CurrDomain->GetCurrProjection();
-	if (!grid_projection) // no projection, assume extent overlap >= 50%
-		return true;
-	if (!curr_projection) // no projection, assume extent overlap >= 50%
+	// With a projection on one side only, the two extents have no common coordinates to compare.
+	if (!grid_projection != !curr_projection)
 		return true;
 
-	// affine transformed grid extent
 	auto grid_extent = vpi.GetGridExtents();
-	auto grid_factor = grid_projection->Factor();
-	auto grid_offset = grid_projection->Offset();
-	auto grid_extent_in_world_coordinates = DRect(DPoint(grid_extent.first) * grid_factor + grid_offset, DPoint(grid_extent.second) * grid_factor + grid_offset);
-
-	// affine transformed curr extent
 	auto curr_extent = vpi.GetViewPortExtents();
-	auto curr_factor = curr_projection->Factor();
-	auto curr_offset = curr_projection->Offset();
-	auto curr_extent_in_world_coordinates = DRect(DPoint(curr_extent.first) * curr_factor + curr_offset, DPoint(curr_extent.second) * curr_factor + curr_offset);
+	auto grid_extent_in_world_coordinates = DRect(DPoint(grid_extent.first), DPoint(grid_extent.second));
+	auto curr_extent_in_world_coordinates = DRect(DPoint(curr_extent.first), DPoint(curr_extent.second));
+
+	// Without a projection on either side, the raster is read by row and column number of the file, so the
+	// extents are compared as they are; a domain that does not start at row 0 then gets the warning as well (#1423).
+	if (grid_projection)
+	{
+		auto grid_factor = grid_projection->Factor();
+		auto grid_offset = grid_projection->Offset();
+		grid_extent_in_world_coordinates = DRect(DPoint(grid_extent.first) * grid_factor + grid_offset, DPoint(grid_extent.second) * grid_factor + grid_offset);
+
+		auto curr_factor = curr_projection->Factor();
+		auto curr_offset = curr_projection->Offset();
+		curr_extent_in_world_coordinates = DRect(DPoint(curr_extent.first) * curr_factor + curr_offset, DPoint(curr_extent.second) * curr_factor + curr_offset);
+	}
 
 	// actual extent check
 	auto intersect = grid_extent_in_world_coordinates & curr_extent_in_world_coordinates;
