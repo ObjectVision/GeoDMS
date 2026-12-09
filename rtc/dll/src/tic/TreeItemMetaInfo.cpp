@@ -1245,7 +1245,7 @@ ActorVisitState TreeItem::DoUpdate()
 								if (pcResult != task_status::done)
 								{
 									if (pcResult == task_status::exception)
-										Fail(oc->m_Result);
+										Fail(oc->m_Result.get());
 									return ActorVisitState::AVS_SuspendedOrFailed;
 								}
 							}

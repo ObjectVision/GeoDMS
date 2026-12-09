@@ -871,7 +871,8 @@ OperationContext::OperationContext(const FuncDC* self)
 {
 	assert(m_PhaseNumber);
 
-	m_Result = self->GetOld();
+	m_Result = make_shared_tree(self->GetOld(), existing_obj{});
+	m_ResultInterest = m_Result;
 
 	OperationContext_AddOcCount(this);
 }
@@ -1042,9 +1043,10 @@ task_status OperationContext::Schedule(TreeItem* item, const FutureSuppliers& al
 
 
 	if (item)
-		m_Result = item;
+		m_Result = make_shared_tree(item, existing_obj{});
 	else
-		m_Result = m_FuncDC->GetOld();
+		m_Result = make_shared_tree(m_FuncDC->GetOld(), existing_obj{});
+	m_ResultInterest = m_Result;
 	MG_CHECK(m_Result); // a null result (expired weak DcRef arm) must fail the schedule, not crash a worker later
 	assert(m_Result->HasInterest());
 
@@ -1320,7 +1322,7 @@ bool  OperationContext::getUniqueLicenseToRun(bool runDirect)
 			return false;
 		}
 
-	CancelIfOutOfInterest(m_Result);
+	CancelIfOutOfInterest(m_Result.get());
 	if (s_OcTaskGroupIsCanceling)
 		throw task_canceled{};
 
@@ -2051,11 +2053,14 @@ void OperationContext::OnEnd(task_status status) noexcept
 	DMS_ENTERS_ITEM(ord_level_type::ItemRegister, dms_exclusive_v);
 	assert(status >= task_status::cancelled);
 
-	garbage_can garbage;
+	{
+		garbage_can garbage;
 
-	leveled_std_section::scoped_lock lock(cs_ThreadMessing);
-	garbage = onEnd(status);
-	assert(getStatus() >= task_status::cancelled);
+		leveled_std_section::scoped_lock lock(cs_ThreadMessing);
+		garbage = onEnd(status);
+		assert(getStatus() >= task_status::cancelled);
+	} // the lock is released before the garbage, and the garbage before the readers are told (#1409)
+	markInterestsReleased();
 }
 
 // Decrease activated/running count and set 'status'. Requires cs_ThreadMessing.
@@ -2111,6 +2116,8 @@ garbage_can OperationContext::separateResources(task_status status)
 	
 	releaseRunCount(status);
 	assert(getStatus() == status);
+	if (status != task_status::done)
+		markInterestsReleased(); // only OnEnd(done) is waited for; these callers destroy the garbage later themselves
 
 	// Hand the running booking over to the retained one: a completed result keeps occupying memory
 	// until its consumers let go, which is what the peak is actually made of.
@@ -2212,6 +2219,7 @@ garbage_can OperationContext::separateResources(task_status status)
 	// release the kept supplier/result holders at the final state (not at ~OperationContext): work has
 	// ended, so nothing may be retained past this point, and the deferred releaseBin keeps last-owner
 	// TreeItem destruction on the controlled release path outside cs_ThreadMessing.
+	releaseBin |= std::move(m_ResultInterest); // m_Result keeps owning the item for GetResult()
 	releaseBin |= std::move(m_KeptArgInterests);
 	releaseBin |= std::move(m_KeptArgItems);
 	releaseBin |= std::move(m_KeptResultUnits);
@@ -3150,7 +3158,7 @@ void OperationContext::RunOperator(ArgRefs argRefs, std::vector<ItemReadLock> re
 
 	if (m_Result->WasFailed(FailType::Data))
 	{
-		funcDC->Fail(m_Result.get_ptr());
+		funcDC->Fail(m_Result.get());
 		return;
 	}
 	TreeItemDualRef& resultHolder = *const_cast<FuncDC*>(funcDC.get_nonnull());

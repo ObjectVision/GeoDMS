@@ -99,10 +99,6 @@ enum class task_status {
 	suspended, cancelled, exception, done
 };
 
-// FutureResultData
-// Interest holder to keep the resulting TreeItem alive and signal readiness.
-using FutureResultData = SharedTreeItemInterestPtr;
-
 // Pointer and relation sets used to model dependency graph of operations.
 // - Suppliers: contexts providing inputs to this context.
 // - Waiters:   contexts depending on this context (reverse edges).
@@ -163,6 +159,11 @@ public:
 	// Join
 	// Wait until this context reaches a terminal state (done/cancelled/exception/suspended).
 	task_status Join();
+
+	// WaitForReleasedInterests
+	// Wait until the final state has given back the interests this context held, which OnEnd does after the
+	// write lock is released; a reader that waited for this producer then finds no interest of it left (#1409).
+	void WaitForReleasedInterests() const { m_InterestsReleased.wait(false, std::memory_order_acquire); }
 
 	// GetUniqueLicenseToRun
 	// Acquire exclusive execution license to ensure only one active runner per context.
@@ -248,12 +249,20 @@ public:
 	// Remove a single supplier relation and return a garbage_can for deferred cleanup.
 	garbage_can disconnect_supplier(OperationContext* supplier);
 
-	// Result handle and its keeper to maintain actor interest until completion.
-	FutureResultData m_Result;
+	// The result item and the interests in it that this context holds until its final state. m_Result only
+	// owns the item, so that GetResult() of a finished context still gives it; the interest is in
+	// m_ResultInterest, which separateResources releases with the other holders, so that a result is freed
+	// once its last reader is done, also when a pool thread drops the context later than the reader returns (#1409).
+	SharedTreeItem m_Result;
+	SharedTreeItemInterestPtr m_ResultInterest;
 	SharedTreeItemInterestPtr m_ResKeeper; // std-based interest keeper for the (make_shared'd) result TreeItem
 
 	// Atomic task status; drives state machine transitions.
 	std::atomic<task_status> m_Status = task_status::none;
+
+	// Set when the interests of a final state are given back, or right away for a final state other than done.
+	std::atomic<bool> m_InterestsReleased = false;
+	void markInterestsReleased() noexcept { m_InterestsReleased.store(true, std::memory_order_release); m_InterestsReleased.notify_all(); }
 
 	// Run_with_catch
 	// Execute task with exception boundary; converts exceptions to OnException.
