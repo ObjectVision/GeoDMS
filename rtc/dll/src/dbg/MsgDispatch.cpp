@@ -37,6 +37,10 @@
 
 #include <vector>
 #include <ctime>
+#if defined(MG_CRTLOG)
+#include <crtdbg.h>
+#include <io.h>
+#endif
 
 // for the delivery thread of DBG_SetMsgDeliveryOffMainThread
 #include <chrono>
@@ -708,6 +712,48 @@ static int DmsHeadlessCrtReportHook(int reportType, char* message, int* returnVa
 }
 #endif //  MG_CRTLOG
 
+#if defined(MG_CRTLOG)
+
+namespace {
+	THREAD_LOCAL bool t_IsInNoAllocationRegion = false;
+	_CRT_ALLOC_HOOK s_PrevAllocHook = nullptr;
+
+	// With _ITERATOR_DEBUG_LEVEL above 0, as in the Debug build, every standard container allocates a
+	// _Container_proxy when it is constructed or moved; a Release build does not. Those allocations are let
+	// through by their size, which also lets through any other allocation of that size.
+#if _ITERATOR_DEBUG_LEVEL != 0
+	constexpr size_t c_ContainerProxySize = sizeof(std::_Container_proxy);
+#else
+	constexpr size_t c_ContainerProxySize = 0;
+#endif
+
+	// Called by the debug CRT before every allocation, under its heap lock: it may not allocate itself, so it
+	// formats into a buffer on the stack and writes it with the unbuffered _write (see NoAllocationRegion).
+	// Like DmsHeadlessCrtReportHook it ends the process with _exit(3), so that a test run shows the failure.
+	int __cdecl StopOnAllocationInNoAllocationRegion(int allocType, void* userData, size_t size, int blockType, long requestNumber, const unsigned char* fileName, int lineNumber)
+	{
+		if (t_IsInNoAllocationRegion && (allocType == _HOOK_ALLOC || allocType == _HOOK_REALLOC) && blockType != _CRT_BLOCK && size != c_ContainerProxySize)
+		{
+			t_IsInNoAllocationRegion = false;
+			char buf[200];
+			int len = snprintf(buf, sizeof(buf), "Assertion failed: an allocation of %llu bytes in a region that must not allocate (NoAllocationRegion, #1418)\n", (unsigned long long)size);
+			if (len > 0)
+				_write(2, buf, Min<unsigned>(len, sizeof(buf) - 1));
+			if (IsDebuggerPresent())
+				__debugbreak();
+			_exit(3);
+		}
+		return s_PrevAllocHook ? s_PrevAllocHook(allocType, userData, size, blockType, requestNumber, fileName, lineNumber) : 1; // 1: let the allocation go ahead
+	}
+}
+
+RTC_CALL bool DBG_SetNoAllocationRegion(bool isInRegion) noexcept
+{
+	return std::exchange(t_IsInNoAllocationRegion, isInRegion);
+}
+
+#endif
+
 RtcStreamLock::RtcStreamLock()
 {
 	if (!s_nrRtcStreamLocks++)
@@ -716,6 +762,7 @@ RtcStreamLock::RtcStreamLock()
 		DBG_InstallFatalHandlers(); // main thread; each task_group worker installs its own (per-thread on MSVC)
 #ifdef MG_CRTLOG
 		_CrtSetDbgFlag(_CRTDBG_LEAK_CHECK_DF|_CRTDBG_ALLOC_MEM_DF /*| _CRTDBG_CHECK_CRT_DF*/ );
+		s_PrevAllocHook = _CrtSetAllocHook(StopOnAllocationInNoAllocationRegion); // also under a debugger, which it breaks into
 		if (!IsDebuggerPresent())
 		{
 			// Route _CRT_WARN reports to stderr for HEADLESS Debug runs: the at-exit heap-leak dump

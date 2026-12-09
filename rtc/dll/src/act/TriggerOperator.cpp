@@ -20,6 +20,7 @@
 #include "dbg/Timer.h"
 #include "utl/Environment.h"
 #include "utl/FixedBufferFormat.h"
+#include "DbgInterface.h"
 #include "LockLevels.h"
 
 #include "RtcInterface.h"
@@ -84,6 +85,18 @@ static const UInt32 s_specialBreak[10] = {
 	 1000, 1000, 1000,  500, 200
 };
 
+// A progress message is best effort. It is also sent from OperationContext::separateResources, under
+// cs_ThreadMessing in a noexcept path (#1418), where showing or queueing it may allocate: a refused
+// allocation skips the message instead of ending the process.
+static void ProgressNotifyMsgIfPossible(CharPtr msg) noexcept
+{
+	AllocationsAllowed showingProgress;
+	try {
+		ProgressNotifyMsg(msg);
+	}
+	catch (...) {}
+}
+
 void NotifyRemainingTargetCount(UInt32 nrCount, UInt32 maxCount)
 {
 	if (InterestRetainContextBase::IsActive())
@@ -118,12 +131,14 @@ void NotifyRemainingTargetCount(UInt32 nrCount, UInt32 maxCount)
 		}
 		// END  notification filtering policy
 
-		ProgressNotifyMsg(myFixedBufferAsCString(s_buff, BUFFER_SIZE, "{}/{} active DataItems", nrCount, maxCount));
+		auto formatted = std::format_to_n(s_buff, BUFFER_SIZE - 1, "{}/{} active DataItems", nrCount, maxCount); // no heap, unlike mgFormat
+		*formatted.out = char(0);
+		ProgressNotifyMsgIfPossible(s_buff);
 	}
 	else if (nrCount)
-		ProgressNotifyMsg("1 active DataItem");
+		ProgressNotifyMsgIfPossible("1 active DataItem");
 	else
-		ProgressNotifyMsg("No active DataItems");
+		ProgressNotifyMsgIfPossible("No active DataItems");
 	s_LastMsgTime = currTime;
 }
 

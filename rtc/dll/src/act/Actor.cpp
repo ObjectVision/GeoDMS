@@ -1501,10 +1501,22 @@ SupplInterestListPtr MoveSupplInterest(const Actor* self)
 // Stop supplier interest and return the garbage_can for deferred cleanup.
 garbage_can Actor::StopSupplInterest() const noexcept
 {
+	// through StopSupplInterest(garbage_can&)
 	DMS_ENTERS(ord_level_type::MoveSupplInterest, dms_exclusive_v);
     garbage_can garbage;
-    garbage |= MoveSupplInterest(this);
+    StopSupplInterest(garbage);
     return garbage;
+}
+
+void Actor::StopSupplInterest(garbage_can& garbage) const noexcept
+{
+	DMS_ENTERS(ord_level_type::MoveSupplInterest, dms_exclusive_v);
+    garbage |= MoveSupplInterest(this);
+}
+
+void Actor::ReserveStopSupplInterestRoom(garbage_can& garbage)
+{
+    garbage.reserve<SupplInterestListPtr>(1);
 }
 
 // Cheap check for supplier-interest flag.

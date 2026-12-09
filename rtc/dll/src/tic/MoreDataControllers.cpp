@@ -181,12 +181,11 @@ std::shared_ptr<OperationContext> FuncDC::resetOperContextImpl() const
 	return operContext;
 }
 
-garbage_can FuncDC::resetOperContextImplAndStopSupplInterest() const
+// Into the release bin of the operation context, which has room for both (#1418).
+void FuncDC::resetOperContextImplAndStopSupplInterest(garbage_can& garbage) const
 {
-	auto res = StopSupplInterest();
-
-	res |= resetOperContextImpl();
-	return res;
+	StopSupplInterest(garbage);
+	garbage |= resetOperContextImpl();
 }
 
 garbage_can FuncDC::ResetOperContextImplAndStopSupplInterest() const

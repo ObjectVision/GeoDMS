@@ -141,7 +141,7 @@ struct DMS_TYPE_VISIBLE FuncDC : DataController
 
 	std::shared_ptr<OperationContext> GetOperContext() const;
 	std::shared_ptr<OperationContext> resetOperContextImpl() const;
-	garbage_can resetOperContextImplAndStopSupplInterest() const;
+	void resetOperContextImplAndStopSupplInterest(garbage_can& garbage) const;
 	garbage_can ResetOperContextImplAndStopSupplInterest() const;
 
 	std::unique_ptr<DcRefListElem>   m_Args;

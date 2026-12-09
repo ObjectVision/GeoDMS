@@ -257,6 +257,7 @@ SizeT GetNumberOfActivatedOrRunningOperations()
 void CheckNumberOfRunningOCConsistency()
 {
 	MG_CHECK(!cs_ThreadMessing.try_lock());
+	AllocationsAllowed recounting; // a Debug diagnostic, also called from releaseRunCount in separateResources
 		
 	SizeT numberOfRunningOCs = getNumberOfActivatedOrRunningOperations();
 
@@ -451,6 +452,10 @@ void connect(OperationContext* waiter, OperationContextSPtr supplier)
 	if (isSupplier(waiter, supplier))
 		return;
 
+	// room in both release bins for what separateResources puts there for this relation (#1418)
+	waiter->reserveReleaseRoomForSupplier();
+	supplier->reserveReleaseRoomForWaiter();
+
 	waiter->m_Suppliers.insert(supplier);
 	supplier->m_Waiters.insert(waiter->weak_from_this());
 }
@@ -482,8 +487,32 @@ void scheduleRunnableTask(OperationContext* self)
 //
 // *****************************************************************************
 
+// What a waiter does after cs_ThreadMessing is released when its supplier ended in a failure or was
+// cancelled: it fails with the failure of the supplier's result, or is cancelled when supplResult is null.
+// A named type, so that connect can make room for it in the supplier's release bin (#1418).
+struct EndAfterSupplierFailed
+{
+	OperationContextWPtr self;
+	SharedTreeItem       supplResult;
+
+	void operator ()() const
+	{
+		if (auto selfSPtr = self.lock())
+		{
+			if (supplResult)
+			{
+				selfSPtr->GetResult()->Fail(supplResult.get());
+				selfSPtr->OnEnd(task_status::exception);
+			}
+			else
+				selfSPtr->OnEnd(task_status::cancelled);
+		}
+	}
+};
+using EndAfterSupplierFailedOnRelease = movable_scoped_exit<EndAfterSupplierFailed>;
+
 // Disconnect specific supplier and handle state transitions based on supplier status.
-garbage_can OperationContext::disconnect_supplier(OperationContext* supplier)
+void OperationContext::disconnect_supplier(OperationContext* supplier, garbage_can& garbage)
 {
 	DBG_START("OperationContextPtr", "disconnect_supplier", MG_DEBUGCONNECTIONS);
 
@@ -501,7 +530,6 @@ garbage_can OperationContext::disconnect_supplier(OperationContext* supplier)
 	}
 	assert(!supplier->m_FuncDC || !supplier->m_FuncDC->m_OperContext);
 
-	garbage_can garbage;
 	if (OperationContextSPtr sptr_supplier = wptr_supplier.lock())
 	{
 		m_Suppliers.erase(sptr_supplier);
@@ -525,7 +553,12 @@ garbage_can OperationContext::disconnect_supplier(OperationContext* supplier)
 			break;
 
 		if (m_Status == task_status::waiting_for_suppliers)
+		{
+			// the one allocation left in separateResources: queueing a waiter whose last supplier is done,
+			// on the done path only; the failure path of #1418 does not come here
+			AllocationsAllowed queueingTheWaiter;
 			scheduleRunnableTask(this);
+		}
 		assert(m_Status != task_status::waiting_for_suppliers);
 		break;
 
@@ -533,24 +566,11 @@ garbage_can OperationContext::disconnect_supplier(OperationContext* supplier)
 	{
 		SharedTreeItem supplResult = supplier->GetResult();
 		if (supplResult)
-			garbage |= make_movable_scoped_exit([self = weak_from_this(), supplResult]
-				{
-					if (auto selfSPtr = self.lock())
-					{
-						selfSPtr->GetResult()->Fail(supplResult.get());
-						selfSPtr->OnEnd(task_status::exception);
-					}
-				}
-			);
+			garbage |= EndAfterSupplierFailedOnRelease(EndAfterSupplierFailed{ weak_from_this(), std::move(supplResult) });
 		break;
 	}
 	case task_status::cancelled:
-		garbage |= make_movable_scoped_exit([self = weak_from_this()]
-			{
-				if (auto selfSPtr = self.lock())
-					selfSPtr->OnEnd(task_status::cancelled);
-			}
-		);
+		garbage |= EndAfterSupplierFailedOnRelease(EndAfterSupplierFailed{ weak_from_this(), {} });
 		break;
 
 	default:
@@ -560,12 +580,10 @@ garbage_can OperationContext::disconnect_supplier(OperationContext* supplier)
 		assert(supplierStatus != task_status::waiting_for_suppliers);
 		assert(supplierStatus != task_status::none);
 	}
-
-	return garbage;
 }
 
 // Disconnect all waiters and suppliers; to be called under cs_ThreadMessing.
-garbage_can OperationContext::disconnect_waiters()
+void OperationContext::disconnect_waiters(garbage_can& garbage)
 {
 	DBG_START("OperationContextPtr", "disconnect_waiters", MG_DEBUGCONNECTIONS);
 	DBG_TRACE(("this = {}", AsText(this)))
@@ -579,24 +597,47 @@ garbage_can OperationContext::disconnect_waiters()
 
 	assert(!cs_ThreadMessing.try_lock());
 
-	garbage_can garbage;
-	garbage |= std::move(m_Suppliers);
+	// by node, because moving a std::set allocates in MSVC; the room was made in connect (#1418)
+	while (!m_Suppliers.empty())
+		garbage |= m_Suppliers.extract(m_Suppliers.begin());
 
-	dbg_assert(m_Suppliers.empty()); // DEBUG
+	// in place, for the same reason; disconnect_supplier changes the waiter, not this set
+	for (const auto& waiterWPtr: m_Waiters)
+		if (auto waiterSPtr = waiterWPtr.lock())
+		{
+			waiterSPtr->disconnect_supplier(this, garbage);
+			garbage |= std::move(waiterSPtr);
+		}
+	m_Waiters.clear();
+}
 
-	if (!m_Waiters.empty())
-	{
-		auto waiters = std::move(m_Waiters);
-		for (const auto& waiterWPtr: waiters)
-			if (auto waiterSPtr = waiterWPtr.lock())
-			{
-				garbage |= waiterSPtr->disconnect_supplier(this);
-				garbage |= std::move(waiterSPtr);
-			}
+// Room in m_ReleaseBin for the holders that every context has, made when it is constructed (#1418).
+void OperationContext::reserveReleaseRoomForHolders()
+{
+	m_ReleaseBin.reserve<decltype(m_TaskFunc)>(1);
+	m_ReleaseBin.reserve<decltype(m_ResKeeper)>(1);
+	m_ReleaseBin.reserve<decltype(m_ResultInterest)>(1);
+	m_ReleaseBin.reserve<decltype(m_WriteLock)>(1);
+	m_ReleaseBin.reserve<decltype(m_KeptArgInterests)>(1);
+	m_ReleaseBin.reserve<decltype(m_KeptArgItems)>(1);
+	m_ReleaseBin.reserve<decltype(m_KeptResultUnits)>(1);
+	m_ReleaseBin.reserve<decltype(m_KeptArgUnits)>(1);
+	m_ReleaseBin.reserve<OperationContextSPtr>(1); // what FuncDC::resetOperContextImpl hands back
+	Actor::ReserveStopSupplInterestRoom(m_ReleaseBin);
+}
 
-		m_Waiters.clear();
-	}
-	return garbage;
+// Room in m_ReleaseBin for a supplier of this context, which separateResources releases by node.
+void OperationContext::reserveReleaseRoomForSupplier()
+{
+	m_ReleaseBin.reserve<SupplierSet::node_type>(1);
+}
+
+// Room in m_ReleaseBin for a waiter of this context: the waiter itself, the reference to this context that
+// the waiter's set of suppliers held, and what the waiter does after the lock when this context failed.
+void OperationContext::reserveReleaseRoomForWaiter()
+{
+	m_ReleaseBin.reserve<OperationContextSPtr>(2);
+	m_ReleaseBin.reserve<EndAfterSupplierFailedOnRelease>(1);
 }
 
 /// <summary>
@@ -629,7 +670,7 @@ static bool IsLowOnFreeRAMRateLimited()
 // or queue exhaustion. Returns the list of activated contexts (as weak_ptrs)
 // and a garbage_can for post-lock destruction.
 //
-auto collectOperationContexts() -> std::pair<context_array, garbage_can>
+auto collectOperationContexts() -> std::tuple<context_array, garbage_can, bool>
 {
 	assert(!cs_ThreadMessing.try_lock());
 
@@ -640,6 +681,7 @@ auto collectOperationContexts() -> std::pair<context_array, garbage_can>
 
 	context_array results;
 	garbage_can cancelGarbage;
+	bool mustStartAgain = false; // a cancelled context has ended, after which the scheduler runs again
 
 	while (!s_ScheduledContextsMap.empty())
 	{
@@ -701,7 +743,9 @@ auto collectOperationContexts() -> std::pair<context_array, garbage_can>
 				if (isCancelling || SessionData::IsCurrCancelling())
 				{
 					isCancelling = true;
-					cancelGarbage |= operContext->separateResources(task_status::cancelled);
+					auto separated = operContext->separateResources(task_status::cancelled);
+					mustStartAgain |= separated.wasSeparated;
+					cancelGarbage |= std::move(separated.garbage);
 					continue;
 				}
 
@@ -734,7 +778,7 @@ auto collectOperationContexts() -> std::pair<context_array, garbage_can>
 
 	}
 exit:
-	return { std::move(results), std::move(cancelGarbage) };
+	return { std::move(results), std::move(cancelGarbage), mustStartAgain };
 }
 
 // Collect activated contexts (under lock) and return by value.
@@ -742,10 +786,15 @@ auto CollectOperationContextsImpl() -> context_array
 {
 	DMS_ENTERS_ITEM(ord_level_type::ItemRegister, dms_exclusive_v);
 	context_array activatedOperationContextArray;
-	garbage_can receivedGarbage;
+	bool mustStartAgain = false;
+	{
+		garbage_can receivedGarbage;
 
-	leveled_std_section::scoped_lock lock(cs_ThreadMessing);
-	std::tie(activatedOperationContextArray, receivedGarbage) = collectOperationContexts();
+		leveled_std_section::scoped_lock lock(cs_ThreadMessing);
+		std::tie(activatedOperationContextArray, receivedGarbage, mustStartAgain) = collectOperationContexts();
+	}
+	if (mustStartAgain)
+		StartOperationContexts(); // after the lock and the garbage, as for every other end of a context (#1418)
 	return activatedOperationContextArray;
 }
 
@@ -774,6 +823,21 @@ void StartOperationContexts()
 	DMS_ENTERS_ITEM(ord_level_type::ItemRegister, dms_exclusive_v);
 	auto collectedActivatedContexts = CollectOperationContextsImpl();
 	StartCollectedOperationContexts(std::move(collectedActivatedContexts));
+}
+
+// Run the scheduler after a context has ended and its garbage is gone, from callers that must not throw:
+// a refused allocation in it leaves the queue to the next end of a context or Join (#1418).
+static void StartOperationContextsAfterEnd() noexcept
+{
+	// through StartOperationContexts
+	DMS_ENTERS_ITEM(ord_level_type::ItemRegister, dms_exclusive_v);
+	try {
+		StartOperationContexts();
+	}
+	catch (...)
+	{
+		DBG_ReportBoundaryException("StartOperationContexts after the end of an OperationContext");
+	}
 }
 
 // #1255: the same, on behalf of a consumer that waits for a scheduled result without joining it.
@@ -873,6 +937,7 @@ OperationContext::OperationContext(const FuncDC* self)
 
 	m_Result = make_shared_tree(self->GetOld(), existing_obj{});
 	m_ResultInterest = m_Result;
+	reserveReleaseRoomForHolders();
 
 	OperationContext_AddOcCount(this);
 }
@@ -2034,7 +2099,7 @@ void OperationContext::OnException() noexcept
 }
 
 // Internal helper for OnEnd paths; returns garbage_can for deferred destruction.
-garbage_can OperationContext::onEnd(task_status status) noexcept
+separated_resources OperationContext::onEnd(task_status status) noexcept
 {
 	if (m_Status >= task_status::cancelled)
 	{
@@ -2054,12 +2119,16 @@ void OperationContext::OnEnd(task_status status) noexcept
 	assert(status >= task_status::cancelled);
 
 	{
-		garbage_can garbage;
-
-		leveled_std_section::scoped_lock lock(cs_ThreadMessing);
-		garbage = onEnd(status);
-		assert(getStatus() >= task_status::cancelled);
-	} // the lock is released before the garbage, and the garbage before the readers are told (#1409)
+		separated_resources separated;
+		{
+			leveled_std_section::scoped_lock lock(cs_ThreadMessing);
+			separated = onEnd(status);
+			assert(getStatus() >= task_status::cancelled);
+		}
+		separated.garbage.clear(); // after the lock (#1233)
+		if (separated.wasSeparated)
+			StartOperationContextsAfterEnd(); // after the garbage (#1418)
+	} // and both before the readers are told (#1409)
 	markInterestsReleased();
 }
 
@@ -2105,19 +2174,25 @@ void OperationContext::releaseRunCount(task_status status)
 }
 
 // Core resource separation on final states: drop suppliers, task payload,
-// locks, and FuncDC references. Schedules more contexts after release.
-garbage_can OperationContext::separateResources(task_status status)
+// locks, and FuncDC references. The caller destroys the garbage after cs_ThreadMessing and then schedules
+// more contexts. Everything but the retained booking runs without allocating: it is called under
+// cs_ThreadMessing, from the noexcept onEnd among others, and a refused allocation ended the process or left
+// the context half ended (#1418). The holders therefore go into m_ReleaseBin, whose room was made beforehand.
+separated_resources OperationContext::separateResources(task_status status)
 {
 	assert(cs_ThreadMessing.IsHeldByAnyThread());
 
 	assert(status >= task_status::cancelled); // new status must be a final status
 	if (m_Status >= task_status::cancelled) // don't change an already established final status
 		return {};
-	
-	releaseRunCount(status);
-	assert(getStatus() == status);
-	if (status != task_status::done)
-		markInterestsReleased(); // only OnEnd(done) is waited for; these callers destroy the garbage later themselves
+
+	{
+		NoAllocationRegion noAllocation;
+		releaseRunCount(status);
+		assert(getStatus() == status);
+		if (status != task_status::done)
+			markInterestsReleased(); // only OnEnd(done) is waited for; these callers destroy the garbage later themselves
+	}
 
 	// Hand the running booking over to the retained one: a completed result keeps occupying memory
 	// until its consumers let go, which is what the peak is actually made of.
@@ -2187,17 +2262,19 @@ garbage_can OperationContext::separateResources(task_status status)
 		DBG_ReportBoundaryException("OperationContext::separateResources: retained booking");
 	}
 
-	MemoryLedger_Release(this); // the running charge is done; the retained one lives on the item
+	MemoryLedger_Release(this); // the running charge is done; the retained one lives on the item; its sample report catches a refusal
 
-	garbage_can releaseBin;
+	NoAllocationRegion noAllocation;
+	separated_resources result{ std::move(m_ReleaseBin), true };
+	garbage_can& releaseBin = result.garbage;
 	if (!m_Suppliers.empty())
 	{
 		assert(status != task_status::done);
 		for (const auto& supplier : m_Suppliers)
 			supplier->m_Waiters.erase(this->weak_from_this()); // was m_Waiters: this context stayed a waiter of its suppliers, pinning its block and receiving their later failure
 
-		releaseBin |= std::move(m_Suppliers);
-		assert(m_Suppliers.empty());
+		while (!m_Suppliers.empty())
+			releaseBin |= m_Suppliers.extract(m_Suppliers.begin()); // by node: moving a std::set allocates in MSVC
 		assert(getStatus() != task_status::waiting_for_suppliers);
 	}
 	if (m_TaskFunc) 
@@ -2226,14 +2303,12 @@ garbage_can OperationContext::separateResources(task_status status)
 	releaseBin |= std::move(m_KeptArgUnits);
 
 	if (m_FuncDC)
-		releaseBin |= m_FuncDC->resetOperContextImplAndStopSupplInterest();
+		m_FuncDC->resetOperContextImplAndStopSupplInterest(releaseBin);
 
 	assert(!m_FuncDC);
 
-	releaseBin |= disconnect_waiters();
-	releaseBin |= make_movable_scoped_exit( &StartOperationContexts ); // do this after releasing interests and related resources of suppliers
-
-	return releaseBin;
+	disconnect_waiters(releaseBin);
+	return result;
 }
 
 // Attempt cancellation if no interest remains (or forced). Returns true if cancelled.
@@ -2246,10 +2321,14 @@ bool OperationContext::CancelIfNoInterestOrForced(bool forced)
 			return false;
 	}
 
-	garbage_can separatedResources;
-
-	leveled_std_section::scoped_lock lock(cs_ThreadMessing);
-	separatedResources = separateResources(task_status::cancelled); // destroy after lock
+	separated_resources separated;
+	{
+		leveled_std_section::scoped_lock lock(cs_ThreadMessing);
+		separated = separateResources(task_status::cancelled);
+	}
+	separated.garbage.clear(); // after the lock
+	if (separated.wasSeparated)
+		StartOperationContextsAfterEnd();
 	return true;
 }
 
@@ -2272,29 +2351,35 @@ bool OperationContext::HandleFail(const TreeItem* item)
 
 	RequestMainThreadOperProcessingBlocker letTheNotificationsComeAfter;
 
-	garbage_can separatedResources;
-
-	leveled_std_section::scoped_lock lock(cs_ThreadMessing);
-
-	auto recheckedStatus = getStatus();
-	if (recheckedStatus == task_status::exception)
-		return true;
-	if (recheckedStatus >= task_status::cancelled) // ignore this Fail if Context is already canceled or done.
-		return false; 
-
+	garbage_can failWaste;
+	separated_resources separated;
 	{
-		// #1233 P14: DoFail would release the result's supplier interest here, under cs_ThreadMessing;
-		// collect it into separatedResources instead, which is emptied after the section.
-		SupplInterestWasteCollector collectWaste(separatedResources);
-		if (item)
-			m_Result->Fail(item);
-		else
-			m_Result->Fail(SharedStr("supplier or result item no longer exists"), FailType::Data);
-	}
-	assert(m_Result->WasFailed(FailType::Data));
-	separatedResources = separateResources(task_status::exception);
-	assert(!m_ResKeeper);
+		leveled_std_section::scoped_lock lock(cs_ThreadMessing);
 
+		auto recheckedStatus = getStatus();
+		if (recheckedStatus == task_status::exception)
+			return true;
+		if (recheckedStatus >= task_status::cancelled) // ignore this Fail if Context is already canceled or done.
+			return false;
+
+		{
+			// #1233 P14: DoFail would release the result's supplier interest here, under cs_ThreadMessing;
+			// collect it into failWaste instead, which is emptied after the section. A refused allocation
+			// here still leaves this context unended, for OnException to end.
+			SupplInterestWasteCollector collectWaste(failWaste);
+			if (item)
+				m_Result->Fail(item);
+			else
+				m_Result->Fail(SharedStr("supplier or result item no longer exists"), FailType::Data);
+		}
+		assert(m_Result->WasFailed(FailType::Data));
+		separated = separateResources(task_status::exception);
+		assert(!m_ResKeeper);
+	}
+	separated.garbage.clear(); // after the lock
+	failWaste.clear();
+	if (separated.wasSeparated)
+		StartOperationContextsAfterEnd();
 	return true;
 }
 

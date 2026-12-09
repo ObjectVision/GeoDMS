@@ -26,21 +26,32 @@
 // or at the can's end of life. On growth and on merge_from the objects are MOVED (move constructor,
 // then destructor of the source), so T must be move constructible and must not register its own
 // address anywhere: a moved object lives at a new address.
+//
+// Constructing, moving and clearing a can allocate nothing, and room made with reserve() is used by
+// later adds without allocating: OperationContext::separateResources fills a can under cs_ThreadMessing
+// inside the noexcept onEnd, where a refused allocation ended the process (#1418). The bins are
+// therefore a vector, searched by type: an MSVC std::unordered_map allocates when it is constructed
+// and when it is moved. A can holds a handful of types, so the search is short.
 
 class garbage_can {
     struct alignas(16) Block {
         std::byte data[16];
     };
 
+    using destroy_fn  = void (*)(std::byte* base, std::size_t count) noexcept;
+    using relocate_fn = void (*)(std::byte* src, std::byte* dst, std::size_t count) noexcept;
+
     struct TypeBin {
+        const std::type_info* type = nullptr;
         std::vector<Block> storage;
         std::size_t count = 0;
+        std::size_t reserved = 0; // room promised by reserve() beyond count, which ensure_capacity keeps
         std::size_t stride = 0;
-        std::function<void(std::byte*, std::size_t)> destroy;
+        destroy_fn destroy = nullptr;
         // Moves count objects from src to dst by their move constructor and destroys the sources. The
         // objects are relocated on growth (ensure_capacity) and on merge_from; a bytewise move would
         // only be right for trivially relocatable types.
-        std::function<void(std::byte* src, std::byte* dst, std::size_t count)> relocate;
+        relocate_fn relocate = nullptr;
 
         TypeBin() = default;
         TypeBin(TypeBin&&) noexcept = default;
@@ -74,7 +85,53 @@ class garbage_can {
         }
     };
 
-    std::unordered_map<std::type_index, TypeBin> bins;
+    std::vector<TypeBin> bins;
+
+    TypeBin* find_bin(const std::type_info& type) noexcept {
+        for (auto& bin : bins)
+            if (*bin.type == type)
+                return &bin;
+        return nullptr;
+    }
+
+    template<typename T>
+    TypeBin& get_or_add_bin() {
+        static_assert(std::is_move_constructible_v<T>);
+        static_assert(std::is_destructible_v<T>);
+        static_assert(alignof(T) <= 16, "T exceeds max supported alignment");
+
+        if (auto bin = find_bin(typeid(T)))
+            return *bin;
+
+        auto& bin = bins.emplace_back();
+        constexpr std::size_t stride = std::max(sizeof(T), alignof(T));
+        bin.type = &typeid(T);
+        bin.stride = stride;
+        bin.destroy = [](std::byte* base, std::size_t count) noexcept {
+            constexpr std::size_t stride = std::max(sizeof(T), alignof(T));
+
+            while (count--)
+            {
+                T* ptr = reinterpret_cast<T*>(base);
+                ptr->~T();
+                base += stride;
+            }
+        };
+        bin.relocate = [](std::byte* src, std::byte* dst, std::size_t count) noexcept {
+            constexpr std::size_t stride = std::max(sizeof(T), alignof(T));
+
+            while (count--)
+            {
+                T* obj = reinterpret_cast<T*>(src);
+                new (dst) T(std::move(*obj));
+                obj->~T();
+                src += stride;
+                dst += stride;
+            }
+        };
+        return bin;
+    }
+
 
 public:
 
@@ -88,11 +145,13 @@ public:
             void* dest = bin->get_slot(bin->count);
             new (dest) T(std::move(obj));
             ++bin->count;
+            if (bin->reserved)
+                --bin->reserved;
         }
     };
 
 
-    garbage_can() = default;
+    garbage_can() noexcept = default;
     ~garbage_can() { clear(); }
 
     garbage_can(const garbage_can&) = delete;
@@ -105,48 +164,14 @@ public:
 		{
 			clear(); // run what this can still holds; replacing the bins outright would drop those deferred destructions
 			bins = std::move(that.bins);
-			that.bins.clear(); // a moved-from unordered_map is valid but unspecified; make the source verifiably empty
+			that.bins.clear(); // a moved-from vector is valid but unspecified; make the source verifiably empty
 		}
 		return *this;
 	}
 
     template<typename T>
     type_bin_handle<T> get_type_bin() {
-        static_assert(std::is_move_constructible_v<T>);
-        static_assert(std::is_destructible_v<T>);
-        static_assert(alignof(T) <= 16, "T exceeds max supported alignment");
-
-        const std::type_index tid(typeid(T));
-        auto& bin = bins[tid];
-
-        if (bin.storage.empty()) {
-            constexpr std::size_t stride = std::max(sizeof(T), alignof(T));
-            bin.stride = stride;
-            bin.destroy = [](std::byte* base, std::size_t count) {
-                constexpr std::size_t stride = std::max(sizeof(T), alignof(T));
-
-                while (count--) 
-                {
-                    T* ptr = reinterpret_cast<T*>(base);
-                    ptr->~T();
-					base += stride;
-                }
-               };
-            bin.relocate = [](std::byte* src, std::byte* dst, std::size_t count) {
-                constexpr std::size_t stride = std::max(sizeof(T), alignof(T));
-
-                while (count--)
-                {
-                    T* obj = reinterpret_cast<T*>(src);
-                    new (dst) T(std::move(*obj));
-                    obj->~T();
-                    src += stride;
-                    dst += stride;
-                }
-            };
-        }
-
-        return type_bin_handle<T>{ &bin };
+        return type_bin_handle<T>{ &get_or_add_bin<T>() };
     }
 
     template<typename T>
@@ -154,7 +179,17 @@ public:
 		get_type_bin<T>().add(std::forward<T>(obj));
     }
 
-    RTC_CALL void clear();
+    // Make room for extra more objects of type T on top of the room reserved before, so that that many
+    // later adds of T allocate nothing. The room is made here, where a refused allocation is an ordinary
+    // failure; clear() and a move-assignment to this can give it back.
+    template<typename T>
+    void reserve(std::size_t extra) {
+        auto& bin = get_or_add_bin<T>();
+        bin.reserved += extra;
+        bin.ensure_capacity(bin.count + bin.reserved);
+    }
+
+    RTC_CALL void clear() noexcept;
 
     void merge_from(garbage_can&& other);
 };

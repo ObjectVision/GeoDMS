@@ -132,4 +132,32 @@ RTC_CALL void DBG_TraceStr(CharPtr msg);
 
 RTC_CALL bool DMS_Test(CharPtr name, CharPtr condStr, bool cond);
 
+// A region in which the calling thread must not allocate, such as the release of an OperationContext's
+// holders under cs_ThreadMessing, where a refused allocation ends the process (#1418). In a Debug build
+// on Windows (MG_CRTLOG), an allocation that the thread makes inside such a region is reported on stderr
+// and stops the process with exit code 3, as a failed dms_assert does, so that the Debug test runs find
+// every one of them; elsewhere a region costs nothing. AllocationsAllowed lifts it for a known allocation
+// that the region leaves in, which a comment at that place explains.
+#if defined(MG_CRTLOG)
+RTC_CALL bool DBG_SetNoAllocationRegion(bool isInRegion) noexcept; // returns whether the thread was in one
+#endif
+
+template <bool InRegion>
+struct NoAllocationScope
+{
+#if defined(MG_CRTLOG)
+	NoAllocationScope() noexcept : m_WasInRegion(DBG_SetNoAllocationRegion(InRegion)) {}
+	~NoAllocationScope() { DBG_SetNoAllocationRegion(m_WasInRegion); }
+private:
+	bool m_WasInRegion;
+public:
+#else
+	NoAllocationScope() noexcept {}
+#endif
+	NoAllocationScope(const NoAllocationScope&) = delete;
+	NoAllocationScope& operator=(const NoAllocationScope&) = delete;
+};
+using NoAllocationRegion = NoAllocationScope<true>;
+using AllocationsAllowed = NoAllocationScope<false>;
+
 #endif  // __DBG_INTERFACE_H

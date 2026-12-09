@@ -15,37 +15,45 @@
 
 #include "act/garbage_can.h"
 
-void garbage_can::clear() {
-    for (auto& [_, bin] : bins) {
+void garbage_can::clear() noexcept {
+    // in the order in which the types were first added; a destructor may not add to the can it is in
+    for (auto& bin : bins) {
         if (bin.destroy) {
             bin.destroy(reinterpret_cast<std::byte*>(bin.storage.data()), bin.count);
         }
+        bin.count = 0;
     }
     bins.clear();
 }
 
-void garbage_can::merge_from(garbage_can&& other) 
+void garbage_can::merge_from(garbage_can&& other)
 {
-    for (auto& [tid, other_bin] : other.bins) {
-        auto& bin = bins[tid];
-
-        if (bin.storage.empty()) {
-            bin = std::move(other_bin);
+    for (auto& other_bin : other.bins) {
+        if (!other_bin.count)
+            continue; // only reserved room, which stays with other and goes when other.bins is cleared
+        auto bin = find_bin(*other_bin.type);
+        if (!bin) {
+            bins.emplace_back(std::move(other_bin));
+            continue;
+        }
+        if (!bin->count && bin->storage.capacity() < other_bin.storage.size()) {
+            other_bin.reserved += bin->reserved;
+            *bin = std::move(other_bin);
             continue;
         }
 
-        assert(bin.stride == other_bin.stride);
+        assert(bin->stride == other_bin.stride);
 
-        bin.ensure_capacity(bin.count + other_bin.count);
+        bin->ensure_capacity(bin->count + other_bin.count + bin->reserved);
 
         std::byte* src = reinterpret_cast<std::byte*>(other_bin.storage.data());
-        std::byte* dst = reinterpret_cast<std::byte*>(bin.storage.data()) + bin.count * bin.stride;
+        std::byte* dst = reinterpret_cast<std::byte*>(bin->storage.data()) + bin->count * bin->stride;
 
         // by move constructor, not memmove: see garbage_can::TypeBin::relocate
-        assert(bin.relocate);
-        bin.relocate(src, dst, other_bin.count);
+        assert(bin->relocate);
+        bin->relocate(src, dst, other_bin.count);
 
-        bin.count += other_bin.count;
+        bin->count += other_bin.count;
         other_bin.count = 0;
     }
 

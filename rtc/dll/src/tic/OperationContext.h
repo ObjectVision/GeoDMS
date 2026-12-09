@@ -111,6 +111,16 @@ using WaiterSet = std::set<OperationContextWPtr, std::owner_less<OperationContex
 using task_func_signature = void(OperationContext* self, explain_context_ptr_t context);
 using task_func_type = std::function<task_func_signature>;
 
+// What separateResources hands to its caller: the holders that the caller destroys after releasing
+// cs_ThreadMessing, and whether a final state was reached, after which the caller runs
+// StartOperationContexts once those holders are gone. That call used to be a scope-exit in the garbage,
+// which an unwinding under cs_ThreadMessing ran there and ended the process (#1418).
+struct separated_resources
+{
+	garbage_can garbage;
+	bool        wasSeparated = false;
+};
+
 // OperationContext
 // Central orchestration object representing a single unit of work (operator evaluation,
 // item write, etc.). Manages:
@@ -182,7 +192,7 @@ public:
 
 	// onEnd
 	// Variant returning a garbage_can that defers cleanup to caller scope.
-	garbage_can onEnd(task_status status) noexcept;
+	separated_resources onEnd(task_status status) noexcept;
 
 	// CancelIfNoInterestOrForced
 	// Cancel execution if there are no waiters/interests or if 'forced' is true.
@@ -234,20 +244,22 @@ public:
 	void releaseRunCount(task_status status);
 
 	// separateResources
-	// Decouple heavy resources (locks/interests) for cleanup based on terminal status.
-	garbage_can separateResources(task_status status);
+	// Decouple heavy resources (locks/interests) for cleanup based on terminal status. Requires
+	// cs_ThreadMessing and allocates nothing: it fills m_ReleaseBin, whose room was made beforehand (#1418).
+	separated_resources separateResources(task_status status);
 
 	// connectArgs
 	// Resolve supplier interests and build argument set for operator execution.
 	bool connectArgs(const FutureSuppliers& allInterests);
 
 	// disconnect_waiters
-	// Remove all waiters and return a garbage_can for deferred cleanup.
-	garbage_can disconnect_waiters();
+	// Remove all waiters, putting what must be destroyed after cs_ThreadMessing in garbage.
+	void disconnect_waiters(garbage_can& garbage);
 
 	// disconnect_supplier
-	// Remove a single supplier relation and return a garbage_can for deferred cleanup.
-	garbage_can disconnect_supplier(OperationContext* supplier);
+	// Remove a single supplier relation, putting what must be destroyed or done after cs_ThreadMessing in
+	// garbage, which is the release bin of that supplier.
+	void disconnect_supplier(OperationContext* supplier, garbage_can& garbage);
 
 	// The result item and the interests in it that this context holds until its final state. m_Result only
 	// owns the item, so that GetResult() of a finished context still gives it; the interest is in
@@ -372,6 +384,14 @@ public:
 
 	// Waiters that depend on this context (weak references to avoid cycles).
 	WaiterSet             m_Waiters;
+
+	// What separateResources puts this context's holders in at its final state. Its room is made
+	// beforehand, where a refused allocation is an ordinary failure: by the constructor for the holders
+	// that every context has, and by connect for each supplier and each waiter (#1418).
+	garbage_can           m_ReleaseBin;
+	void reserveReleaseRoomForHolders();
+	void reserveReleaseRoomForSupplier();
+	void reserveReleaseRoomForWaiter();
 
 	// Keep the argument suppliers of-interest -- and their result data ready -- for this OC's whole
 	// lifetime. Introduced in df732ab7 for the item writer, whose hand-collected arg futures were

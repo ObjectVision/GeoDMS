@@ -262,6 +262,9 @@ public:
 	// Supplier interest orchestration
 	void StartSupplInterest   () const;          friend struct FuncDC;
 	RTC_CALL garbage_can StopSupplInterest() const noexcept; friend struct AbstrOperGroup;
+	// The same, into a can that has room for it from ReserveStopSupplInterestRoom, so that it allocates nothing (#1418).
+	RTC_CALL void StopSupplInterest(garbage_can& garbage) const noexcept;
+	RTC_CALL static void ReserveStopSupplInterestRoom(garbage_can& garbage);
 	void RestartSupplInterestIfAny() const;
 	// Phase numbers
 	// - 0 is undetermined, failed_phase_number is determining/failed, and positive values
