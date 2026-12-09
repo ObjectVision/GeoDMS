@@ -22,7 +22,7 @@ container oper_geos_repair_single
 	attribute<dpoint> bow (Solo, polygon) := points2polygon(point_xy(BowPt/x, BowPt/y, dpoint), BowPt/seq, BowPt/ord);
 
 	// three features: the bow tie, and two squares of 1 far away, clockwise
-	unit<uint32> Three : nrofrows = 3
+	unit<uint32> Triple : nrofrows = 3
 	{
 		attribute<Groups> group_rel : [ 0, 1, 1 ];
 	}
@@ -30,10 +30,10 @@ container oper_geos_repair_single
 	{
 		attribute<float64> x : [ 0, 10, 10,  0, 0,   100, 100, 101, 101, 100,   200, 200, 201, 201, 200 ];
 		attribute<float64> y : [ 0, 10,  0, 10, 0,     0,   1,   1,   0,   0,     0,   1,   1,   0,   0 ];
-		attribute<Three>   seq : [ 0,  0,  0,  0, 0,     1,   1,   1,   1,   1,     2,   2,   2,   2,   2 ];
+		attribute<Triple>  seq : [ 0,  0,  0,  0, 0,     1,   1,   1,   1,   1,     2,   2,   2,   2,   2 ];
 		attribute<uint32>  ord := id(.) % 5;
 	}
-	attribute<dpoint> trio (Three, polygon) := points2polygon(point_xy(ThreePt/x, ThreePt/y, dpoint), ThreePt/seq, ThreePt/ord);
+	attribute<dpoint> trio (Triple, polygon) := points2polygon(point_xy(ThreePt/x, ThreePt/y, dpoint), ThreePt/seq, ThreePt/ord);
 
 	container checks
 	{
@@ -58,7 +58,7 @@ container oper_geos_repair_single
 		parameter<bool>    union_three_ok := abs(a_union_three - 52.0) < 1e-6, IntegrityCheck = "union_three_ok == true";
 
 		// geos_union_polygon with a partitioning: the bow tie is a group of one
-		attribute<float64> a_per_group (Groups) := area(geos_union_polygon(trio, Three/group_rel), float64);
+		attribute<float64> a_per_group (Groups) := area(geos_union_polygon(trio, Triple/group_rel), float64);
 		parameter<bool>    per_group_ok := abs(a_per_group[0[Groups]] - 50.0) < 1e-6 && abs(a_per_group[1[Groups]] - 2.0) < 1e-6
 			, IntegrityCheck = "per_group_ok == true";
 
