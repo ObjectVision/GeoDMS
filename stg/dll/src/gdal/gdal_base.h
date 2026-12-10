@@ -151,6 +151,7 @@ public:
 	void SetInterestForDataHolder(TokenID layerID, TokenID fieldID, const AbstrDataItem*);
 	void SetLaunderedName(TokenID layerID, TokenID fieldID, TokenID launderedNameID);
 	void HoldSiblingInterest(const TreeItem* storageHolder, TokenID layerID);
+	void ReleaseSiblingInterest(TokenID layerID);
 	void ReleaseAllLayerInterestPtrs(TokenID layerID);
 	void RefreshInterest(const TreeItem* storageHolder);
 	bool DatasetIsReadyForWriting();
@@ -165,7 +166,8 @@ public:
 
 	// per layer being written, the weak interest held in its columns so the layer goes into the
 	// file complete (issue #711); taken by HoldSiblingInterest when the first column commits and
-	// released by ReleaseAllLayerInterestPtrs when the layer has been written.
+	// released by ReleaseSiblingInterest before the columns that are not at hand are produced, or by
+	// ReleaseAllLayerInterestPtrs when the layer has been written.
 	std::map<layer_id, std::vector<WeakDataItemInterestPtr>> m_SiblingInterest;
 	bool m_continueWrite = false;
 	bool m_initialized = false;

@@ -41,6 +41,7 @@
 #include "AbstrUnit.h"
 #include "DataArray.h"
 #include "DataLocks.h"       // DataWriteLock: ReadDataItemsAtOnce (#587 S4)
+#include "ItemLocks.h"       // IsDataReady: PrepareLayerFieldsForWriting (#1427)
 #include "NameSet.h"
 #include "PropFuncs.h"
 #include "LispTreeType.h"
@@ -3143,9 +3144,17 @@ namespace {
 
 } // anonymous namespace
 
-// Produce the columns of a layer that are of interest but not at hand yet, so that the layer can be
-// written complete. They are of interest already, so this only determines when they are produced, not
-// how long they are kept: see DataItemsWriteStatusInfo::HoldSiblingInterest.
+// Produce the columns of a layer that nobody but this write wants and that are not at hand yet, so that
+// the layer can be written complete.
+//
+// A column whose data is not ready and that someone else also wants (for instance GeoDmsRun, which holds
+// every item of a container it was asked for and updates them one after the other) is left to its own
+// commit, and the layer goes into the file when the last of those columns arrives; data that is ready
+// costs nothing to take along. Producing such a column here, inside the commit of the first column,
+// would prepare its whole supplier closure in one go with a lock that does not suspend
+// (PreparedDataReadLock), where its own update goes step by step and needs far less memory (#1427).
+// The interest that HoldSiblingInterest took in all columns is dropped first, so that what remains is
+// that of others.
 //
 // The data is produced through the calculation machinery (PreparedDataReadLock), NOT with
 // Actor::Update. This runs inside the commit of the column being written -- and, when that column is
@@ -3168,6 +3177,7 @@ void GdalVectSM::PrepareLayerFieldsForWriting(const TreeItem* layerHolder, Token
 		auto fieldInfoPtr = fieldIDMapping.find(fieldID);
 		return fieldInfoPtr != fieldIDMapping.end() and (fieldInfoPtr->second.isWritten or fieldInfoPtr->second.m_DataHolder.has_ptr());
 	};
+	std::vector<const AbstrDataItem*> columnsToProduce; // owned by the tree, which does not change during a write
 	for (auto column = layerHolder->WalkConstSubTree(nullptr); column; column = layerHolder->WalkConstSubTree(column))
 	{
 		if (column == self)
@@ -3176,12 +3186,29 @@ void GdalVectSM::PrepareLayerFieldsForWriting(const TreeItem* layerHolder, Token
 			continue;
 		if (not column->GetInterestCount())
 			continue; // nobody asked for this column, thus no field for it either
-
-		auto fieldID = column->GetNameID();
-		if (isWrittenOrAtHand(fieldID))
+		if (isWrittenOrAtHand(column->GetNameID()))
 			continue; // already written, or its data is at hand
 
-		auto columnDataItem = AsDataItem(column);
+		columnsToProduce.push_back(AsDataItem(column));
+	}
+	m_DataItemsStatusInfo.ReleaseSiblingInterest(layer_id);
+
+	for (auto columnDataItem : columnsToProduce)
+	{
+		auto fieldID = columnDataItem->GetNameID();
+		if (isWrittenOrAtHand(fieldID))
+			continue; // produced along with an earlier column
+		if (columnDataItem->GetInterestCount() && !IsDataReady(columnDataItem->GetCurrUltimateItem().get()))
+			continue; // someone else wants it, and its own commit brings it to the layer
+
+		WeakDataItemInterestPtr producing; // interest in this column alone, while it is produced
+		try {
+			producing = columnDataItem;
+		}
+		catch (const DmsException&) {
+			m_DataItemsStatusInfo.setInterest(layer_id, fieldID, false); // it cannot be produced: it takes no part
+			continue;
+		}
 		try {
 			explicitSuppliers.UpdateExplicitSuppliersOf(columnDataItem);
 		}
@@ -3201,6 +3228,30 @@ void GdalVectSM::PrepareLayerFieldsForWriting(const TreeItem* layerHolder, Token
 			m_DataItemsStatusInfo.setInterest(layer_id, fieldID, false);
 		}
 	}
+}
+
+// #1427: the other columns of the layer of item, the ones HoldSiblingInterest takes part in the write. A
+// column that has failed takes no part in the write (see RefreshInterest), so it is not visited: an item
+// that waits for the layer does not fail on it, as the write itself does not.
+ActorVisitState GdalWritableVectSM::VisitWrittenTogether(const TreeItem* storageHolder, const TreeItem* item, const ActorVisitor& visitor) const
+{
+	if (not (IsDataItem(item) and item->IsStorable()))
+		return AVS_Ready;
+	auto layerHolder = GetLayerHolderFromDataItem(storageHolder, item);
+	if (not layerHolder)
+		return AVS_Ready;
+	auto layerID = layerHolder->GetNameID();
+	for (auto column = storageHolder->WalkConstSubTree(nullptr); column; column = storageHolder->WalkConstSubTree(column))
+	{
+		if (column == item or not (IsDataItem(column) and column->IsStorable()) or column->WasFailed())
+			continue;
+		auto columnLayerHolder = GetLayerHolderFromDataItem(storageHolder, column);
+		if (not columnLayerHolder or columnLayerHolder->GetNameID() != layerID)
+			continue;
+		if (visitor.Visit(column) == AVS_SuspendedOrFailed)
+			return AVS_SuspendedOrFailed;
+	}
+	return AVS_Ready;
 }
 
 FileResult GdalVectSM::WriteDataItem(StorageMetaInfoPtr&& smiHolder)
@@ -3245,11 +3296,11 @@ FileResult GdalVectSM::WriteDataItem(StorageMetaInfoPtr&& smiHolder)
 
 	if (not m_DataItemsStatusInfo.LayerIsReadyForWriting(layer_id))
 	{
-		// The other columns of this layer are of interest (see HoldSiblingInterest) but nothing is waiting
-		// for them, so produce them here; the layer goes into the file in one pass and a column that is not
-		// produced would be a <null> column (issue #711). Producing a column registers its data holder, so
-		// the layer is complete right after; a commit of an already-produced column that arrives later
-		// leaves through the fieldIsWritten guard above.
+		// Produce the other columns of this layer that nobody else brings (see PrepareLayerFieldsForWriting);
+		// the layer goes into the file in one pass and a column that is not produced would be a <null> column
+		// (issue #711). Producing a column registers its data holder; a commit of an already-produced column
+		// that arrives later leaves through the fieldIsWritten guard above. When other columns are left to
+		// their own commits, the layer is written when the last of them arrives.
 		PrepareLayerFieldsForWriting(unit_item, layer_id, adi.get());
 
 		if (not m_DataItemsStatusInfo.LayerIsReadyForWriting(layer_id))

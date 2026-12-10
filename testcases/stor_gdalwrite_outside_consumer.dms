@@ -1,0 +1,32 @@
+// issue #1427: an item that waits through ExplicitSuppliers for one column of a gdalwrite.vect layer must
+// find the whole layer written, also when another column of that layer is wanted by an item outside the
+// layer.
+//
+// Since #1427, writing the first column of a layer leaves a column that someone else also wants to its
+// own update, and the layer is written when the last column is ready. Here Read waits for Export/a only,
+// while GeoDmsRun also holds Other/z, which wants Export/b. Without more, the write of a would leave b to
+// the update of Other/z, and Read would open the file before it exists. An ExplicitSupplier that a storage
+// writes together with others therefore brings those others along (AbstrStorageManager::VisitWrittenTogether).
+// nr_b_ok reads b back from the written file, so the case fails when the file is missing or b is wrong.
+//
+// REMOVE-FIRST: stor_gdalwrite_oc.parquet
+container stor_gdalwrite_outside_consumer
+{
+	parameter<string> dir := '%LocalDataDir%/GeoDmsTestcases';
+	unit<uint32> Results := range(uint32, 0, 1000);
+
+	container Export : StorageName = "=dir+'/stor_gdalwrite_oc.parquet'", StorageType = "gdalwrite.vect"
+	{
+		attribute<uint32> a (Results) := id(Results) * 2;
+		attribute<uint32> b (Results) := id(Results) * 3;
+	}
+	container Other
+	{
+		attribute<uint32> z (Results) := Export/b + 1; // wants column b from outside the layer
+	}
+	unit<uint32> Read := Results, StorageName = "=dir+'/stor_gdalwrite_oc.parquet'", StorageType = "gdal.vect", StorageReadOnly = "True", SyncMode = "None", ExplicitSuppliers = "Export/a"
+	{
+		attribute<uint32> b;
+	}
+	parameter<uint32> nr_b_ok := sum(uint32(Read/b == id(Results) * 3)), IntegrityCheck = "nr_b_ok == #Results";
+}

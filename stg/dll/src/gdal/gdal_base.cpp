@@ -1154,8 +1154,11 @@ void DataItemsWriteStatusInfo::ReleaseAllLayerInterestPtrs(TokenID layerID)
 // a sibling's supplier chain can reach either already has interest or is free to start it.
 //
 // The holders are weak -- the columns are owned by the tree, and an owning ptr from the write
-// administration back into the storage holder would be a cycle -- and live until the layer has been
-// written: ReleaseAllLayerInterestPtrs drops them together with the data holders.
+// administration back into the storage holder would be a cycle. They decide which columns go into the
+// layer; they are not what keeps the columns until the layer is written. PrepareLayerFieldsForWriting
+// drops them (ReleaseSiblingInterest) before it decides which columns to produce, and each column is
+// then kept by its data holder; ReleaseAllLayerInterestPtrs drops what is left once the layer has been
+// written.
 void DataItemsWriteStatusInfo::HoldSiblingInterest(const TreeItem* storageHolder, TokenID layerID)
 {
 	assert(IsMetaThread()); // interest may only be initiated from the meta thread; commits run there
@@ -1185,6 +1188,21 @@ void DataItemsWriteStatusInfo::HoldSiblingInterest(const TreeItem* storageHolder
 		}
 		catch (const DmsException&) {} // it cannot be produced: it takes no part, as above
 	}
+}
+
+// Drops the interest that HoldSiblingInterest took in the columns of a layer, and keeps the entry, so
+// that a later commit of a column of the same layer does not take it again before the layer is written.
+// What interest a column has left after this is that of others, who bring it to the layer by its own
+// commit (see PrepareLayerFieldsForWriting).
+void DataItemsWriteStatusInfo::ReleaseSiblingInterest(TokenID layerID)
+{
+	assert(IsMetaThread());
+
+	auto pos = m_SiblingInterest.find(layerID);
+	if (pos == m_SiblingInterest.end())
+		return;
+	auto released = std::move(pos->second); // destructed at the end of this function, outside the map
+	pos->second.clear();
 }
 
 void DataItemsWriteStatusInfo::SetLaunderedName(TokenID layerID, TokenID fieldID, TokenID launderedNameID)

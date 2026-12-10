@@ -2214,6 +2214,15 @@ ActorVisitState TreeItem::VisitSuppliers(SupplierVisitFlag svf, const ActorVisit
 			auto supplTI = debug_cast<const TreeItem*>(supplier.get()); // all configured suppliers are TreeItems; all implied suppliers are AbstrCalculators
 			if (supplTI->VisitConstVisibleSubTree(visitor) == AVS_SuspendedOrFailed)
 				return AVS_SuspendedOrFailed;
+
+			// #1427: waiting for an item that a storage writes together with others, as gdalwrite.vect
+			// writes the columns of a layer, is waiting for that write, so for the others as well. A
+			// column of a layer is otherwise written when the last column of the layer is ready, which
+			// can be after this item reads the file.
+			if (auto storageParent = supplTI->GetStorageParent(true))
+				if (auto sm = storageParent->GetStorageManager(false))
+					if (sm->VisitWrittenTogether(storageParent.get(), supplTI, visitor) == AVS_SuspendedOrFailed)
+						return AVS_SuspendedOrFailed;
 		}
 	}
 

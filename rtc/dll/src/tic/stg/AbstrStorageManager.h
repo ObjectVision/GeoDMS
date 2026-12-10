@@ -333,6 +333,12 @@ public:
 
 	TIC_CALL virtual ActorVisitState VisitSuppliers(SupplierVisitFlag svf, const ActorVisitor& visitor, const TreeItem* storageHolder, const TreeItem* self) const;
 
+	// #1427: visits the other items that this storage writes together with item, below storageHolder,
+	// such as the other columns of a layer that gdalwrite.vect writes in one go. An item that names item
+	// in its ExplicitSuppliers waits for these too (TreeItem::VisitSuppliers), so that it does not read
+	// or use the file before the write that item takes part in is done.
+	TIC_CALL virtual ActorVisitState VisitWrittenTogether(const TreeItem* storageHolder, const TreeItem* item, const ActorVisitor& visitor) const { return AVS_Ready; }
+
 	// public interface funcs only implemented in NonmappableStorageManagers
 	TIC_CALL virtual FileResult ReadDataItem(StorageMetaInfoPtr smi, AbstrDataObject* borrowedReadResultHolder, tile_id t);
 	TIC_CALL virtual FileResult WriteDataItem(StorageMetaInfoPtr&& smiHolder);

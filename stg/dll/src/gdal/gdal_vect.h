@@ -120,6 +120,7 @@ struct GdalWritableVectSM : GdalVectSM
 	bool IsWritableGDAL() const override { return true; }
 	bool IsWriteOnlyStorage() const override { return true; }
 	bool SupportsReadOperator() const override { return false; } // #587: nothing is read from a write-only storage
+	ActorVisitState VisitWrittenTogether(const TreeItem* storageHolder, const TreeItem* item, const ActorVisitor& visitor) const override; // #1427
 
 	DECL_RTTI(, StorageClass)
 };

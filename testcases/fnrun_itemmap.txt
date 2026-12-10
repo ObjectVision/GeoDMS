@@ -62,6 +62,7 @@ oper_dms_buffer.dms /all_checks
 stor_gdalgrid_attr_no_griddata.dms @statistics /checks
 stor_gdalwrite_explicit_suppliers.dms /nr_b_ok
 stor_gdalwrite_geom_name.dms /Export/shape
+stor_gdalwrite_outside_consumer.dms /nr_b_ok /Other/z
 stor_gdalwrite_sibling_dep.dms /Export/sel/y
 stor_gdalwrite_sibling_sup.dms /Export/sel/name
 stor_mmd_disablestorage_neg1.dms /store
