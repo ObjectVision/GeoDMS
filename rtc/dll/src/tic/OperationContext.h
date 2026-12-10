@@ -237,7 +237,7 @@ public:
 
 	// collectTaskImpl
 	// Prepare the task for execution: resolve locks, connect args, and ready the runnable.
-	bool collectTaskImpl(garbage_can& garbage); // the previous m_ResKeeper goes into garbage: its release runs outside cs_ThreadMessing
+	bool collectTaskImpl(); // under cs_ThreadMessing; lets go of nothing there that could be a last owner (#1418)
 
 	// releaseRunCount
 	// Release execution license and update status upon completion.

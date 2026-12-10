@@ -710,7 +710,7 @@ void OperationContext::reserveReleaseRoomForWaiter()
 ///  collectOperations that must be set to GetOperGroup() outside the cs_ThreadMessing lock by the caller
 /// </summary>
 /// <returns>
-/// a pair of context_array that contains the collected operations and garbage that must be destructed before calling GetOperGroup, but after the cs_ThreadMessing lock.
+/// the collected operations, and whether the scheduler must run again because a cancelled context ended; what the pass may hold last is in the chain of released contexts.
 /// </returns>
 //
 // The low-RAM brake asks the OS for the machine's free RAM (GlobalMemoryStatusEx, a parse of /proc/meminfo on Linux)
@@ -733,10 +733,10 @@ static bool IsLowOnFreeRAMRateLimited()
 }
 
 // Collect and activate OperationContexts in the current phase until RAM pressure
-// or queue exhaustion. Returns the list of activated contexts (as weak_ptrs)
-// and a garbage_can for post-lock destruction.
+// or queue exhaustion. Returns the list of activated contexts (as weak_ptrs). What this pass may hold
+// last goes to the chain of released contexts, so an unwind out of it destroys nothing under the lock (#1418).
 //
-auto collectOperationContexts() -> std::tuple<context_array, garbage_can, bool>
+auto collectOperationContexts() -> std::tuple<context_array, bool>
 {
 	assert(!cs_ThreadMessing.try_lock());
 
@@ -746,7 +746,6 @@ auto collectOperationContexts() -> std::tuple<context_array, garbage_can, bool>
 #endif
 
 	context_array results;
-	garbage_can activationGarbage; // what collectTaskImpl hands back
 	bool mustStartAgain = false; // a cancelled context has ended, after which the scheduler runs again
 
 	// Queue the waiters whose last supplier is done. scheduleRunnableTask allocates; a refusal leaves the
@@ -829,9 +828,10 @@ auto collectOperationContexts() -> std::tuple<context_array, garbage_can, bool>
 				assert(operContext->m_Status < task_status::activated);
 				assert(operContext->m_TaskFunc);
 
-				// activate and collect task
-				if (operContext->collectTaskImpl(activationGarbage))
-					results.emplace_back(operContext);
+				// activate and collect task; the allocation comes first, so a refused one leaves the context scheduled
+				results.emplace_back(operContext);
+				if (!operContext->collectTaskImpl())
+					results.pop_back();
 				assert(s_NrActivatedOrRunningOperations[nextPhaseNumber] >= 0);
 			}
 		}
@@ -855,7 +855,7 @@ auto collectOperationContexts() -> std::tuple<context_array, garbage_can, bool>
 
 	}
 exit:
-	return { std::move(results), std::move(activationGarbage), mustStartAgain };
+	return { std::move(results), mustStartAgain };
 }
 
 // After cs_ThreadMessing: end the waiters whose supplier failed, empty the release bin of a context that reached
@@ -933,10 +933,8 @@ auto CollectOperationContextsImpl() -> context_array
 	context_array activatedOperationContextArray;
 	bool mustStartAgain = false;
 	{
-		garbage_can receivedGarbage;
-
 		leveled_std_section::scoped_lock lock(cs_ThreadMessing);
-		std::tie(activatedOperationContextArray, receivedGarbage, mustStartAgain) = collectOperationContexts();
+		std::tie(activatedOperationContextArray, mustStartAgain) = collectOperationContexts();
 	}
 	ProcessReleasedContexts();
 	if (mustStartAgain)
@@ -1023,8 +1021,9 @@ void OperationContex_setActivated(OperationContext* self)
 	CheckNumberOfRunningOCConsistency();
 #endif
 
+	auto& nrActivatedOrRunning = s_NrActivatedOrRunningOperations[self->m_PhaseNumber]; // may allocate: before the status changes
 	self->m_Status = task_status::activated;
-	++s_NrActivatedOrRunningOperations[self->m_PhaseNumber];
+	++nrActivatedOrRunning;
 
 	assert(IsActiveOrRunning(self->m_Status));
 
@@ -1409,18 +1408,15 @@ task_status OperationContext::GetStatus() const
 
 // Try to collect task payload and transition to 'activated'.
 // Adds to s_RadioActives for potential inline/stealing.
-bool OperationContext::collectTaskImpl(garbage_can& garbage)
+// This runs under cs_ThreadMessing, so it lets go of nothing that could be a last owner: dropping an interest can
+// run StopInterest, which takes per-item ItemRegister locks (the Debug lock-level checker refused that, csv_with_euro
+// and Write_tiff_pal, 2026-09-05), and a context that dies ends its waiters. A keeper of the result from an earlier
+// activation is kept rather than replaced, and the one allocation comes before the status changes, so a refused
+// allocation leaves the context as it was and its unwind lets go of nothing here (#1418).
+bool OperationContext::collectTaskImpl()
 {
 	assert(!cs_ThreadMessing.try_lock());
-
-	auto res = GetResult();
-	assert(res);
-	SharedTreeItemInterestPtr resKeeper; // std-based: the result is a (make_shared'd) TreeItem; an intrusive Actor interest ptr here would double-manage it
-	resKeeper = GetResult()->GetInterestPtrOrNull();
-
-	if (!resKeeper)
-		return false;
-
+	assert(GetResult());
 	assert(s_NrActivatedOrRunningOperations[m_PhaseNumber] >= 0);
 	assert(m_Status < task_status::activated);
 	assert(m_TaskFunc);
@@ -1429,36 +1425,35 @@ bool OperationContext::collectTaskImpl(garbage_can& garbage)
 		return false;
 
 	assert(!IsActiveOrRunning(m_Status));
-	assert(s_NrActivatedOrRunningOperations[m_PhaseNumber] >= 0);
-
-	OperationContex_setActivated(this);
-
-	// The previous keeper, if any, must not die here: dropping an interest can run StopInterest,
-	// which takes per-item ItemRegister locks, and this runs under the global cs_ThreadMessing
-	// (the Debug lock-level checker refused exactly that, csv_with_euro and Write_tiff_pal, 2026-09-05).
-	if (m_ResKeeper)
-		garbage |= std::move(m_ResKeeper);
-	m_ResKeeper = std::move(resKeeper);
 
 	// Only the stealing paths (FindAndLicenceOnePriorityTasks) pop from s_RadioActives, and a context the pool
 	// runs through selfCaller never passes them, so its entry stayed, pinning the context's allocation, and
 	// when it belonged to a blocked phase and stood at the front, the phase fence stopped all stealing behind
 	// it although it could no longer run. Trim the front here: an entry that
 	// expired or is no longer 'activated' can not be licensed anyway (getUniqueLicenseToRun); a context put
-	// back to 'scheduled' is pushed again when it is collected again. A context that may be the last owner
-	// dies in the caller's garbage, outside cs_ThreadMessing.
+	// back to 'scheduled' is pushed again when it is collected again. An entry that may hold the last owner
+	// goes to the chain of released contexts, which lets go of it after the lock.
 	while (!s_RadioActives.empty())
 	{
 		auto frontSPtr = s_RadioActives.front().lock();
 		if (frontSPtr && frontSPtr->getStatus() == task_status::activated)
 			break;
-		s_RadioActives.pop_front();
 		if (frontSPtr)
-			garbage |= std::move(frontSPtr);
+			noteReleasedContext(frontSPtr);
+		s_RadioActives.pop_front();
 	}
 
-	std::weak_ptr<OperationContext> selfWptr = shared_from_this();
-	s_RadioActives.emplace_back(selfWptr);
+	s_RadioActives.emplace_back(weak_from_this());
+	if (!m_ResKeeper)
+	{
+		m_ResKeeper = GetResult()->GetInterestPtrOrNull(); // std-based: the result is a (make_shared'd) TreeItem; an intrusive Actor interest ptr here would double-manage it
+		if (!m_ResKeeper)
+		{
+			s_RadioActives.pop_back();
+			return false;
+		}
+	}
+	OperationContex_setActivated(this);
 	return true;
 }
 
@@ -3209,7 +3204,6 @@ task_status OperationContext::Join()
 		}
 
 
-		garbage_can joinGarbage; // declared before the lock: what collectTaskImpl hands back must die outside it
 		leveled_std_section::unique_lock lock(cs_ThreadMessing);
 		if (m_Status > task_status::running)
 			break;
@@ -3233,7 +3227,7 @@ task_status OperationContext::Join()
 			// the meta thread under a SuspendTrigger blocker, as when an IntegrityCheck or a read lock
 			// waits for data. GeoDmsRun 20.27.0 hung there on the meta thread while this was for workers
 			// only (#1329). Only within the phase being activated, as collectOperationContexts would do.
-			if (SuspendTrigger::BlockerBase::IsBlocked() && m_PhaseNumber == s_CurrActivePhaseNumber && collectTaskImpl(joinGarbage))
+			if (SuspendTrigger::BlockerBase::IsBlocked() && m_PhaseNumber == s_CurrActivePhaseNumber && collectTaskImpl())
 				continue;
 		}
 		// without suppliers, a waiter is waiting for the next pass of the scheduler to queue it (noteWaiterToSchedule)
