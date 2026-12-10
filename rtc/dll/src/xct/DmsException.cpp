@@ -405,10 +405,22 @@ namespace { // local defs
 		throwInternalErrorD(type, mgFormat2string<Args...>(format, std::forward<Args>(args)...).c_str());
 	}
 
+	// #1418: in a Debug build the assert(0) of the throwers below ends the process before the
+	// exception takes its text anywhere, so a headless run logged only "Assertion failed: 0" with
+	// the line of the thrower. Report what failed and where first, on stderr and in every open log.
+	void reportInternalError(CharPtr type, CharPtr msg, CharPtr sourceFile, int line)
+	{
+#if !defined(NDEBUG)
+		DBG_WriteFatalLine(mySSPrintF("{}: {}, file {}, line {}", type, msg, sourceFile, line).c_str());
+		DBG_FlushLogs();
+#endif
+	}
+
 } // end anonymous namespace
 
 [[noreturn]] RTC_CALL void throwIllegalAbstract(CharPtr sourceFile, int line, const Object* obj, CharPtr method)
 {
+	reportInternalError("Illegal Abstract", method, sourceFile, line);
 	assert(0);
 	throwInternalError(std::make_shared<ErrMsg>(
 		mgFormat2SharedStr("Illegal Abstract {} called.\n{}", method, ErrLoc(sourceFile, line, true)), obj));
@@ -416,6 +428,7 @@ namespace { // local defs
 
 [[noreturn]] RTC_CALL void throwIllegalAbstract(CharPtr sourceFile, int line, CharPtr method)
 {
+	reportInternalError("Illegal Abstract", method, sourceFile, line);
 	assert(0);
 	throwInternalErrorF("Illegal Abstract", "{} called.\n{}", method, ErrLoc(sourceFile, line, true));
 }
@@ -427,12 +440,14 @@ namespace { // local defs
 
 [[noreturn]] RTC_CALL void  throwPreconditionFailed(CharPtr sourceFile, int line, CharPtr msg)
 {
+	reportInternalError("Precondition Exception", msg, sourceFile, line);
 	assert(0);
 	throwInternalErrorF("Precondition Exception", "{}\n{}", msg, ErrLoc(sourceFile, line, true));
 }
 
 [[noreturn]] RTC_CALL void throwCheckFailed(CharPtr sourceFile, int line, CharPtr msg)
 {
+	reportInternalError("Check Failed", msg, sourceFile, line);
 	assert(0);
 	throwInternalErrorF("Check Failed", "{}\n{}", msg, ErrLoc(sourceFile, line, true));
 }
