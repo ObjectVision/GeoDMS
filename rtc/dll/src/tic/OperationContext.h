@@ -247,6 +247,9 @@ public:
 	// Decouple heavy resources (locks/interests) for cleanup based on terminal status. Requires
 	// cs_ThreadMessing and allocates nothing: it fills m_ReleaseBin, whose room was made beforehand (#1418).
 	separated_resources separateResources(task_status status);
+	// The same, leaving the holders in m_ReleaseBin; returns whether a final state was reached. For a caller
+	// that puts this context in the chain of released contexts, which empties the bin after the lock.
+	bool separateResourcesInPlace(task_status status);
 
 	// connectArgs
 	// Resolve supplier interests and build argument set for operator execution.
@@ -392,6 +395,15 @@ public:
 	void reserveReleaseRoomForHolders();
 	void reserveReleaseRoomForSupplier();
 	void reserveReleaseRoomForWaiter();
+
+	// What the scheduler still has to do for this context after a supplier ended, noted under cs_ThreadMessing
+	// without allocating: the context goes into a chain that runs through m_NextFollowUp. The scheduler
+	// queues a waiter whose last supplier is done in its next pass, and ends a waiter whose supplier failed
+	// after the lock, in ordinary code instead of in a destructor (#1418).
+	enum class follow_up : UInt8 { none, schedule, end_after_supplier_failed, release };
+	follow_up             m_FollowUp = follow_up::none; // none when this context is in no chain
+	OperationContextSPtr  m_NextFollowUp;
+	SharedTreeItem        m_FailedSupplierResult;       // for end_after_supplier_failed; null when the supplier was cancelled
 
 	// Keep the argument suppliers of-interest -- and their result data ready -- for this OC's whole
 	// lifetime. Introduced in df732ab7 for the item writer, whose hand-collected arg futures were

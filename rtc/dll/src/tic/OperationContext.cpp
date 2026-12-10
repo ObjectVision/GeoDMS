@@ -197,6 +197,45 @@ static std::map<phase_number, RunningOperationsCounter> s_NrActivatedOrRunningOp
 static phase_number s_CurrActivePhaseNumber = 0;
 static UInt32 s_CurrFinishedCount = 0;
 
+// A first-in first-out chain of contexts through their m_NextFollowUp, protected by cs_ThreadMessing. Adding and
+// taking only move shared_ptrs into empty ones, so neither allocates nor destroys a context: separateResources
+// adds to it under the lock inside the noexcept onEnd (#1418). The chains are globals, which no unwinding
+// destroys; tg_maintainer empties them.
+struct follow_up_chain
+{
+	OperationContextSPtr m_Head;
+	OperationContext*    m_Tail = nullptr;
+
+	bool empty() const noexcept { return !m_Head; }
+	OperationContext* front() const noexcept { return m_Head.get(); }
+
+	void push_back(OperationContextSPtr oc) noexcept
+	{
+		assert(oc && !oc->m_NextFollowUp);
+		auto raw = oc.get();
+		if (m_Tail)
+			m_Tail->m_NextFollowUp = std::move(oc);
+		else
+			m_Head = std::move(oc);
+		m_Tail = raw;
+	}
+	OperationContextSPtr pop_front() noexcept
+	{
+		auto oc = std::move(m_Head);
+		if (oc)
+		{
+			m_Head = std::move(oc->m_NextFollowUp);
+			if (!m_Head)
+				m_Tail = nullptr;
+		}
+		return oc;
+	}
+};
+
+static follow_up_chain s_WaitersToSchedule; // waiters whose last supplier is done; collectOperationContexts queues them
+static follow_up_chain s_ReleasedContexts;  // what ProcessReleasedContexts handles after the lock
+static void ProcessReleasedContexts() noexcept;
+
 static std::atomic<UInt32> s_NrWaitingJoins = 0;
 UInt32 GetCurrFinishedCount()
 {
@@ -336,7 +375,15 @@ TIC_CALL tg_maintainer::~tg_maintainer()
 
 		assert(s_ScheduledContextsMap.empty());
 		assert(s_RadioActives.empty());
+
+		// the waiters that were still to be queued are only let go of, after the lock
+		while (auto waiter = s_WaitersToSchedule.pop_front())
+		{
+			waiter->m_FollowUp = OperationContext::follow_up::release;
+			s_ReleasedContexts.push_back(std::move(waiter));
+		}
 	}
+	ProcessReleasedContexts();
 
 	GetPortableTaskGroup().cancel();
 	GetPortableTaskGroup().wait();
@@ -487,29 +534,55 @@ void scheduleRunnableTask(OperationContext* self)
 //
 // *****************************************************************************
 
-// What a waiter does after cs_ThreadMessing is released when its supplier ended in a failure or was
-// cancelled: it fails with the failure of the supplier's result, or is cancelled when supplResult is null.
-// A named type, so that connect can make room for it in the supplier's release bin (#1418).
-struct EndAfterSupplierFailed
+// Note that a waiter whose last supplier is done must be queued: collectOperationContexts does that in its
+// next pass, where a refused allocation is an ordinary failure, instead of here under the noexcept onEnd (#1418).
+static void noteWaiterToSchedule(OperationContext* waiter) noexcept
 {
-	OperationContextWPtr self;
-	SharedTreeItem       supplResult;
-
-	void operator ()() const
+	assert(!cs_ThreadMessing.try_lock());
+	if (waiter->m_FollowUp != OperationContext::follow_up::none)
 	{
-		if (auto selfSPtr = self.lock())
-		{
-			if (supplResult)
-			{
-				selfSPtr->GetResult()->Fail(supplResult.get());
-				selfSPtr->OnEnd(task_status::exception);
-			}
-			else
-				selfSPtr->OnEnd(task_status::cancelled);
-		}
+		// a failed supplier ends it, which outranks queueing it; a context released after the lock was queued already
+		assert(waiter->m_FollowUp == OperationContext::follow_up::end_after_supplier_failed);
+		return;
 	}
-};
-using EndAfterSupplierFailedOnRelease = movable_scoped_exit<EndAfterSupplierFailed>;
+	waiter->m_FollowUp = OperationContext::follow_up::schedule;
+	s_WaitersToSchedule.push_back(waiter->shared_from_this());
+}
+
+// Note that a waiter must end because its supplier failed, with the failure of supplResult, or was cancelled
+// when supplResult is null. ProcessReleasedContexts ends it after the lock; the first failure noted wins.
+static void noteWaiterToEnd(OperationContext* waiter, SharedTreeItem supplResult) noexcept
+{
+	assert(!cs_ThreadMessing.try_lock());
+	switch (waiter->m_FollowUp)
+	{
+	case OperationContext::follow_up::none:
+		break;
+	case OperationContext::follow_up::end_after_supplier_failed:
+		return;
+	case OperationContext::follow_up::schedule:
+		assert(false); // a waiter to schedule has no supplier left to fail
+		return;
+	case OperationContext::follow_up::release: // already in the chain of released contexts
+		waiter->m_FollowUp = OperationContext::follow_up::end_after_supplier_failed;
+		waiter->m_FailedSupplierResult = std::move(supplResult);
+		return;
+	}
+	waiter->m_FollowUp = OperationContext::follow_up::end_after_supplier_failed;
+	waiter->m_FailedSupplierResult = std::move(supplResult);
+	s_ReleasedContexts.push_back(waiter->shared_from_this());
+}
+
+// Keep a context alive until after the lock, where ProcessReleasedContexts lets go of it and empties its release
+// bin if it reached a final state; a context that is in a chain already is kept alive by that chain.
+static void noteReleasedContext(const OperationContextSPtr& oc) noexcept
+{
+	assert(!cs_ThreadMessing.try_lock());
+	if (oc->m_FollowUp != OperationContext::follow_up::none)
+		return;
+	oc->m_FollowUp = OperationContext::follow_up::release;
+	s_ReleasedContexts.push_back(oc);
+}
 
 // Disconnect specific supplier and handle state transitions based on supplier status.
 void OperationContext::disconnect_supplier(OperationContext* supplier, garbage_can& garbage)
@@ -553,24 +626,18 @@ void OperationContext::disconnect_supplier(OperationContext* supplier, garbage_c
 			break;
 
 		if (m_Status == task_status::waiting_for_suppliers)
-		{
-			// the one allocation left in separateResources: queueing a waiter whose last supplier is done,
-			// on the done path only; the failure path of #1418 does not come here
-			AllocationsAllowed queueingTheWaiter;
-			scheduleRunnableTask(this);
-		}
-		assert(m_Status != task_status::waiting_for_suppliers);
+			noteWaiterToSchedule(this);
 		break;
 
 	case task_status::exception:
 	{
 		SharedTreeItem supplResult = supplier->GetResult();
 		if (supplResult)
-			garbage |= EndAfterSupplierFailedOnRelease(EndAfterSupplierFailed{ weak_from_this(), std::move(supplResult) });
+			noteWaiterToEnd(this, std::move(supplResult));
 		break;
 	}
 	case task_status::cancelled:
-		garbage |= EndAfterSupplierFailedOnRelease(EndAfterSupplierFailed{ weak_from_this(), {} });
+		noteWaiterToEnd(this, {});
 		break;
 
 	default:
@@ -632,12 +699,11 @@ void OperationContext::reserveReleaseRoomForSupplier()
 	m_ReleaseBin.reserve<SupplierSet::node_type>(1);
 }
 
-// Room in m_ReleaseBin for a waiter of this context: the waiter itself, the reference to this context that
-// the waiter's set of suppliers held, and what the waiter does after the lock when this context failed.
+// Room in m_ReleaseBin for a waiter of this context: the waiter itself, and the reference to this context
+// that the waiter's set of suppliers held.
 void OperationContext::reserveReleaseRoomForWaiter()
 {
 	m_ReleaseBin.reserve<OperationContextSPtr>(2);
-	m_ReleaseBin.reserve<EndAfterSupplierFailedOnRelease>(1);
 }
 
 /// <summary>
@@ -680,8 +746,20 @@ auto collectOperationContexts() -> std::tuple<context_array, garbage_can, bool>
 #endif
 
 	context_array results;
-	garbage_can cancelGarbage;
+	garbage_can activationGarbage; // what collectTaskImpl hands back
 	bool mustStartAgain = false; // a cancelled context has ended, after which the scheduler runs again
+
+	// Queue the waiters whose last supplier is done. scheduleRunnableTask allocates; a refusal leaves the
+	// waiter at the front of the chain for the next pass, and a waiter only leaves the chain once it is queued.
+	while (auto waiter = s_WaitersToSchedule.front())
+	{
+		assert(waiter->m_FollowUp == OperationContext::follow_up::schedule);
+		if (waiter->getStatus() == task_status::waiting_for_suppliers && waiter->m_Suppliers.empty())
+			scheduleRunnableTask(waiter);
+		auto waiterSPtr = s_WaitersToSchedule.pop_front();
+		waiterSPtr->m_FollowUp = OperationContext::follow_up::release; // the chain may be its last owner: let go after the lock
+		s_ReleasedContexts.push_back(std::move(waiterSPtr));
+	}
 
 	while (!s_ScheduledContextsMap.empty())
 	{
@@ -733,7 +811,7 @@ auto collectOperationContexts() -> std::tuple<context_array, garbage_can, bool>
 			if (!operContext)
 				continue;
 
-			cancelGarbage |= operContext->shared_from_this(); // copy shared_ptr into container for destruction consideration outside current critical section
+			noteReleasedContext(operContext); // this pass may drop its last owner: let go of it after the lock
 			assert(operContext->m_Status >= task_status::scheduled);
 			assert(s_CurrBlockedPhaseNumber == 0 || s_CurrBlockedPhaseNumber >= s_CurrActivePhaseNumber);
 			assert(operContext->m_PhaseNumber == s_CurrActivePhaseNumber);
@@ -743,9 +821,8 @@ auto collectOperationContexts() -> std::tuple<context_array, garbage_can, bool>
 				if (isCancelling || SessionData::IsCurrCancelling())
 				{
 					isCancelling = true;
-					auto separated = operContext->separateResources(task_status::cancelled);
-					mustStartAgain |= separated.wasSeparated;
-					cancelGarbage |= std::move(separated.garbage);
+					// its holders stay in its release bin, which the chain of released contexts empties after the lock
+					mustStartAgain |= operContext->separateResourcesInPlace(task_status::cancelled);
 					continue;
 				}
 
@@ -753,7 +830,7 @@ auto collectOperationContexts() -> std::tuple<context_array, garbage_can, bool>
 				assert(operContext->m_TaskFunc);
 
 				// activate and collect task
-				if (operContext->collectTaskImpl(cancelGarbage))
+				if (operContext->collectTaskImpl(activationGarbage))
 					results.emplace_back(operContext);
 				assert(s_NrActivatedOrRunningOperations[nextPhaseNumber] >= 0);
 			}
@@ -778,7 +855,75 @@ auto collectOperationContexts() -> std::tuple<context_array, garbage_can, bool>
 
 	}
 exit:
-	return { std::move(results), std::move(cancelGarbage), mustStartAgain };
+	return { std::move(results), std::move(activationGarbage), mustStartAgain };
+}
+
+// After cs_ThreadMessing: end the waiters whose supplier failed, empty the release bin of a context that reached
+// its final state in place, and let go of the contexts that the chain kept alive. This is ordinary code, not a
+// destructor, so it does not run while the stack unwinds (#1418). A refused allocation while ending a waiter puts
+// it back in the chain for the next pass, as StartOperationContextsAfterEnd leaves the queue. An OnEnd or a destructor
+// here starts the scheduler again; on this thread that pass leaves the chain to the loop below.
+static void ProcessReleasedContexts() noexcept
+{
+	static thread_local bool s_IsProcessing = false;
+	if (s_IsProcessing)
+		return;
+	s_IsProcessing = true;
+
+	while (true)
+	{
+		OperationContextSPtr oc;
+		OperationContext::follow_up whatToDo = OperationContext::follow_up::none;
+		SharedTreeItem supplResult;
+		garbage_can releaseBin;
+		try {
+			leveled_std_section::scoped_lock lock(cs_ThreadMessing);
+			oc = s_ReleasedContexts.pop_front();
+			if (!oc)
+				break;
+			whatToDo = oc->m_FollowUp;
+			oc->m_FollowUp = OperationContext::follow_up::none;
+			supplResult = std::move(oc->m_FailedSupplierResult);
+			if (oc->getStatus() >= task_status::cancelled)
+				releaseBin = std::move(oc->m_ReleaseBin); // its room is no longer needed once it ended
+		}
+		catch (...)
+		{
+			DBG_ReportBoundaryException("ProcessReleasedContexts: taking the next context");
+			break;
+		}
+		releaseBin.clear();
+
+		if (whatToDo == OperationContext::follow_up::end_after_supplier_failed)
+		{
+			try {
+				if (supplResult)
+				{
+					oc->GetResult()->Fail(supplResult.get());
+					oc->OnEnd(task_status::exception);
+				}
+				else
+					oc->OnEnd(task_status::cancelled);
+			}
+			catch (...)
+			{
+				DBG_ReportBoundaryException("ProcessReleasedContexts: ending a waiter whose supplier failed");
+				try {
+					leveled_std_section::scoped_lock lock(cs_ThreadMessing);
+					if (oc->m_FollowUp == OperationContext::follow_up::none)
+					{
+						oc->m_FollowUp = whatToDo;
+						oc->m_FailedSupplierResult = std::move(supplResult);
+						s_ReleasedContexts.push_back(std::move(oc)); // at the back: the others are not held up by it
+					}
+				}
+				catch (...) {}
+				break;
+			}
+		}
+		oc.reset(); // may be the last owner: ~OperationContext ends it and starts the scheduler, which leaves the chain to this loop
+	}
+	s_IsProcessing = false;
 }
 
 // Collect activated contexts (under lock) and return by value.
@@ -793,6 +938,7 @@ auto CollectOperationContextsImpl() -> context_array
 		leveled_std_section::scoped_lock lock(cs_ThreadMessing);
 		std::tie(activatedOperationContextArray, receivedGarbage, mustStartAgain) = collectOperationContexts();
 	}
+	ProcessReleasedContexts();
 	if (mustStartAgain)
 		StartOperationContexts(); // after the lock and the garbage, as for every other end of a context (#1418)
 	return activatedOperationContextArray;
@@ -2180,11 +2326,18 @@ void OperationContext::releaseRunCount(task_status status)
 // the context half ended (#1418). The holders therefore go into m_ReleaseBin, whose room was made beforehand.
 separated_resources OperationContext::separateResources(task_status status)
 {
+	if (!separateResourcesInPlace(status))
+		return {};
+	return { std::move(m_ReleaseBin), true };
+}
+
+bool OperationContext::separateResourcesInPlace(task_status status)
+{
 	assert(cs_ThreadMessing.IsHeldByAnyThread());
 
 	assert(status >= task_status::cancelled); // new status must be a final status
 	if (m_Status >= task_status::cancelled) // don't change an already established final status
-		return {};
+		return false;
 
 	{
 		NoAllocationRegion noAllocation;
@@ -2265,8 +2418,7 @@ separated_resources OperationContext::separateResources(task_status status)
 	MemoryLedger_Release(this); // the running charge is done; the retained one lives on the item; its sample report catches a refusal
 
 	NoAllocationRegion noAllocation;
-	separated_resources result{ std::move(m_ReleaseBin), true };
-	garbage_can& releaseBin = result.garbage;
+	garbage_can& releaseBin = m_ReleaseBin;
 	if (!m_Suppliers.empty())
 	{
 		assert(status != task_status::done);
@@ -2308,7 +2460,7 @@ separated_resources OperationContext::separateResources(task_status status)
 	assert(!m_FuncDC);
 
 	disconnect_waiters(releaseBin);
-	return result;
+	return true;
 }
 
 // Attempt cancellation if no interest remains (or forced). Returns true if cancelled.
@@ -3084,7 +3236,8 @@ task_status OperationContext::Join()
 			if (SuspendTrigger::BlockerBase::IsBlocked() && m_PhaseNumber == s_CurrActivePhaseNumber && collectTaskImpl(joinGarbage))
 				continue;
 		}
-		if (m_Status == task_status::waiting_for_suppliers)
+		// without suppliers, a waiter is waiting for the next pass of the scheduler to queue it (noteWaiterToSchedule)
+		if (m_Status == task_status::waiting_for_suppliers && !m_Suppliers.empty())
 		{
 			UInt32 recursionCount = 0;
 			// find first context without suppliers and wait for that one
