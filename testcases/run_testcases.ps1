@@ -59,6 +59,10 @@
 # <OutDir>\LocalData, so that batteries run with different OutDirs at the same time neither read
 # nor overwrite each other's files.
 #
+# A case with a line '// REMOVE-FIRST: <file name>' in its .dms has that file removed from
+# <OutDir>\LocalData\GeoDmsTestcases before it runs, so that a file of an earlier round cannot make it
+# pass without doing what it tests (#1426). Only a file name is taken, no folder.
+#
 # A case with a line '// RESTRICTED-MODE: <what it shows>' in its .dms runs in restricted mode
 # (#1356): with GEODMS_RestrictedMode=1 and GEODMS_directories_ExportDir=<OutDir>\Export, so that it
 # may write only in <OutDir>\LocalData and in that export folder, and runs no command line. Every
@@ -129,6 +133,7 @@ if (Test-Path $uncheckedFile) {
 }
 $expectPattern = '^\s*//\s*EXPECT-FAILURE:(.*)$'        # a line of a case's .dms, in this case
 $restrictedPattern = '^\s*//\s*RESTRICTED-MODE:'         # a line of a case's .dms that runs it in restricted mode
+$removeFirstPattern = '^\s*//\s*REMOVE-FIRST:(.*)$'      # a line of a case's .dms that names a file to remove before it runs
 $errorPattern  = '^(Failure:|Last ErrMsg:|\[E\])'       # a line of its output that starts a message
 $msgEndPattern = '^(\[|\s*Context:|Update \[\[)'         # a line that ends the lines continuing a message
 $caughtMarker  = 'Caught at Main:'                       # what GeoDmsRun's exception translator writes before an error
@@ -170,6 +175,11 @@ try {
         foreach ($l in [IO.File]::ReadAllLines($cfg.FullName, $utf8)) {
             if ($l -cmatch $expectPattern) { $expects += $Matches[1].Trim() }
             elseif ($l -cmatch $restrictedPattern) { $restricted = $true }
+            elseif ($l -cmatch $removeFirstPattern) {
+                # a file of an earlier round that would let the case pass without doing what it tests (#1426)
+                $f = $Matches[1].Trim()
+                if ($f -and $f -notmatch '[\\/]|\.\.') { Remove-Item -LiteralPath (Join-Path $localDataDir "GeoDmsTestcases\$f") -ErrorAction SilentlyContinue }
+            }
         }
         if ($restricted) {
             $env:GEODMS_RestrictedMode = '1'

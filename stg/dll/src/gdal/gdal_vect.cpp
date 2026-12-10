@@ -48,9 +48,12 @@
 #include "TreeItemProps.h"
 #include "UnitClass.h"
 #include "utl/Instantiate.h" // INSTANTIATE_NUM_ORG: the writers of ReadDataItemsAtOnce
+#include "act/ActorVisitor.h" // #1426: the ExplicitSuppliers of a column that is written with its layer
 
 #include <algorithm>
 #include <functional>
+#include <map>
+#include <set>
 
 #include "Projection.h"
 
@@ -3060,6 +3063,86 @@ void GdalVectSM::WriteLayer(TokenID layer_id, const GdalMetaInfo& gmi)
 	m_DataItemsStatusInfo.m_continueWrite = true;
 }
 
+namespace {
+
+	bool IsDoneOrPassor(const Actor* a)
+	{
+		return a->IsPassor() || a->m_State.GetProgress() >= ProgressState::Committed;
+	}
+
+	// #1426: the calculation machinery that produces a missing column (PreparedDataReadLock) does not
+	// update ExplicitSuppliers; only the actor path does (Actor::UpdateSuppliers, SupplierVisitFlag::Update).
+	// An item that waits through them for an export or a command, such as the read-back of a file
+	// that another gdalwrite.vect container writes, would then be read before that file exists, and the
+	// column that uses it would be left out of the layer. So before a column is produced, the
+	// ExplicitSuppliers in its supplier closure are updated through the actor path, except those whose
+	// update would re-enter an item that is in the middle of an update on this call stack (#1229).
+	struct ExplicitSupplierUpdater
+	{
+		// Would the actor update of x reach an item in a transient state, which is the column being
+		// written or an item whose update led here? Then Actor::Update would re-enter that item.
+		bool ReachesBusyItem(const Actor* x)
+		{
+			if (x->m_State.IsInTrans())
+				return true;
+			if (IsDoneOrPassor(x))
+				return false;
+			auto pos = m_ReachesBusy.find(x);
+			if (pos != m_ReachesBusy.end())
+			{
+				if (pos->second != Reach::Visiting)
+					return pos->second == Reach::Busy;
+				++m_VisitingHits; // a cycle back to an item still being visited: its answer is not known yet
+				return false;
+			}
+			m_ReachesBusy.emplace(x, Reach::Visiting);
+			auto visitingHitsBefore = m_VisitingHits;
+			bool reachesBusy = VisitSupplBoolImpl(x, SupplierVisitFlag::Update,
+				[this](const Actor* supplier) { return !ReachesBusyItem(supplier); }
+			) == AVS_SuspendedOrFailed;
+			if (reachesBusy)
+				m_ReachesBusy[x] = Reach::Busy; // reaching a busy item through one path settles it
+			else if (m_VisitingHits == visitingHitsBefore)
+				m_ReachesBusy[x] = Reach::Clear;
+			else
+				m_ReachesBusy.erase(x); // the answer depended on an item still being visited: ask again when needed
+			return reachesBusy;
+		}
+
+		// Update the ExplicitSuppliers in the supplier closure of x. The walk stops at items that are
+		// updated already, whose ExplicitSuppliers were taken care of then, and at items in the middle of an update.
+		void UpdateExplicitSuppliersOf(const Actor* x)
+		{
+			if (x->m_State.IsInTrans() || IsDoneOrPassor(x))
+				return;
+			if (!m_Walked.insert(x).second)
+				return;
+			VisitSupplProcImpl(x, SupplierVisitFlag::ExplicitSuppliers, // the configured suppliers and, of a container, its sub-items
+				[this](const Actor* supplier)
+				{
+					if (IsDoneOrPassor(supplier) || ReachesBusyItem(supplier))
+						return; // a cycle through an item on this call stack: the column is produced without it, as before
+					try {
+						supplier->CertainUpdate("gdalwrite.vect, the ExplicitSuppliers of a column that is written with its layer");
+					}
+					catch (const DmsException&) {
+						// the failure stays recorded on the supplier, and producing the column reports what it causes
+					}
+				}
+			);
+			VisitSupplProcImpl(x, SupplierVisitFlag::Update & ~SupplierVisitFlag::ExplicitSuppliers,
+				[this](const Actor* supplier) { UpdateExplicitSuppliersOf(supplier); }
+			);
+		}
+
+		enum class Reach { Visiting, Clear, Busy };
+		std::map<const Actor*, Reach> m_ReachesBusy;
+		UInt32 m_VisitingHits = 0;
+		std::set<const Actor*> m_Walked;
+	};
+
+} // anonymous namespace
+
 // Produce the columns of a layer that are of interest but not at hand yet, so that the layer can be
 // written complete. They are of interest already, so this only determines when they are produced, not
 // how long they are kept: see DataItemsWriteStatusInfo::HoldSiblingInterest.
@@ -3069,15 +3152,22 @@ void GdalVectSM::WriteLayer(TokenID layer_id, const GdalMetaInfo& gmi)
 // a supplier of the item being demanded, inside the commit of that item too -- and a sibling's own
 // commit path then re-enters an item that is still midway its commit higher on this call stack:
 // "Cannot start ValidationAndCommit while doing ValidationAndCommit" (issue #1229). The DATA of
-// everything a calculation can reach is at hand or freely computable, so producing it stays clear of
-// the actor transient states; the produced data is registered here and goes into the file when the
+// everything a calculation can reach is at hand or computable, so producing it stays clear of the
+// actor transient states; the produced data is registered here and goes into the file when the
 // layer is written, so the sibling's own commit has nothing left to store (see the fieldIsWritten
-// guard in WriteDataItem).
+// guard in WriteDataItem). What a calculation cannot do is honour ExplicitSuppliers; those are
+// updated through the actor path first (ExplicitSupplierUpdater, #1426).
 void GdalVectSM::PrepareLayerFieldsForWriting(const TreeItem* layerHolder, TokenID layer_id, const AbstrDataItem* self) const
 {
 	assert(IsMetaThread());
 
+	ExplicitSupplierUpdater explicitSuppliers; // one walk for all columns: their supplier closures overlap
 	auto& fieldIDMapping = m_DataItemsStatusInfo.m_LayerAndFieldIDMapping[layer_id];
+	auto isWrittenOrAtHand = [&fieldIDMapping](TokenID fieldID)
+	{
+		auto fieldInfoPtr = fieldIDMapping.find(fieldID);
+		return fieldInfoPtr != fieldIDMapping.end() and (fieldInfoPtr->second.isWritten or fieldInfoPtr->second.m_DataHolder.has_ptr());
+	};
 	for (auto column = layerHolder->WalkConstSubTree(nullptr); column; column = layerHolder->WalkConstSubTree(column))
 	{
 		if (column == self)
@@ -3088,11 +3178,19 @@ void GdalVectSM::PrepareLayerFieldsForWriting(const TreeItem* layerHolder, Token
 			continue; // nobody asked for this column, thus no field for it either
 
 		auto fieldID = column->GetNameID();
-		auto fieldInfoPtr = fieldIDMapping.find(fieldID);
-		if (fieldInfoPtr != fieldIDMapping.end() and (fieldInfoPtr->second.isWritten or fieldInfoPtr->second.m_DataHolder.has_ptr()))
+		if (isWrittenOrAtHand(fieldID))
 			continue; // already written, or its data is at hand
 
 		auto columnDataItem = AsDataItem(column);
+		try {
+			explicitSuppliers.UpdateExplicitSuppliersOf(columnDataItem);
+		}
+		catch (const DmsException&) {
+			// the walk failed, for instance on a cycle through the export meta info of an item (ExportInfo):
+			// the column is produced as before, and producing it reports what it cannot do
+		}
+		if (isWrittenOrAtHand(fieldID))
+			continue; // an ExplicitSupplier brought it about
 		try {
 			PreparedDataReadLock produce(columnDataItem, "gdalwrite.vect, writing the columns of a layer together");
 			m_DataItemsStatusInfo.SetInterestForDataHolder(layer_id, fieldID, columnDataItem); // keeps the produced data alive until the layer is written

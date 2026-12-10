@@ -59,6 +59,12 @@ them write in `%LocalDataDir%/..`, which is the output folder of the round (the 
 LocalData folder to its `LocalData`), so that without the mode the write succeeds and the negative
 fails.
 
+**A case with a line `// REMOVE-FIRST: <file name>` has that file removed before it runs** (#1426),
+from `%LocalDataDir%/GeoDmsTestcases`, by both runners; only a file name is taken, no folder. The
+output folder of a round is kept for the next one, so a case that reads back a file that the same run
+has to write would otherwise pass on the file of an earlier round: `stor_gdalwrite_explicit_suppliers`
+passes that way on a build that never writes the file.
+
 A case whose output has a line with `Caught at Main:` fails as `CAUGHT-AT-MAIN`, a positive as well
 as a negative, unless it failed already for another reason. Those words come from GeoDmsRun's
 exception translator (`reportMsg` in `run/exe/src/MainRun.cpp`), which writes the error to stderr

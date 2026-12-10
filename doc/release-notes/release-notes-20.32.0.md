@@ -6,3 +6,7 @@ GeoDms 20.32.0 is in preparation. These notes collect its changes since 20.31.0 
 - The new operator `concat_table(a, b, ..., separator)` gives the text of `asList(concat(a, b, ...), separator)`, without the column of rows in between: it reads the tiles of its arguments in order, a few at a time, and lets each go when its rows are written. Like `asList`, it leaves out an empty row with its separator (#1321).
 - GeoDMS rewrites `asList(concat(a, b, ...), separator)` into `concat_table`, also when `asList` reads an item whose calculation rule is the `concat`, so that a configuration written for older versions gets it without a change (#1321).
 
+## Reading and writing data
+
+- When `gdalwrite.vect` writes a layer and calculates its other columns along, it again takes the ExplicitSuppliers of the items those columns are calculated from into account. From 20.19.1 to 20.31.0 a column calculated from the read-back of a file that another export or a command writes could read that file before it was written. The column was then left out of the layer with only an error in the log, or, when a file of an earlier run was still there, written from that old file without an error (#1426, [Gdalwrite.vect](https://github.com/ObjectVision/GeoDMS/wiki/Gdalwrite.vect)).
+

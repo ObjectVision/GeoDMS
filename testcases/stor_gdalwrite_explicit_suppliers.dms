@@ -1,0 +1,39 @@
+// issue #1426: when gdalwrite.vect writes the first column of a layer and produces the other columns
+// to write the whole layer, the ExplicitSuppliers of the items those columns are computed from must be
+// honoured.
+//
+// Export1 writes a file, Read1 reads it back and waits for it through ExplicitSuppliers = "Export1",
+// and column b of Export2 is computed from Read1. Demanding a writes Export2: from 20.19.1 to 20.31.0
+// the other column b was produced by the calculation machinery only (PreparedDataReadLock, since the
+// fix of #1229), which skips ExplicitSuppliers: Read1 read the file before Export1 had written it, b
+// was left out of the layer, and the run still exited with 0. nr_b_ok reads b back from the written
+// file, so the case fails when b is missing or wrong.
+//
+// REMOVE-FIRST: stor_gdalwrite_es_1.parquet
+// REMOVE-FIRST: stor_gdalwrite_es_2.parquet
+container stor_gdalwrite_explicit_suppliers
+{
+	parameter<string> dir := '%LocalDataDir%/GeoDmsTestcases';
+	unit<uint32> Results := range(uint32, 0, 1000);
+
+	container Export1 : StorageName = "=dir+'/stor_gdalwrite_es_1.parquet'", StorageType = "gdalwrite.vect"
+	{
+		attribute<uint32> v (Results) := id(Results) * 3;
+	}
+	unit<uint32> Read1 := Results, StorageName = "=dir+'/stor_gdalwrite_es_1.parquet'", StorageType = "gdal.vect", StorageReadOnly = "True", SyncMode = "None", ExplicitSuppliers = "Export1"
+	{
+		attribute<uint32> v;
+	}
+	container Export2 : StorageName = "=dir+'/stor_gdalwrite_es_2.parquet'", StorageType = "gdalwrite.vect"
+	{
+		attribute<uint32> a (Results) := id(Results) * 2;
+		attribute<uint32> b (Results) := Read1/v;
+	}
+
+	// write Export2 by demanding a, then read b back from the written file
+	unit<uint32> Read2 := Results, StorageName = "=dir+'/stor_gdalwrite_es_2.parquet'", StorageType = "gdal.vect", StorageReadOnly = "True", SyncMode = "None", ExplicitSuppliers = "Export2/a"
+	{
+		attribute<uint32> b;
+	}
+	parameter<uint32> nr_b_ok := sum(uint32(Read2/b == id(Results) * 3)), IntegrityCheck = "nr_b_ok == #Results";
+}

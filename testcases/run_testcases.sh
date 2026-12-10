@@ -11,6 +11,8 @@
 #   Exit code 3 (a Debug assertion) is always a failure.
 #   A case with a line '// RESTRICTED-MODE: <what it shows>' runs in restricted mode (#1356), with
 #   GEODMS_RestrictedMode=1 and GEODMS_directories_ExportDir=<out-dir>/Export; no other case does.
+#   A line '// REMOVE-FIRST: <file name>' removes that file from %LocalDataDir%/GeoDmsTestcases
+#   before the case runs (#1426).
 #   A case whose output has a line with 'Caught at Main:', where GeoDmsRun's exception translator
 #   writes an error to stderr and not to the /L log, fails as CAUGHT-AT-MAIN when it would otherwise
 #   pass: until #1384 that was how the Linux engine reported an error caught inside a nested call.
@@ -235,6 +237,10 @@ for name in "${NAMES[@]}"; do
     # On a build with gcc's undefined-behaviour checks, batch/TestLinuxUbsan.sh names a log_path in
     # UBSAN_OPTIONS; each case adds its name to it, so that its reports say which case made them.
     if [[ -n "$UBSAN_LOG_PATH" ]]; then export UBSAN_OPTIONS="$UBSAN_OPTIONS_OF_CALLER:log_path=$UBSAN_LOG_PATH.$stem"; fi
+    # a file of an earlier round that would let the case pass without doing what it tests (#1426)
+    while IFS= read -r f; do
+        [[ -n "$f" && "$f" != */* && "$f" != *\\* && "$f" != *..* ]] && rm -f "$OUT_DIR/LocalData/GeoDmsTestcases/$f"
+    done < <(tag_lines REMOVE-FIRST "$cfg")
     run_env=()
     if (( $(tag_lines RESTRICTED-MODE "$cfg" | wc -l) )); then
         run_env=(env GEODMS_RestrictedMode=1 "GEODMS_directories_ExportDir=$OUT_DIR/Export")
