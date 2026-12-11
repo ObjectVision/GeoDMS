@@ -8,7 +8,9 @@
 // fix of #1229), which skips ExplicitSuppliers: Read1 read the file before Export1 had written it, b
 // was left out of the layer, and the run still exited with 0. nr_b_ok reads b back from the written
 // file, so the case fails when b is missing or wrong.
+// The GLOBIO build has no Parquet driver, so the case runs only where parquet.dll is next to the exe.
 //
+// NEEDS-FILE: parquet.dll
 // REMOVE-FIRST: stor_gdalwrite_es_1.parquet
 // REMOVE-FIRST: stor_gdalwrite_es_2.parquet
 container stor_gdalwrite_explicit_suppliers

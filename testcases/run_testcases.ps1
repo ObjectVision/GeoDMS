@@ -63,6 +63,11 @@
 # <OutDir>\LocalData\GeoDmsTestcases before it runs, so that a file of an earlier round cannot make it
 # pass without doing what it tests (#1426). Only a file name is taken, no folder.
 #
+# A case with a line '// NEEDS-FILE: <file name>' in its .dms runs only when that file is next to the
+# exe, and is reported as skipped otherwise. It is for a case that needs a part one flavor does not
+# ship, such as parquet.dll for the GDAL Parquet driver, which the GLOBIO build lacks. Only a file
+# name is taken, no folder.
+#
 # A case with a line '// RESTRICTED-MODE: <what it shows>' in its .dms runs in restricted mode
 # (#1356): with GEODMS_RestrictedMode=1 and GEODMS_directories_ExportDir=<OutDir>\Export, so that it
 # may write only in <OutDir>\LocalData and in that export folder, and runs no command line. Every
@@ -134,6 +139,7 @@ if (Test-Path $uncheckedFile) {
 $expectPattern = '^\s*//\s*EXPECT-FAILURE:(.*)$'        # a line of a case's .dms, in this case
 $restrictedPattern = '^\s*//\s*RESTRICTED-MODE:'         # a line of a case's .dms that runs it in restricted mode
 $removeFirstPattern = '^\s*//\s*REMOVE-FIRST:(.*)$'      # a line of a case's .dms that names a file to remove before it runs
+$needsFilePattern = '^\s*//\s*NEEDS-FILE:(.*)$'          # a line of a case's .dms that names a file the exe folder must hold
 $errorPattern  = '^(Failure:|Last ErrMsg:|\[E\])'       # a line of its output that starts a message
 $msgEndPattern = '^(\[|\s*Context:|Update \[\[)'         # a line that ends the lines continuing a message
 $caughtMarker  = 'Caught at Main:'                       # what GeoDmsRun's exception translator writes before an error
@@ -172,14 +178,23 @@ try {
         $out  = Join-Path $OutDir "$stem.out"
         $expects = @()
         $restricted = $false
+        $missingFiles = @()
         foreach ($l in [IO.File]::ReadAllLines($cfg.FullName, $utf8)) {
             if ($l -cmatch $expectPattern) { $expects += $Matches[1].Trim() }
             elseif ($l -cmatch $restrictedPattern) { $restricted = $true }
+            elseif ($l -cmatch $needsFilePattern) {
+                $f = $Matches[1].Trim()
+                if (-not $f -or $f -match '[\\/]|\.\.' -or -not (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $Exe) $f))) { $missingFiles += $f }
+            }
             elseif ($l -cmatch $removeFirstPattern) {
                 # a file of an earlier round that would let the case pass without doing what it tests (#1426)
                 $f = $Matches[1].Trim()
                 if ($f -and $f -notmatch '[\\/]|\.\.') { Remove-Item -LiteralPath (Join-Path $localDataDir "GeoDmsTestcases\$f") -ErrorAction SilentlyContinue }
             }
+        }
+        if ($missingFiles.Count) {
+            $results += [pscustomobject]@{ config = $stem; verdict = 'skipped'; exit = ''; item = $item; detail = "no $($missingFiles -join ', ') next to the exe" }
+            continue
         }
         if ($restricted) {
             $env:GEODMS_RestrictedMode = '1'
@@ -255,7 +270,9 @@ foreach ($stem in $unchecked.Keys | Sort-Object) {
 }
 $results | Format-Table config, verdict, exit, item -AutoSize | Out-String -Width 120
 # @(): a single [pscustomobject] has no .Count in Windows PowerShell 5.1, so one bad case printed 'BAD='
-$bad = @($results | Where-Object { $_.verdict -notin 'ok', 'ok(neg)', 'ok(neg,unchecked)' })
+$bad = @($results | Where-Object { $_.verdict -notin 'ok', 'ok(neg)', 'ok(neg,unchecked)', 'skipped' })
+$skipped = @($results | Where-Object verdict -eq 'skipped')
+if ($skipped.Count) { "SKIPPED=$($skipped.Count): $(($skipped | ForEach-Object { "$($_.config) ($($_.detail))" }) -join '; ')" }
 Get-GuardSummary $MaxCommitGB $TimeoutSec
 $negs = @($results | Where-Object { $negSeen.ContainsKey($_.config) })
 "NEGATIVES=$($negs.Count): $(@($negs | Where-Object verdict -eq 'ok(neg)').Count) failed with their EXPECT-FAILURE message," +

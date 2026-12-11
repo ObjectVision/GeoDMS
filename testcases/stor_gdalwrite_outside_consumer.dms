@@ -8,7 +8,9 @@
 // the update of Other/z, and Read would open the file before it exists. An ExplicitSupplier that a storage
 // writes together with others therefore brings those others along (AbstrStorageManager::VisitWrittenTogether).
 // nr_b_ok reads b back from the written file, so the case fails when the file is missing or b is wrong.
+// The GLOBIO build has no Parquet driver, so the case runs only where parquet.dll is next to the exe.
 //
+// NEEDS-FILE: parquet.dll
 // REMOVE-FIRST: stor_gdalwrite_oc.parquet
 container stor_gdalwrite_outside_consumer
 {
