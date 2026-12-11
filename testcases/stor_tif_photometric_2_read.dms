@@ -1,0 +1,53 @@
+// The read half of the photometric case; stor_tif_photometric_1_write.dms writes the files and carries the description.
+// Each file is read as bytes with the str storage manager, in which strpos finds the IFD entry of
+// PhotometricInterpretation (tag 262 = 06 01, type SHORT = 03 00, count 1 = 01 00 00 00, then the value) of a
+// little-endian TIFF, and the grids are read back with tif and gdal.grid.
+// On its own this config fails because the files do not exist yet.
+// Expected: exit 0 on /checks.
+container stor_tif_photometric_2_read
+{
+	unit<spoint> dom    := range(spoint, point_yx(0s, 0s), point_yx(3s, 4s));
+	unit<uint8>  Klasse := range(uint8, 0b, 12b);
+
+	parameter<string> u8_bytes:  StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_tif_photometric_u8.tif",  StorageType = "str", StorageReadOnly = "True";
+	parameter<string> b_bytes:   StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_tif_photometric_b.tif",   StorageType = "str", StorageReadOnly = "True";
+	parameter<string> f32_bytes: StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_tif_photometric_f32.tif", StorageType = "str", StorageReadOnly = "True";
+	parameter<string> pal_bytes: StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_tif_photometric_pal.tif", StorageType = "str", StorageReadOnly = "True";
+	parameter<string> u4p_bytes: StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_tif_photometric_u4p.tif", StorageType = "str", StorageReadOnly = "True";
+
+	attribute<uint8>   u8_tif   (dom): StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_tif_photometric_u8.tif",  StorageType = "tif",       StorageReadOnly = "True";
+	attribute<uint8>   u8_gdal  (dom): StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_tif_photometric_u8.tif",  StorageType = "gdal.grid", StorageReadOnly = "True";
+	attribute<bool>    b_tif    (dom): StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_tif_photometric_b.tif",   StorageType = "tif",       StorageReadOnly = "True";
+	attribute<bool>    b_gdal   (dom): StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_tif_photometric_b.tif",   StorageType = "gdal.grid", StorageReadOnly = "True";
+	attribute<float32> f32_tif  (dom): StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_tif_photometric_f32.tif", StorageType = "tif",       StorageReadOnly = "True";
+	attribute<float32> f32_gdal (dom): StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_tif_photometric_f32.tif", StorageType = "gdal.grid", StorageReadOnly = "True";
+	attribute<uint8>   pal_tif  (dom): StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_tif_photometric_pal.tif", StorageType = "tif",       StorageReadOnly = "True";
+	attribute<uint8>   pal_gdal (dom): StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_tif_photometric_pal.tif", StorageType = "gdal.grid", StorageReadOnly = "True";
+	attribute<uint4>   u4p_tif  (dom): StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_tif_photometric_u4p.tif", StorageType = "tif",       StorageReadOnly = "True";
+	attribute<uint4>   u4p_gdal (dom): StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_tif_photometric_u4p.tif", StorageType = "gdal.grid", StorageReadOnly = "True";
+
+	container checks
+	{
+		parameter<string> blackIsZero := '\x06\x01\x03\x00\x01\x00\x00\x00\x01\x00';
+		parameter<string> rgb         := '\x06\x01\x03\x00\x01\x00\x00\x00\x02\x00';
+		parameter<string> palette     := '\x06\x01\x03\x00\x01\x00\x00\x00\x03\x00';
+
+		parameter<bool> u8_blackIsZero  := IsDefined(strpos(u8_bytes,  blackIsZero)) && !IsDefined(strpos(u8_bytes,  rgb)), IntegrityCheck = "u8_blackIsZero == true";
+		parameter<bool> b_blackIsZero   := IsDefined(strpos(b_bytes,   blackIsZero)) && !IsDefined(strpos(b_bytes,   rgb)), IntegrityCheck = "b_blackIsZero == true";
+		parameter<bool> f32_blackIsZero := IsDefined(strpos(f32_bytes, blackIsZero)) && !IsDefined(strpos(f32_bytes, rgb)), IntegrityCheck = "f32_blackIsZero == true";
+		parameter<bool> pal_palette     := IsDefined(strpos(pal_bytes, palette)), IntegrityCheck = "pal_palette == true";
+		parameter<bool> u4p_blackIsZero := IsDefined(strpos(u4p_bytes, blackIsZero)) && !IsDefined(strpos(u4p_bytes, palette)), IntegrityCheck = "u4p_blackIsZero == true";
+
+		attribute<uint8>   u8  (dom) := uint8(pointrow(id(dom))) * 10b + uint8(pointcol(id(dom)));
+		attribute<bool>    b   (dom) := pointcol(id(dom)) % 2s == 1s;
+		attribute<float32> f32 (dom) := float32(pointrow(id(dom))) * 10f + float32(pointcol(id(dom))) - 0.5f;
+		attribute<uint8>   pal (dom) := uint8(pointrow(id(dom))) * 4b + uint8(pointcol(id(dom)));
+		attribute<uint4>   u4p (dom) := uint4(pal);
+
+		parameter<uint32> u8_nrWrong  := sum(uint32(u8_tif  != u8))  + sum(uint32(u8_gdal  != u8)),  IntegrityCheck = "u8_nrWrong == 0";
+		parameter<uint32> b_nrWrong   := sum(uint32(b_tif   != b))   + sum(uint32(b_gdal   != b)),   IntegrityCheck = "b_nrWrong == 0";
+		parameter<uint32> f32_nrWrong := sum(uint32(f32_tif != f32)) + sum(uint32(f32_gdal != f32)), IntegrityCheck = "f32_nrWrong == 0";
+		parameter<uint32> pal_nrWrong := sum(uint32(pal_tif != pal)) + sum(uint32(pal_gdal != pal)), IntegrityCheck = "pal_nrWrong == 0";
+		parameter<uint32> u4p_nrWrong := sum(uint32(u4p_tif != u4p)) + sum(uint32(u4p_gdal != u4p)), IntegrityCheck = "u4p_nrWrong == 0";
+	}
+}

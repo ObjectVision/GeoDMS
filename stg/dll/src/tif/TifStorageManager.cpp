@@ -290,6 +290,8 @@ FileResult TiffSM::WriteDataItem(StorageMetaInfoPtr&& smiHolder)
 			&& GetStreamType(current_writable_dataitem)->GetBitSize() <= MAX_BITS_PAL
 			))
 		{
+			// refused here, before the file is made, instead of in WritePalette after the grid was written (#1422)
+			MG_USERCHECK2(GetStreamType(current_writable_dataitem)->GetBitSize() <= MAX_BITS_PAL, "TIFF palette: the file has more bits per pixel than a palette supports");
 			irc.Add(pd.get());
 			pd->PrepareDataUsage(DrlType::CertainOrThrow);
 		}
@@ -305,7 +307,7 @@ FileResult TiffSM::WriteDataItem(StorageMetaInfoPtr&& smiHolder)
 		const AbstrDataItem* adi = smi->CurrRD().get();
 		const ValueClass* streamType = GetStreamType(adi);
 		ViewPortInfoProvider vpip(smi->StorageHolder(), adi, false, true);
-		WriteGridData(*m_pImp.get(), vpip.GetViewportInfoEx(no_tile, storageHandle.MetaInfo()), storageHolder, adi, streamType);     // Byte stream, full image 
+		WriteGridData(*m_pImp.get(), vpip.GetViewportInfoEx(no_tile, storageHandle.MetaInfo()), storageHolder, adi, streamType, pd != nullptr); // Byte stream, full image; a ColorMap only when pd is written
 	}
 
 	if (pd)
@@ -318,7 +320,7 @@ FileResult TiffSM::WriteDataItem(StorageMetaInfoPtr&& smiHolder)
 	return {};
 }
 
-void TiffSM::WriteGridData(TifImp& imp, const StgViewPortInfo& vpi, const TreeItem* storageHolder, const AbstrDataItem* adi, const ValueClass* streamType)
+void TiffSM::WriteGridData(TifImp& imp, const StgViewPortInfo& vpi, const TreeItem* storageHolder, const AbstrDataItem* adi, const ValueClass* streamType, bool hasPalette)
 {
 	DBG_START("TiffSM", "WriteGridData", true);
 
@@ -326,7 +328,7 @@ void TiffSM::WriteGridData(TifImp& imp, const StgViewPortInfo& vpi, const TreeIt
 	if (!r)
 		r.Throw("WriteGeoRefFile");
 
-	Grid::WriteGridData(imp, vpi, storageHolder, adi, streamType, GetNameStr().c_str());
+	Grid::WriteGridData(imp, vpi, storageHolder, adi, streamType, hasPalette, GetNameStr().c_str());
 }
 
 void TiffSM::WritePalette(TifImp& imp, const TreeItem* storageHolder, const AbstrDataItem* adi)

@@ -1,0 +1,40 @@
+// Up to and including 20.31.0 the tif storage manager wrote PhotometricInterpretation 2 (RGB) for every grid without
+// a palette, although such a file has one sample per pixel and TIFF 6.0 requires three or more samples per pixel for
+// RGB; Pillow, the Windows Imaging Component and GDI+ refused those files and GDAL called the band Red. It also wrote 3
+// (Palette color) without a ColorMap for a grid whose PaletteData is not written as colours, such as a uint8 one, and
+// could not read such a file of 4 bits back. A grid without a written palette now gets 1 (BlackIsZero); one whose
+// PaletteData is written as a ColorMap keeps 3.
+//
+// This config only WRITES the files; stor_tif_photometric_2_read.dms reads them back and checks them. The two belong
+// together and run in this order (see stor_shp_ringclose_1_write.dms). A grid of 3 rows and 4 columns, written as
+// uint8, bool, float32, as a uint8 class with a palette of greys, and as uint4 with a PaletteData of uint8.
+container stor_tif_photometric_1_write
+{
+	unit<spoint> dom    := range(spoint, point_yx(0s, 0s), point_yx(3s, 4s));
+	unit<uint8>  Klasse := range(uint8, 0b, 12b);
+
+	container export
+	{
+		attribute<uint8> u8 (dom) := uint8(pointrow(id(dom))) * 10b + uint8(pointcol(id(dom)))
+		,	StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_tif_photometric_u8.tif"
+		,	StorageType = "tif";
+		attribute<bool> b (dom) := pointcol(id(dom)) % 2s == 1s
+		,	StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_tif_photometric_b.tif"
+		,	StorageType = "tif";
+		attribute<float32> f32 (dom) := float32(pointrow(id(dom))) * 10f + float32(pointcol(id(dom))) - 0.5f
+		,	StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_tif_photometric_f32.tif"
+		,	StorageType = "tif";
+		attribute<Klasse> pal (dom) := value(uint8(pointrow(id(dom))) * 4b + uint8(pointcol(id(dom))), Klasse)
+		,	StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_tif_photometric_pal.tif"
+		,	StorageType = "tif"
+		{
+			attribute<uint32> PaletteData (Klasse) := uint32(id(Klasse)) * 1118481u; // red = green = blue = 17 i
+		}
+		attribute<uint4> u4p (dom) := uint4(uint8(pointrow(id(dom))) * 4b + uint8(pointcol(id(dom))))
+		,	StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_tif_photometric_u4p.tif"
+		,	StorageType = "tif"
+		{
+			attribute<uint8> PaletteData (Klasse) := uint8(id(Klasse)) * 17b; // not colours: no ColorMap is written for it
+		}
+	}
+}

@@ -9,7 +9,6 @@
 #pragma hdrstop
 #endif //defined(CC_PRAGMAHDRSTOP)
 
-#include <boost/config/helper_macros.hpp> // BOOST_STRINGIZE; was transitively provided by boost/format via the prelude
 #include "TifImp.h"
 
 #include "cpc/EndianConversions.h"
@@ -420,7 +419,7 @@ bool TifImp::OpenForWriteDirect(WeakStr name)
 
 	m_TiffHandle = OpenTiff(name, "w");
 	if (m_TiffHandle)
-		TIFFSetField(m_TiffHandle, TIFFTAG_SOFTWARE, "GeoDMS " BOOST_STRINGIZE( DMS_VERSION_MAJOR ) );
+		TIFFSetField(m_TiffHandle, TIFFTAG_SOFTWARE, "GeoDMS"); // no version, so that a file does not differ between builds (#1422)
 	return m_TiffHandle;
 }
 
@@ -458,7 +457,13 @@ void TifImp::SetDataMode(UInt32 bitsPerSample, UInt32 samplesPerPixel, bool hasP
 {
 	SetBaseFlags(bitsPerSample);
 
-	TIFFSetField(m_TiffHandle, TIFFTAG_PHOTOMETRIC,  hasPalette ? PHOTOMETRIC_PALETTE : PHOTOMETRIC_RGB);
+	// TIFF 6.0 allows RGB only for three or more samples per pixel; one sample without a ColorMap is BlackIsZero, as
+	// GDAL writes it, which Pillow, WIC and GDI+ open and an RGB image of one sample they refuse (#1422)
+	TIFFSetField(m_TiffHandle, TIFFTAG_PHOTOMETRIC
+	,	hasPalette ? PHOTOMETRIC_PALETTE
+	:	samplesPerPixel >= 3 ? PHOTOMETRIC_RGB
+	:	PHOTOMETRIC_MINISBLACK
+	);
 	TIFFSetField(m_TiffHandle, TIFFTAG_BITSPERSAMPLE, UInt16(bitsPerSample) );
 	TIFFSetField(m_TiffHandle, TIFFTAG_SAMPLESPERPIXEL, samplesPerPixel);
 	TIFFSetField(m_TiffHandle, TIFFTAG_SAMPLEFORMAT,    sampleFormat.m_Value );

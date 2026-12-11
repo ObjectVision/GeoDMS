@@ -615,6 +615,7 @@ namespace Grid {
 	template <typename Imp>
 	void WriteGridData(Imp& imp, const StgViewPortInfo& vpi, const TreeItem* storageHolder, const AbstrDataItem* adi
 		, const ValueClass* streamType
+		, bool hasPalette // a ColorMap will be written after the grid
 		, CharPtr dataSourceName // for diagnostic purpose
 	)
 	{
@@ -627,7 +628,7 @@ namespace Grid {
 		UInt8 samplesPerPixel = 1;
 		UInt8 bitsPerSample = bitsPerPixel / samplesPerPixel;
 
-		imp.SetDataMode(bitsPerSample, samplesPerPixel, HasPaletteData(storageHolder), SAMPLEFORMAT(adi->GetAbstrValuesUnit()->GetValueType()));
+		imp.SetDataMode(bitsPerSample, samplesPerPixel, hasPalette, SAMPLEFORMAT(adi->GetAbstrValuesUnit()->GetValueType()));
 
 		auto trd = adi->GetCurrRefObj()->GetTiledRangeData();
 		IRect entireRect = ThrowingConvert<IRect>(trd->GetRangeAsI64Rect());

@@ -42,7 +42,7 @@ private:
 	void ReadGridData  (const StgViewPortInfo& vpi, AbstrDataItem* adi, AbstrDataObject* borrowedReadResultHolder, tile_id t, StorageMetaInfoPtr smi);
 	bool ReadPalette   (AbstrDataObject* ado);
 
-	void WriteGridData(TifImp& imp, const StgViewPortInfo& vpi, const TreeItem* storageHolder, const AbstrDataItem* adi, const ValueClass* streamType);
+	void WriteGridData(TifImp& imp, const StgViewPortInfo& vpi, const TreeItem* storageHolder, const AbstrDataItem* adi, const ValueClass* streamType, bool hasPalette);
 	void WritePalette (TifImp& imp, const TreeItem* storageHolder, const AbstrDataItem* adi);
 
 	void EnsureBlockSizeCached() const;

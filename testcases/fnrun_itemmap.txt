@@ -119,3 +119,4 @@ stor_mmd_unitcheck_1_write.dms /store
 stor_mmd_unitcheck_2_rewrite.dms /store/dom/w
 stor_writetiles_1_write.dms /export
 stor_georef_roundtrip_1_write.dms /export
+stor_tif_photometric_1_write.dms /export

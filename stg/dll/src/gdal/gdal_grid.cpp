@@ -551,7 +551,7 @@ FileResult GdalGridSM::WriteDataItem(StorageMetaInfoPtr&& smi)
 	GDalGridImp imp(m_hDS, adi->GetCurrRefObj().get(), shp2dms_order(x, y), SharedStr(""), storageHandle.MetaInfo());
 	ViewPortInfoProvider vpip(storageHolder, adi.get(), false, true);
 
-	Grid::WriteGridData(imp, vpip.GetViewportInfoEx(no_tile, storageHandle.MetaInfo()), storageHolder, adi.get(), adi->GetCurrRefObj()->GetValuesType(), GetNameStr().c_str());
+	Grid::WriteGridData(imp, vpip.GetViewportInfoEx(no_tile, storageHandle.MetaInfo()), storageHolder, adi.get(), adi->GetCurrRefObj()->GetValuesType(), HasPaletteData(storageHolder), GetNameStr().c_str());
 	return {};
 }
 
