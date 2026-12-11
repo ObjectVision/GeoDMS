@@ -48,7 +48,6 @@ todo*.txt
 /.claude/*
 !/.claude/skills/
 !/.claude/toetser-project.md
-/profiler/__pycache__
 
 # Claude/diagnostic scratch space: cdb dumps, single-test logs, instrumentation output.
 # Keep such files OUT of the repo root -- see CLAUDE.md.
@@ -62,4 +61,6 @@ analyze.log
 
 # A developer's own notes of debugger command lines; they name local folders, so they stay local.
 DebugSettings.txt
-/.claude/skills/geodms-perf/scripts/__pycache__/machine_paths.cpython-313.pyc
+
+# Python bytecode, made wherever a script or test of the repo runs.
+__pycache__/
