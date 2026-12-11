@@ -1,0 +1,23 @@
+// #1421: read half of the uint2 case; stor_gdalgrid_u2_1_write.dms writes the tif and has the background. The grid
+// is read with gdal.grid and with tif, and both must give the values that were written. On its own this case fails
+// because the file does not exist yet. Expected: exit 0 on /checks.
+container stor_gdalgrid_u2_2_read
+{
+	unit<spoint> dom := range(spoint, point_yx(0s, 0s), point_yx(32s, 48s));
+
+	attribute<uint2> u2_gdal (dom)
+	:	StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_gdalgrid_u2.tif"
+	,	StorageType = "gdal.grid"
+	,	StorageReadOnly = "True";
+	attribute<uint2> u2_tif (dom)
+	:	StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_gdalgrid_u2.tif"
+	,	StorageType = "tif"
+	,	StorageReadOnly = "True";
+
+	container checks
+	{
+		attribute<uint2> expected (dom) := uint2((pointrow(id(dom)) * 5s + pointcol(id(dom))) % 4s);
+		parameter<uint32> nrWrongGdal := sum(uint32(u2_gdal != expected)), IntegrityCheck = "nrWrongGdal == 0";
+		parameter<uint32> nrWrongTif  := sum(uint32(u2_tif  != expected)), IntegrityCheck = "nrWrongTif == 0";
+	}
+}

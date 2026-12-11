@@ -1890,9 +1890,6 @@ GDALDatasetHandle Gdal_DoOpenStorage(const StorageMetaInfo& smi, dms_rw_mode rwM
 			nBands = 1;
 
 			eType = gdalRasterDataType(valuesTypeID);
-			if (valuesTypeID == ValueClassID::VT_Bool) option_array.AddString("NBITS=1"); // overruling of gdal options
-			if (valuesTypeID == ValueClassID::VT_UInt2) option_array.AddString("NBITS=2");
-			if (valuesTypeID == ValueClassID::VT_UInt4) option_array.AddString("NBITS=3");
 			option_array.AddString("COMPRESS=LZW");
 			option_array.AddString("BIGTIFF=IF_SAFER");
 			option_array.AddString("TFW=YES");
@@ -2022,16 +2019,19 @@ GDALDatasetHandle Gdal_DoOpenStorage(const StorageMetaInfo& smi, dms_rw_mode rwM
 #else
 		bool dataSourceExists = std::filesystem::exists(data_source_name.c_str());
 #endif
+		// check for values unit support in driver, before an existing file is deleted (#1421); a vector geometry
+		// passes by its value composition, whatever its name, and a raster named geometry is checked as any raster
+		if (!Gdal_DriverSupportsDmsValueType(gdalOpenFlags, valuesTypeID, value_composition, driver))
+		{
+			SharedStr dms_value_type_token_str(smi.CurrRD()->GetAbstrValuesUnit()->GetValueType()->GetNameID()); // materialized (#1233 P2)
+			if ((gdalOpenFlags & GDAL_OF_RASTER) && (valuesTypeID == ValueClassID::VT_Bool || valuesTypeID == ValueClassID::VT_UInt2 || valuesTypeID == ValueClassID::VT_UInt4))
+				throwErrorF("GDAL", "driver {} does not support writing of values type {}; StorageType = \"tif\" writes grids of this type", driver_short_name, dms_value_type_token_str.c_str());
+			throwErrorF("GDAL", "driver {} does not support writing of values type {}", driver_short_name, dms_value_type_token_str.c_str());
+		}
+
 		if (dataSourceExists)
 			driver->Delete(data_source_name.c_str());
 		gdal_error_frame.GetMsgAndReleaseError(); // start empty, release error in case of nonexistence.
-
-		// check for values unit support in driver
-		if (!(smi.CurrRI()->GetNameID() == token::geometry) && !Gdal_DriverSupportsDmsValueType(gdalOpenFlags, valuesTypeID, value_composition, driver))
-		{
-			SharedStr dms_value_type_token_str(smi.CurrRD()->GetAbstrValuesUnit()->GetValueType()->GetNameID()); // materialized (#1233 P2)
-			throwErrorF("GDAL", "driver {} does not support writing of values type {}", driver_short_name, dms_value_type_token_str.c_str());
-		}
 
 		result = driver->Create(data_source_name.c_str(), nXSize, nYSize, nBands, eType, option_array);
 

@@ -1,0 +1,19 @@
+// EXPECT-FAILURE: driver GTiff does not support writing of values type uint4
+// EXPECT-FAILURE: StorageType = "tif" writes grids of this type
+// #1421: second of three cases, after stor_gdalwrite_subbyte_1_write.dms, which has the background. A uint4 grid
+// written with gdalwrite.grid to the tif of that case is refused, with a message that points to StorageType tif for
+// this values type, and the refusal comes before the existing tif is deleted; stor_gdalwrite_subbyte_3_read.dms
+// checks that the file is still there. Expected: exit nonzero on /checks.
+container stor_gdalwrite_subbyte_2_neg
+{
+	unit<spoint> dom := range(spoint, point_yx(0s, 0s), point_yx(32s, 48s));
+
+	attribute<uint4> u4 (dom) := uint4((pointrow(id(dom)) * 5s + pointcol(id(dom))) % 16s)
+	,	StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_gdalwrite_subbyte.tif"
+	,	StorageType = "gdalwrite.grid";
+
+	container checks
+	{
+		parameter<uint32> n := sum(uint32(u4)), IntegrityCheck = "n > 0";
+	}
+}

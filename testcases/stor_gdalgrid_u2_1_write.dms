@@ -1,0 +1,15 @@
+// #1421: write half of a uint2 grid read with gdal.grid; stor_gdalgrid_u2_2_read.dms reads it back. Up to and
+// including 20.31.0 gdal.grid read bool and uint4 from a tif of 1 or 4 bits per pixel, but refused uint2 from a tif
+// of 2 bits. gdalwrite.grid does not write this values type, so the tif storage manager writes it. Run item: /export
+// (fnrun_itemmap.txt).
+container stor_gdalgrid_u2_1_write
+{
+	unit<spoint> dom := range(spoint, point_yx(0s, 0s), point_yx(32s, 48s));
+
+	container export
+	{
+		attribute<uint2> u2 (dom) := uint2((pointrow(id(dom)) * 5s + pointcol(id(dom))) % 4s)
+		,	StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_gdalgrid_u2.tif"
+		,	StorageType = "tif";
+	}
+}

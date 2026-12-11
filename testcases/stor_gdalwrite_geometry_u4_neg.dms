@@ -1,0 +1,22 @@
+// EXPECT-FAILURE: driver GTiff does not support writing of values type uint4
+// #1421: a uint4 grid item named geometry, written with gdalwrite.grid. Up to and including 20.31.0 the check of the
+// values type was skipped for every item named geometry, a raster included, so that GDAL made a tif of 3 bits per
+// pixel and the write then stopped on an internal error, leaving a file of zeros. A raster named geometry is now
+// refused as any other uint4 grid; a vector geometry passes that check by its value composition. Expected: exit
+// nonzero on /checks.
+container stor_gdalwrite_geometry_u4_neg
+{
+	unit<spoint> dom := range(spoint, point_yx(0s, 0s), point_yx(32s, 48s));
+
+	container grid
+	{
+		attribute<uint4> geometry (dom) := uint4((pointrow(id(dom)) * 5s + pointcol(id(dom))) % 16s)
+		,	StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_gdalwrite_geometry_u4.tif"
+		,	StorageType = "gdalwrite.grid";
+	}
+
+	container checks
+	{
+		parameter<uint32> n := sum(uint32(grid/geometry)), IntegrityCheck = "n > 0";
+	}
+}

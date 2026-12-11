@@ -1,0 +1,18 @@
+// #1421: third of three cases. It reads back the uint8 tif that stor_gdalwrite_subbyte_1_write.dms wrote and that the
+// refused write of stor_gdalwrite_subbyte_2_neg.dms deleted up to and including 20.31.0. The first case has the
+// background. On its own this case fails because the file does not exist yet. Expected: exit 0 on /checks.
+container stor_gdalwrite_subbyte_3_read
+{
+	unit<spoint> dom := range(spoint, point_yx(0s, 0s), point_yx(32s, 48s));
+
+	attribute<uint8> u8 (dom)
+	:	StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_gdalwrite_subbyte.tif"
+	,	StorageType = "gdal.grid"
+	,	StorageReadOnly = "True";
+
+	container checks
+	{
+		attribute<uint8> expected (dom) := uint8((pointrow(id(dom)) * 5s + pointcol(id(dom))) % 16s);
+		parameter<uint32> nrWrong := sum(uint32(u8 != expected)), IntegrityCheck = "nrWrong == 0";
+	}
+}

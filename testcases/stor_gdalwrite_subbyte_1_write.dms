@@ -1,0 +1,16 @@
+// #1421: first of three cases on a gdalwrite.grid write that is refused because GDAL cannot write the values type.
+// Up to and including 20.31.0 the write first deleted the file at its path and was refused afterwards, so that a
+// refused uint4 grid took an existing tif with it. This case writes a uint8 grid to the tif that
+// stor_gdalwrite_subbyte_2_neg.dms then tries to overwrite with a uint4 grid, and stor_gdalwrite_subbyte_3_read.dms
+// reads the uint8 grid back. The three run in this order. Run item: /export (fnrun_itemmap.txt).
+container stor_gdalwrite_subbyte_1_write
+{
+	unit<spoint> dom := range(spoint, point_yx(0s, 0s), point_yx(32s, 48s));
+
+	container export
+	{
+		attribute<uint8> u8 (dom) := uint8((pointrow(id(dom)) * 5s + pointcol(id(dom))) % 16s)
+		,	StorageName = "%LocalDataDir%/GeoDmsTestcases/stor_gdalwrite_subbyte.tif"
+		,	StorageType = "gdalwrite.grid";
+	}
+}

@@ -433,11 +433,9 @@ void GDalGridImp::UnpackCheck(UInt32 nrDmsBitsPerPixel, UInt32 nrRasterBitsPerPi
 		return;
 	if (nrDmsBitsPerPixel >= 8)
 		return;
-	if (nrDmsBitsPerPixel == 1 && nrRasterBitsPerPixel == 8)
+	if (nrRasterBitsPerPixel == 8) // GDAL delivers a value of 1, 2 or 4 bits as a byte, which UnpackStrip masks
 		return;
-	if (nrDmsBitsPerPixel == 4 && nrRasterBitsPerPixel == 8)
-		return;
-	throwErrorF(functionName, "TifImp cannot convert {} bits DMS data {} {} bits raster data of {}"
+	throwErrorF(functionName, "gdal.grid cannot convert {} bits DMS data {} {} bits raster data of {}"
 		, nrDmsBitsPerPixel, direction, nrRasterBitsPerPixel
 		, dataSourceName
 	);
