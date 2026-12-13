@@ -2221,7 +2221,7 @@ ActorVisitState TreeItem::VisitSuppliers(SupplierVisitFlag svf, const ActorVisit
 			// can be after this item reads the file.
 			if (auto storageParent = supplTI->GetStorageParent(true))
 				if (auto sm = storageParent->GetStorageManager(false))
-					if (sm->VisitWrittenTogether(storageParent.get(), supplTI, visitor) == AVS_SuspendedOrFailed)
+					if (sm->VisitWrittenTogether(storageParent.get(), this, supplTI, visitor) == AVS_SuspendedOrFailed)
 						return AVS_SuspendedOrFailed;
 		}
 	}

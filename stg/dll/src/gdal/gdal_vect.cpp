@@ -3233,7 +3233,10 @@ void GdalVectSM::PrepareLayerFieldsForWriting(const TreeItem* layerHolder, Token
 // #1427: the other columns of the layer of item, the ones HoldSiblingInterest takes part in the write. A
 // column that has failed takes no part in the write (see RefreshInterest), so it is not visited: an item
 // that waits for the layer does not fail on it, as the write itself does not.
-ActorVisitState GdalWritableVectSM::VisitWrittenTogether(const TreeItem* storageHolder, const TreeItem* item, const ActorVisitor& visitor) const
+// #1428: a column of the same layer that names item waits for none of them. It is written in the same
+// write, so the file cannot be ready before it, and waiting for the other columns would make it wait
+// for itself, or for a column calculated from it. Its ExplicitSuppliers then only order the calculation.
+ActorVisitState GdalWritableVectSM::VisitWrittenTogether(const TreeItem* storageHolder, const TreeItem* waiter, const TreeItem* item, const ActorVisitor& visitor) const
 {
 	if (not (IsDataItem(item) and item->IsStorable()))
 		return AVS_Ready;
@@ -3241,6 +3244,12 @@ ActorVisitState GdalWritableVectSM::VisitWrittenTogether(const TreeItem* storage
 	if (not layerHolder)
 		return AVS_Ready;
 	auto layerID = layerHolder->GetNameID();
+	if (waiter and IsDataItem(waiter) and waiter->IsStorable() and storageHolder->DoesContain(waiter))
+	{
+		auto waiterLayerHolder = GetLayerHolderFromDataItem(storageHolder, waiter);
+		if (waiterLayerHolder == layerHolder)
+			return AVS_Ready;
+	}
 	for (auto column = storageHolder->WalkConstSubTree(nullptr); column; column = storageHolder->WalkConstSubTree(column))
 	{
 		if (column == item or not (IsDataItem(column) and column->IsStorable()) or column->WasFailed())

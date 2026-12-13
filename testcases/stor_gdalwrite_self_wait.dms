@@ -1,0 +1,30 @@
+// issue #1428: a column of a gdalwrite.vect layer that names another column of the same layer in its
+// ExplicitSuppliers (RSopen, WoningenVoorWerken/Write/Woningen with ExplicitSuppliers = "gem_nr").
+// Since the fix of #1427 an item that names a column in its ExplicitSuppliers waits for every column of
+// that layer, and in 20.32.0 that included the naming column itself, and dubbel, which is calculated
+// from it: "Invalid Recursion in UpdateMetaInfo detected", no file written. Read waits for the layer
+// from outside through ExplicitSuppliers = "Write/Woningen", and nr_ok reads all three columns back
+// from the written file, so the case fails when the write stops or a column is missing.
+// The GLOBIO build has no Parquet driver, so the case runs only where parquet.dll is next to the exe.
+//
+// NEEDS-FILE: parquet.dll
+// REMOVE-FIRST: stor_gdalwrite_self_wait.parquet
+container stor_gdalwrite_self_wait
+{
+	parameter<string> FileName := '%LocalDataDir%/GeoDmsTestcases/stor_gdalwrite_self_wait.parquet';
+	unit<uint32> Gemeente := range(uint32, 0, 3);
+
+	container Write : StorageName = "=FileName", StorageType = "gdalwrite.vect"
+	{
+		attribute<uint32> Woningen (Gemeente) := id(Gemeente) * 10, ExplicitSuppliers = "gem_nr";
+		attribute<uint32> gem_nr   (Gemeente) := id(Gemeente) + 100;
+		attribute<uint32> dubbel   (Gemeente) := Woningen * 2;
+	}
+	unit<uint32> Read := Gemeente, StorageName = "=FileName", StorageType = "gdal.vect", StorageReadOnly = "True", SyncMode = "None", ExplicitSuppliers = "Write/Woningen"
+	{
+		attribute<uint32> Woningen;
+		attribute<uint32> gem_nr;
+		attribute<uint32> dubbel;
+	}
+	parameter<uint32> nr_ok := sum(uint32(Read/Woningen == id(Gemeente) * 10 && Read/gem_nr == id(Gemeente) + 100 && Read/dubbel == id(Gemeente) * 20)), IntegrityCheck = "nr_ok == #Gemeente";
+}
