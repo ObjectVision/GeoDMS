@@ -1125,6 +1125,37 @@ void DMS_CONV DBG_WriteFatalLine(CharPtr line)
 	WriteFatalLine(line);
 }
 
+// The queue is taken with a try_lock and never waited for: the thread that stops may hold it, and the
+// receivers are not called, since the thread that delivers to them may be busy with an earlier batch.
+void DMS_CONV DBG_WriteQueuedMsgsAsFatalLines()
+{
+	if (!g_DebugStream)
+		return;
+	if (!g_DebugStream->try_lock())
+	{
+		WriteFatalLine("FATAL: the log messages still queued for delivery could not be written: their queue was locked");
+		return;
+	}
+	auto msgs = std::exchange(s_FlushPipeline, {});
+	g_DebugStream->unlock();
+
+	if (msgs.empty())
+		return;
+	WriteFatalLine(mySSPrintF("FATAL: {} log messages were still queued for delivery and follow here", msgs.size()).c_str());
+	for (const auto& msgData : msgs)
+	{
+		VectorOutStreamBuff buff;
+		FormattedOutStream outstr(&buff, FormattingFlags::None);
+		outstr << msgData.m_DateTime
+			<< "[" << msgData.m_ThreadID << "]"
+			<< "[" << SeverityAsChar(msgData.m_SeverityType) << "]"
+			<< AsString(msgData.m_MsgCategory)
+			<< msgData.m_Txt
+			<< char(0);
+		WriteFatalLine(buff.GetData());
+	}
+}
+
 void DMS_CONV DBG_ReportBoundaryException(CharPtr where)
 {
 	// NOTE the _without_cancellation_check variants. Plain reportF/reportD perform a cancellation

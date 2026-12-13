@@ -384,6 +384,10 @@ RTC_CALL std::string CppTypeName(const std::type_info& ti)
 // one place all four of these throwers pass through, rather than at each of them.
 // ---------------------------------------------------------------------------
 
+#if defined(WIN32)
+CharPtr WriteInternalErrorDump(); // with the crash dump support below
+#endif
+
 namespace { // local defs
 
 	[[noreturn]] void throwInternalError(ErrMsgPtr errMsg)
@@ -407,11 +411,20 @@ namespace { // local defs
 
 	// #1418: in a Debug build the assert(0) of the throwers below ends the process before the
 	// exception takes its text anywhere, so a headless run logged only "Assertion failed: 0" with
-	// the line of the thrower. Report what failed and where first, on stderr and in every open log.
+	// the line of the thrower. Report what failed and where first, on stderr and in every open log,
+	// after the log messages that still waited for delivery, and on Windows with a minidump, since
+	// a rare failure is otherwise left without a stack (#1429).
 	void reportInternalError(CharPtr type, CharPtr msg, CharPtr sourceFile, int line)
 	{
 #if !defined(NDEBUG)
+		DBG_WriteQueuedMsgsAsFatalLines();
 		DBG_WriteFatalLine(mySSPrintF("{}: {}, file {}, line {}", type, msg, sourceFile, line).c_str());
+#if defined(WIN32)
+		if (CharPtr dumpPath = WriteInternalErrorDump())
+			DBG_WriteFatalLine(mySSPrintF("{}: a minidump of this process was written to {}", type, dumpPath).c_str());
+		else
+			DBG_WriteFatalLine(mySSPrintF("{}: no minidump was written; InitCrashDumpSupport and WriteCrashDump list the conditions", type).c_str());
+#endif
 		DBG_FlushLogs();
 #endif
 	}
@@ -874,7 +887,35 @@ namespace { // crash dump state; all of it prepared by InitCrashDumpSupport whil
 		return s_PrevUnhandledExceptionFilter ? s_PrevUnhandledExceptionFilter(pExp) : EXCEPTION_CONTINUE_SEARCH;
 	}
 
+	// The code of the structured exception that WriteInternalErrorDump raises to get the context of its own
+	// thread; "MGC" (for MG_CHECK, though it serves every internal-error thrower) in the low bytes, so that
+	// it is recognised in the dump.
+	constexpr unsigned int DMS_SE_INTERNAL_ERROR_DUMP = 0xE04D4743;
+
+	int InternalErrorDumpFilter(_EXCEPTION_POINTERS* pExp)
+	{
+		WriteCrashDump(DMS_SE_INTERNAL_ERROR_DUMP, pExp);
+		return EXCEPTION_EXECUTE_HANDLER;
+	}
+
 } // end anonymous namespace
+
+// A dump of the process at a failed internal check of a Debug build, taken while the thread that failed
+// still has its frames, by the writer of the crash dumps; the one dump per process is then spent on it.
+// Returns the path of the dump, or null when none was written (#1429).
+CharPtr WriteInternalErrorDump()
+{
+	if (s_CrashDumpTaken)
+		return nullptr; // spent already: s_CrashDumpPath names that earlier dump, not one of this failure
+	__try
+	{
+		RaiseException(DMS_SE_INTERNAL_ERROR_DUMP, 0, 0, nullptr);
+	}
+	__except (InternalErrorDumpFilter(GetExceptionInformation()))
+	{
+	}
+	return s_CrashDumpPath[0] ? s_CrashDumpPath : nullptr;
+}
 
 // Called once at startup, from DMS_Rtc_Load, while there is a working heap to do it with; the
 // crash path itself then needs no registry lookup, no allocation and no thread creation.

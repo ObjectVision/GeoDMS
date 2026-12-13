@@ -90,6 +90,12 @@ RTC_CALL void       DMS_CONV DBG_FlushLogs();
 // process is about to end without running destructors.
 RTC_CALL void       DMS_CONV DBG_WriteFatalLine(CharPtr line);
 
+// Write the log messages that still wait in the delivery queue by the same route as DBG_WriteFatalLine,
+// for a process that is about to stop: the delivery thread empties that queue only every 200 ms, so
+// without this a log misses what happened just before the stop (#1429). Skipped, with a line that says
+// so, when the queue is locked, as it is when the calling thread stopped while it was reporting.
+RTC_CALL void       DMS_CONV DBG_WriteQueuedMsgsAsFatalLines();
+
 // Install the fatal-path diagnostics: a std::terminate handler (and, on MSVC, a purecall handler)
 // that name the in-flight exception and the thread's context chain, flush the logs, and then end the
 // process deliberately instead of letting it die at ucrtbase!abort with a bare 0xC0000409.
