@@ -181,6 +181,7 @@ extern StaticTokenID t_Dot;              // §5.9 current-domain reference in me
 		void BindArgs(); // the start of ReduceValue: check the arguments against the parameters and bind them
 		const CallArg* FindEnvArg(TokenID symbID) const; // §5.10 closure-env lookup: the captured argument, or null
 		LispRef ReduceBodyItem(const TreeItem* bodyItem);
+		LispRef FoldBodyChecks(const TreeItem* bodyItem, LispRef key); // #1431: the IntegrityChecks that guard bodyItem, folded around its key
 		// #1365: the body item `bodyItem` with the rule 'instantiate G(args)', `innerCall` being (G args),
 		// and the item `relPath` ('total', or 'kept/v') of such a copy, named by `fullStr` in this body
 		LispRef ReduceBodyInstance(const TreeItem* bodyItem, const TreeItem* refScope, LispPtr innerCall);

@@ -1,0 +1,17 @@
+// EXPECT-FAILURE: IntegrityCheck : 'lt(uint32(10u64 ), uint32(5u64 ))' is not true
+// #1431: the check on the result item of F is violated by a direct call; it must fail as 'instantiate' does.
+container fn_test_icheck_body_neg1
+{
+	function F(parameter<uint32> x) -> parameter<uint32> := y
+	{
+		parameter<uint32> y := x + 1, IntegrityCheck = "x < 5";
+	}
+	container results
+	{
+		parameter<uint32> rf := F(10);
+	}
+	container checks
+	{
+		parameter<bool> ok_f := results/rf == 11, IntegrityCheck = "ok_f == true";
+	}
+}

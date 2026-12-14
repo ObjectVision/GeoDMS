@@ -55,6 +55,7 @@
 #include "LispContextHandle.h"
 #include "TreeItemContextHandle.h"
 #include "TreeItemClass.h"
+#include "TreeItemProps.h"
 #include "MoreDataControllers.h"
 #include "DataArrayValue.h"
 
@@ -521,7 +522,57 @@ namespace hof {
 
 		m_InProgress.erase(bodyItem);
 		m_Reductions[bodyItem] = result;
-		return result;
+		return FoldBodyChecks(bodyItem, result);
+	}
+
+	// #1431: the IntegrityChecks that guard `bodyItem` in an instantiated copy of the function, its
+	// own and those of the items it lies in up to and including the function item, folded around
+	// its reduced key `key` as TreeItem_CreateCheckedExpr does for a configured item, so that a
+	// direct call checks what 'instantiate' checks, and as lazily: only for the body items that
+	// the result needs. On entry m_Reductions holds the unchecked key, which a condition that
+	// refers to the guarded item takes, as its raw key in the instantiated form (#1180); the
+	// reductions made while the conditions are reduced are dropped afterwards, because the ones
+	// that depend on `bodyItem` hold that unchecked key
+	LispRef FunctionApplication::FoldBodyChecks(const TreeItem* bodyItem, LispRef key)
+	{
+		if (m_InstancesByItem.contains(bodyItem) || IsFoldTraceKey(key))
+			return key; // no value of its own to guard (#1347, #1365); its items have their own checks
+		bool isUnit = IsUnit(bodyItem);
+		std::vector<const TreeItem*> guardians;
+		for (const TreeItem* g = bodyItem; g; g = (g == m_FuncItem) ? nullptr : g->GetTreeParent().get())
+		{
+			if (!integrityCheckPropDefPtr->HasNonDefaultValue(g))
+				continue;
+			if (isUnit)
+			{
+				if (g == bodyItem)
+					throwErrorF("ExprParser", "'{}': an IntegrityCheck on a unit in a function body is not evaluated when the function is applied as a value; use 'instantiate {}(...)', or check the arguments at the call"
+						, bodyItem->GetFullName().c_str(), m_FuncItem->GetNameID());
+				continue; // the data items that use this unit carry the check of an enclosing item
+			}
+			guardians.push_back(g);
+		}
+		if (guardians.empty())
+			return key;
+
+		auto reductionsBefore = m_Reductions;
+		for (const TreeItem* guardian : guardians)
+		{
+			SharedStr checkStr = integrityCheckPropDefPtr->GetValue(guardian);
+			if (AbstrCalculator::MustEvaluate(checkStr.c_str()))
+				throwErrorF("ExprParser", "'{}': leading-'=' string indirection is not supported in an IntegrityCheck inside a function body"
+					, guardian->GetFullName().c_str());
+			auto checkCalc = AbstrCalculator::ConstructFromStr(guardian, checkStr, CalcRole::Checker);
+			// names resolve as in the rule of a data item: from the scope it lies in; for a container,
+			// such as the function item with its parameters, from the container itself
+			const TreeItem* refScope = (IsDataItem(guardian) && guardian != m_FuncItem) ? guardian->GetTreeParent().get() : guardian;
+			MG_CHECK(refScope);
+			LispRef cond = SubstituteBodyExpr(refScope, RewriteExpr(checkCalc->GetLispExprOrg()));
+			key = ExprList(token::integrity_check, key, cond);
+		}
+		reductionsBefore[bodyItem] = key;
+		m_Reductions = std::move(reductionsBefore);
+		return key;
 	}
 
 	// #1365: 'instantiate G(args)' as the rule of a body item, with G a function. A function that is

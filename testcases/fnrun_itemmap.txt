@@ -123,3 +123,4 @@ stor_georef_roundtrip_1_write.dms /export
 stor_tif_photometric_1_write.dms /export
 stor_gdalwrite_subbyte_1_write.dms /export
 stor_gdalgrid_u2_1_write.dms /export
+fn_test_icheck_body_defcheck_neg.dms /failing

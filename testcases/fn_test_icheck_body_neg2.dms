@@ -1,0 +1,18 @@
+// EXPECT-FAILURE: IntegrityCheck : 'lt(uint32(10u64 ), uint32(5u64 ))' is not true
+// #1431: the check on an intermediate item of G is violated by a direct call; it must fail as 'instantiate' does.
+container fn_test_icheck_body_neg2
+{
+	function G(parameter<uint32> x) -> parameter<uint32> := z
+	{
+		parameter<uint32> y := x + 1, IntegrityCheck = "x < 5";
+		parameter<uint32> z := y * 2;
+	}
+	container results
+	{
+		parameter<uint32> rg := G(10);
+	}
+	container checks
+	{
+		parameter<bool> ok_g := results/rg == 22, IntegrityCheck = "ok_g == true";
+	}
+}

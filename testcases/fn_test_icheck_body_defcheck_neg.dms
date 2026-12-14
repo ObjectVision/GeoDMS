@@ -1,0 +1,11 @@
+// EXPECT-FAILURE: 'xx': unknown identifier in body of function '/F'
+// #1431: the IntegrityCheck of a body item is part of what a direct call evaluates, so the
+// definition check resolves its names as well: a misspelled name fails the definition.
+container fn_test_icheck_body_defcheck_neg
+{
+	function F(parameter<uint32> x) -> parameter<uint32> := y
+	{
+		parameter<uint32> y := x + 1, IntegrityCheck = "xx < 5";
+	}
+	parameter<uint32> failing := F(3);
+}

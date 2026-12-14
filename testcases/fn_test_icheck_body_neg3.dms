@@ -1,0 +1,21 @@
+// EXPECT-FAILURE: IntegrityCheck : 'lt(uint32(10u64 ), uint32(5u64 ))' is not true
+// #1431: the check on a container in the body of C is violated by a direct call; it must fail as 'instantiate' does.
+container fn_test_icheck_body_neg3
+{
+	function C(parameter<uint32> x) -> parameter<uint32> := r
+	{
+		container inner: IntegrityCheck = "x < 5"
+		{
+			parameter<uint32> y := x + 1;
+		}
+		parameter<uint32> r := inner/y;
+	}
+	container results
+	{
+		parameter<uint32> rc := C(10);
+	}
+	container checks
+	{
+		parameter<bool> ok_c := results/rc == 11, IntegrityCheck = "ok_c == true";
+	}
+}

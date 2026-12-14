@@ -56,6 +56,7 @@
 #include "LispContextHandle.h"
 #include "TreeItemContextHandle.h"
 #include "TreeItemClass.h"
+#include "TreeItemProps.h"
 #include "MoreDataControllers.h"
 #include "DataArrayValue.h"
 
@@ -2141,6 +2142,18 @@ namespace hof {
 			UnifyData(inferred, declared, ruleSrc, declSrc);
 		}
 		DefType itemType = declared.kind != DefType::Kind::Unknown ? declared : inferred;
+		// #1431: a direct call evaluates the IntegrityCheck of a body item, so its names must resolve
+		// here too; a reference to the item itself is still in progress and stays open
+		if (integrityCheckPropDefPtr->HasNonDefaultValue(refItem))
+		{
+			SharedStr checkStr = integrityCheckPropDefPtr->GetValue(refItem);
+			if (!AbstrCalculator::MustEvaluate(checkStr.c_str()))
+			{
+				auto checkCalc = AbstrCalculator::ConstructFromStr(refItem, checkStr, CalcRole::Checker);
+				auto refScope = refItem->GetTreeParent();
+				InferExpr(refScope.get(), RewriteExpr(checkCalc->GetLispExprOrg()));
+			}
+		}
 		m_InProgress.erase(refItem);
 		m_ItemTypes[refItem] = itemType;
 		return itemType;

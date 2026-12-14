@@ -1,0 +1,69 @@
+// #1431: the IntegrityChecks in the body of a function are evaluated when the function is applied
+// as a value, F(x), as they are in a copy made with 'instantiate F(x)'. The checks hold here, so
+// the calls give their values; the negatives fn_test_icheck_body_neg1..4 break them.
+container fn_test_icheck_body
+{
+	// the check is on the result item
+	function F(parameter<uint32> x) -> parameter<uint32> := y
+	{
+		parameter<uint32> y := x + 1, IntegrityCheck = "x < 5";
+	}
+	// the check is on an item that the result uses
+	function G(parameter<uint32> x) -> parameter<uint32> := z
+	{
+		parameter<uint32> y := x + 1, IntegrityCheck = "x < 5";
+		parameter<uint32> z := y * 2;
+	}
+	// a check that names the item it guards reads the value of that item
+	function S(parameter<uint32> x) -> parameter<uint32> := y
+	{
+		parameter<uint32> y := x + 1, IntegrityCheck = "y < 10";
+	}
+	// an item that the result does not use is not computed, and its check is not evaluated,
+	// as in an instantiated copy where only the requested items are computed
+	function U(parameter<uint32> x) -> parameter<uint32> := y
+	{
+		parameter<uint32> unused := x, IntegrityCheck = "x > 100";
+		parameter<uint32> y := x + 1;
+	}
+	// a check on a container in the body guards the items in it
+	function C(parameter<uint32> x) -> parameter<uint32> := r
+	{
+		container inner: IntegrityCheck = "x < 5"
+		{
+			parameter<uint32> y := x + 1;
+		}
+		parameter<uint32> r := inner/y;
+	}
+	// an attribute result, checked per element
+	function A(unit<uint32> D; attribute<uint32> v (D)) -> attribute<uint32> (D) := w
+	{
+		attribute<uint32> w (D) := v + 1, IntegrityCheck = "v < 10";
+	}
+
+	unit<uint32> Dom : nrofrows = 3
+	{
+		attribute<uint32> v : [1, 2, 3];
+	}
+
+	container results
+	{
+		parameter<uint32> rf := F(3);
+		parameter<uint32> rg := G(3);
+		parameter<uint32> rs := S(3);
+		parameter<uint32> ru := U(3);
+		parameter<uint32> rc := C(3);
+		parameter<uint32> rtwo := F(1) + F(2);
+		attribute<uint32> ra (Dom) := A(Dom, Dom/v);
+	}
+	container checks
+	{
+		parameter<bool> ok_f   := results/rf == 4, IntegrityCheck = "ok_f == true";
+		parameter<bool> ok_g   := results/rg == 8, IntegrityCheck = "ok_g == true";
+		parameter<bool> ok_s   := results/rs == 4, IntegrityCheck = "ok_s == true";
+		parameter<bool> ok_u   := results/ru == 4, IntegrityCheck = "ok_u == true";
+		parameter<bool> ok_c   := results/rc == 4, IntegrityCheck = "ok_c == true";
+		parameter<bool> ok_two := results/rtwo == 5, IntegrityCheck = "ok_two == true";
+		parameter<bool> ok_a   := all(results/ra == Dom/v + 1), IntegrityCheck = "ok_a == true";
+	}
+}

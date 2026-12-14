@@ -1,0 +1,22 @@
+// EXPECT-FAILURE: IntegrityCheck : 'lt(DataArray(
+// EXPECT-FAILURE: , uint32(10u64 ))' is not true at row 1
+// #1431: the check on an attribute result of A is violated for one element; it must fail as 'instantiate' does.
+container fn_test_icheck_body_neg4
+{
+	function A(unit<uint32> D; attribute<uint32> v (D)) -> attribute<uint32> (D) := w
+	{
+		attribute<uint32> w (D) := v + 1, IntegrityCheck = "v < 10";
+	}
+	unit<uint32> Dom : nrofrows = 3
+	{
+		attribute<uint32> v : [1, 20, 3];
+	}
+	container results
+	{
+		attribute<uint32> ra (Dom) := A(Dom, Dom/v);
+	}
+	container checks
+	{
+		parameter<bool> ok_a := all(results/ra == Dom/v + 1), IntegrityCheck = "ok_a == true";
+	}
+}
