@@ -1076,6 +1076,7 @@ void OperationContext_AddOcCount(OperationContext* self)
 // Construct for a FuncDC-backed operation (operator execution).
 OperationContext::OperationContext(const FuncDC* self)
 	: m_FuncDC(self)
+	, m_CanRunParallel(self->GetOperator()->CanRunParallel())
 	, m_PhaseNumber(self->GetPhaseNumber())
 {
 	assert(m_PhaseNumber);
@@ -1178,7 +1179,9 @@ void OperationContext_scheduleThis(OperationContext* self)
 task_status OperationContext_ScheduleThis(OperationContext* self, bool runDirect, explain_context_ptr_t context)
 {
 	assert(self);
-	if (self->m_FuncDC && !self->GetOperator()->CanRunParallel())
+	// m_CanRunParallel, not GetOperator(): Join comes here for a supplier that a worker may be ending,
+	// which resets m_FuncDC between a test of it and the reads in GetOperator() (#1429)
+	if (self->m_FuncDC && !self->m_CanRunParallel)
 		runDirect = true;
 
 	if (runDirect)
@@ -1217,7 +1220,7 @@ task_status OperationContext_ScheduleThis(OperationContext* self, bool runDirect
 		// Async path: enqueue for activation.
 		assert(!context);
 
-		assert(!self->m_FuncDC || self->GetOperator()->CanRunParallel());
+		assert(!self->m_FuncDC || self->m_CanRunParallel);
 		leveled_std_section::scoped_lock lock(cs_ThreadMessing);
 
 		OperationContext_scheduleThis(self);

@@ -382,6 +382,11 @@ public:
 	// Weak reference to source FuncDC; may become null if DC is reset.
 	WeakPtr<const FuncDC> m_FuncDC;
 
+	// Whether the operator may run on a worker thread, taken from the FuncDC when the context is made.
+	// Code that holds no cs_ThreadMessing reads this instead of GetOperator(), because another thread
+	// can reset m_FuncDC when the context ends (#1429).
+	const bool            m_CanRunParallel;
+
 	// Suppliers this context depends on (strong references to keep them alive while needed).
 	SupplierSet           m_Suppliers;
 
