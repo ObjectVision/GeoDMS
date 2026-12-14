@@ -105,7 +105,6 @@ namespace treeitem_production_task
 				assert(self->GetCurrPhaseNumber() >= producer->m_PhaseNumber);
 
 				producer->Join();
-				producer->WaitForReleasedInterests();
 			}
 		}
 

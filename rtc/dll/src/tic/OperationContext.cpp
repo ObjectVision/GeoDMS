@@ -2262,18 +2262,15 @@ void OperationContext::OnEnd(task_status status) noexcept
 	DMS_ENTERS_ITEM(ord_level_type::ItemRegister, dms_exclusive_v);
 	assert(status >= task_status::cancelled);
 
+	separated_resources separated;
 	{
-		separated_resources separated;
-		{
-			leveled_std_section::scoped_lock lock(cs_ThreadMessing);
-			separated = onEnd(status);
-			assert(getStatus() >= task_status::cancelled);
-		}
-		separated.garbage.clear(); // after the lock (#1233)
-		if (separated.wasSeparated)
-			StartOperationContextsAfterEnd(); // after the garbage (#1418)
-	} // and both before the readers are told (#1409)
-	markInterestsReleased();
+		leveled_std_section::scoped_lock lock(cs_ThreadMessing);
+		separated = onEnd(status);
+		assert(getStatus() >= task_status::cancelled);
+	}
+	separated.garbage.clear(); // after the lock (#1233)
+	if (separated.wasSeparated)
+		StartOperationContextsAfterEnd(); // after the garbage (#1418)
 }
 
 // Decrease activated/running count and set 'status'. Requires cs_ThreadMessing.
@@ -2341,8 +2338,6 @@ bool OperationContext::separateResourcesInPlace(task_status status)
 		NoAllocationRegion noAllocation;
 		releaseRunCount(status);
 		assert(getStatus() == status);
-		if (status != task_status::done)
-			markInterestsReleased(); // only OnEnd(done) is waited for; these callers destroy the garbage later themselves
 	}
 
 	// Hand the running booking over to the retained one: a completed result keeps occupying memory
