@@ -12,6 +12,7 @@
 #include "DbgInterface.h" // DBG_WriteFatalLine, DBG_FlushLogs
 
 #include <cstdlib> // std::_Exit, for the assertion path of #1265
+#include <csignal> // SIGABRT, for the dump at a failed CRT assert (#1429)
 #if defined(__GNUC__)
 #include <cxxabi.h> // abi::__cxa_demangle, for CppTypeName
 #endif
@@ -917,6 +918,27 @@ CharPtr WriteInternalErrorDump()
 	return s_CrashDumpPath[0] ? s_CrashDumpPath : nullptr;
 }
 
+#if !defined(NDEBUG)
+
+// A plain assert that fails in a console process such as GeoDmsRun writes its line to stderr and calls
+// abort(), on a path that consults neither _CrtSetReportHook nor dms_assertion_failed. abort() raises
+// SIGABRT first, so this handler gives such a failure the same queued log lines and minidump as a
+// failed check; when it returns, abort() ends the process as before (#1429). A failed check ends in
+// assert(0) and so comes here too, after it reported its own dump; then there is nothing to add.
+static void __cdecl DmsAbortSignalHandler(int)
+{
+	DBG_WriteQueuedMsgsAsFatalLines();
+	if (s_CrashDumpTaken)
+		return;
+	if (CharPtr dumpPath = WriteInternalErrorDump())
+		DBG_WriteFatalLine(mySSPrintF("abort: a minidump of this process was written to {}", dumpPath).c_str());
+	else
+		DBG_WriteFatalLine("abort: no minidump was written; InitCrashDumpSupport and WriteCrashDump list the conditions");
+	DBG_FlushLogs();
+}
+
+#endif
+
 // Called once at startup, from DMS_Rtc_Load, while there is a working heap to do it with; the
 // crash path itself then needs no registry lookup, no allocation and no thread creation.
 RTC_CALL void InitCrashDumpSupport()
@@ -948,6 +970,9 @@ RTC_CALL void InitCrashDumpSupport()
 	}
 
 	s_PrevUnhandledExceptionFilter = SetUnhandledExceptionFilter(DmsUnhandledExceptionFilter);
+#if !defined(NDEBUG)
+	std::signal(SIGABRT, DmsAbortSignalHandler);
+#endif
 }
 
 int signalHandling(unsigned int u, _EXCEPTION_POINTERS* pExp, bool passBorlandException)
