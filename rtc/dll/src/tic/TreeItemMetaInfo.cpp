@@ -1068,6 +1068,84 @@ bool IntegrityCheckFailure(const TreeItem* self, const AbstrDataItem* iCheckerRe
 	return true;
 }
 
+// #1431: the IntegrityChecks in the body of a function that the calculation rule of self calls directly are folded
+// into that rule as conditions (FunctionApplication::FoldBodyChecks). In a copy made with instantiate they are the own
+// checks of its items, which the validate phase of those items evaluates; here self evaluates them, so that an update of
+// self judges them also when no data of self is asked for. A condition is shared by identity between the items that make
+// the same call, so its verdict is judged for each of them and not taken from the progress of its DataController.
+// Returns AVS_SuspendedOrFailed for suspension only, as TreeItem_ValidateIntegrity does.
+static ActorVisitState TreeItem_ValidateFoldedBodyChecks(const TreeItem* self)
+{
+	if (!IsDataItem(self) || !self->HasCalculator())
+		return AVS_Ready;
+	try
+	{
+		auto calculator = self->GetCalculator();
+		if (!calculator)
+			return AVS_Ready;
+		for (const LispRef& cond : calculator->GetFoldedBodyChecks())
+		{
+			TreeItemContextHandle tich2(self, "IntegrityCheck Evaluation");
+
+			auto condDC = GetOrCreateDataController(cond);
+			MG_CHECK(condDC);
+			FutureData condInterest = condDC; // CallCalcResult requires interest
+			condDC->MakeResult();
+			if (condDC->WasFailed(FailType::MetaInfo))
+			{
+				self->Fail(condDC.get());
+				return AVS_Ready;
+			}
+			CheckResultingTreeItem(condDC->GetOld(), DataArray<Bool>::GetStaticClass());
+
+			DataReadLockContainer c;
+			auto condFD = condDC->CallCalcResult(nullptr);
+			if (!condFD)
+			{
+				if (SuspendTrigger::DidSuspend())
+					return AVS_SuspendedOrFailed;
+				self->Fail(condDC.get());
+				return AVS_Ready;
+			}
+			SharedDataItem condResult = make_shared_tree(AsDynamicDataItem(condDC->GetOld()), existing_obj{});
+			if (condResult)
+			{
+				std::shared_ptr<const TreeItem> adiCondResult = condResult->GetCurrUltimateItem();
+				if (!WaitForReadyOrSuspendTrigger(adiCondResult.get()))
+				{
+					if (adiCondResult->WasFailed())
+					{
+						self->Fail(adiCondResult.get());
+						return AVS_Ready;
+					}
+					assert(SuspendTrigger::DidSuspend());
+					return AVS_SuspendedOrFailed;
+				}
+			}
+			if (!condResult || !c.Add(condResult.get(), DrlType::Suspendible))
+			{
+				if (SuspendTrigger::DidSuspend())
+					return AVS_SuspendedOrFailed;
+				if (condDC->WasFailed(FailType::Data))
+					self->Fail(condDC.get());
+				else if (condResult && condResult->WasFailed(FailType::Data))
+					self->Fail(condResult.get());
+				else
+					self->Fail("Unknown error in IntegrityCheck: ", FailType::MetaInfo);
+				return AVS_Ready;
+			}
+			if (IntegrityCheckFailure(self, condResult.get(), [cond]() { return AsFLispSharedStr(cond, FormattingFlags::None); }))
+				return AVS_Ready;
+		}
+	}
+	catch (...)
+	{
+		auto err = catchException(false);
+		self->DoFailCaller(err, FailType::Validate);
+	}
+	return AVS_Ready;
+}
+
 // #1180: validate self against its OWN IntegrityCheck only; the ancestors' verdicts arrive by
 // validating the parent first -- which covers ITS ancestors the same way -- and inheriting a
 // validate failure. This walks each chain once per update sweep, instead of every descendant
@@ -1096,6 +1174,11 @@ static ActorVisitState TreeItem_ValidateIntegrity(const TreeItem* self)
 			return AVS_Ready;
 		}
 	}
+
+	if (TreeItem_ValidateFoldedBodyChecks(self) == AVS_SuspendedOrFailed)
+		return AVS_SuspendedOrFailed;
+	if (self->WasFailed(FailType::Validate))
+		return AVS_Ready;
 
 	if (!self->HasIntegrityChecker())
 		return AVS_Ready;

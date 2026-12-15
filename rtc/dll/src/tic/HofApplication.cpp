@@ -569,6 +569,8 @@ namespace hof {
 			MG_CHECK(refScope);
 			LispRef cond = SubstituteBodyExpr(refScope, RewriteExpr(checkCalc->GetLispExprOrg()));
 			key = ExprList(token::integrity_check, key, cond);
+			if (m_SubstBuff)
+				m_SubstBuff->m_FoldedBodyChecks.push_back(cond);
 		}
 		reductionsBefore[bodyItem] = key;
 		m_Reductions = std::move(reductionsBefore);

@@ -48,6 +48,7 @@ struct SubstitutionBuffer
 	TTreeItemSet m_SupplierSet;
 	std::shared_ptr<const StructuredFunctionResult> m_StructuredFunctionResult;
 	std::vector<std::shared_ptr<KeptData>> m_KeptData; // #1364: data that the substitution calculated and that the calculator keeps (DataController.h, KeepDataUntilAsked)
+	std::vector<LispRef> m_FoldedBodyChecks; // #1431: the conditions of the IntegrityChecks in function bodies that the substitution folded into the expression
 
 	bool m_CollectSuppliers;
 
@@ -140,6 +141,9 @@ public:
 	virtual SharedStr GetExpr() const;
 	TIC_CALL virtual void      WriteHtmlExpr(OutStreamBase& stream) const;
 	virtual TIC_CALL MetaInfo  GetMetaInfo() const;
+	// #1431: the conditions of the IntegrityChecks in the bodies of the functions that this expression calls directly. GetMetaInfo folds
+	// them into the expression, and the validate phase of the item evaluates them, as it evaluates the checks of an instantiated body.
+	TIC_CALL const std::vector<LispRef>& GetFoldedBodyChecks() const;
 	virtual LispRef   GetLispExprOrg() const { return m_LispExprOrg; } // overridable, but with default behaviour
 
 	TIC_CALL virtual bool IsSourceRef() const;
@@ -202,6 +206,7 @@ public:
 	mutable BestItemRef m_BestGuessErrorSuppl;
 	mutable std::vector<SharedTreeItem> m_NamedSuppliers;
 	mutable std::vector<std::shared_ptr<KeptData>> m_KeptData; // #1364: data that GetMetaInfo calculated (the final state of a fold_c), kept until it is asked for or this calculator goes
+	mutable std::vector<LispRef> m_FoldedBodyChecks; // #1431: see GetFoldedBodyChecks
 
 	friend struct TreeItem;
 	friend struct InterestReporter;

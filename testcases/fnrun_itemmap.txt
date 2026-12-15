@@ -124,3 +124,6 @@ stor_tif_photometric_1_write.dms /export
 stor_gdalwrite_subbyte_1_write.dms /export
 stor_gdalgrid_u2_1_write.dms /export
 fn_test_icheck_body_defcheck_neg.dms /failing
+fn_test_icheck_body_neg5.dms /results/rf
+fn_test_icheck_body_neg6.dms /results/rsum
+fn_test_icheck_body_neg7.dms /results/ra

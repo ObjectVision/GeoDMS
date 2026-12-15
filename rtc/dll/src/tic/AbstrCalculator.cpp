@@ -1213,6 +1213,7 @@ LispRef AbstrCalculator::SubstituteExpr_impl(SubstitutionBuffer& substBuff, Lisp
 					return {};
 				}
 				std::move(localBuffer.m_KeptData.begin(), localBuffer.m_KeptData.end(), std::back_inserter(substBuff.m_KeptData)); // #1364
+				std::move(localBuffer.m_FoldedBodyChecks.begin(), localBuffer.m_FoldedBodyChecks.end(), std::back_inserter(substBuff.m_FoldedBodyChecks)); // #1431
 				goto exit;
 			}
 			if (head->GetSymbID() == token::arrow)
@@ -1257,6 +1258,7 @@ LispRef AbstrCalculator::SubstituteExpr_impl(SubstitutionBuffer& substBuff, Lisp
 					return {};
 				}
 				std::move(localBuffer.m_KeptData.begin(), localBuffer.m_KeptData.end(), std::back_inserter(substBuff.m_KeptData)); // #1364
+				std::move(localBuffer.m_FoldedBodyChecks.begin(), localBuffer.m_FoldedBodyChecks.end(), std::back_inserter(substBuff.m_FoldedBodyChecks)); // #1431
 
 				bufferValue =
 					ExprList(token::lookup
@@ -1832,6 +1834,7 @@ auto AbstrCalculator::GetMetaInfo() const -> MetaInfo
 
 			m_LispExprSubst = SubstituteExpr(substBuff, RewriteExpr(GetLispExprOrg()));
 			m_KeptData = std::move(substBuff.m_KeptData); // #1364
+			m_FoldedBodyChecks = std::move(substBuff.m_FoldedBodyChecks); // #1431
 
 			// process registered suppliers
 			std::vector<SharedTreeItem> supplierArrayCopy; supplierArrayCopy.swap(m_NamedSuppliers);
@@ -1846,6 +1849,12 @@ auto AbstrCalculator::GetMetaInfo() const -> MetaInfo
 		}
 	}
 	return m_LispExprSubst;
+}
+
+const std::vector<LispRef>& AbstrCalculator::GetFoldedBodyChecks() const
+{
+	GetMetaInfo();
+	return m_FoldedBodyChecks;
 }
 
 // *****************************************************************************

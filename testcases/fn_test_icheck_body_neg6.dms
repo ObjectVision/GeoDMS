@@ -1,0 +1,14 @@
+// EXPECT-FAILURE: IntegrityCheck : 'lt(uint32(10u64 ), uint32(5u64 ))' is not true
+// #1431: an item without a check of its own that reads a call of F must still evaluate the check in the body of F.
+container fn_test_icheck_body_neg6
+{
+	function F(parameter<uint32> x) -> parameter<uint32> := y
+	{
+		parameter<uint32> y := x + 1, IntegrityCheck = "x < 5";
+	}
+	container results
+	{
+		parameter<uint32> rf   := F(10);
+		parameter<uint32> rsum := rf + F(10) + 0;
+	}
+}
