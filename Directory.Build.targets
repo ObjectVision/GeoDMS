@@ -201,11 +201,14 @@
 
   <!-- Deploy only the transitive conda DLLs actually imported by the G build.
        The script deliberately prefers the locked GLOBIO copies for shared names
-       (geos_c.dll, tiff.dll, sqlite3.dll, ...) but retains the current v145 CRT. -->
+       (geos_c.dll, tiff.dll, sqlite3.dll, ...) but retains the current v145 CRT.
+       PSModulePath is unset first, so that Windows PowerShell builds its own module paths:
+       in a build started from PowerShell 7 it would inherit those of PowerShell 7 and not
+       find Get-FileHash. -->
   <Target Name="DmsDeployGlobioDeps"
           AfterTargets="Build"
           Condition="'$(GeoDmsGlobio)' == 'true' and '$(ConfigurationType)' == 'Application' and Exists('$(OutDir)')">
-    <Exec Command="powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)tools\deploy-globio-runtime.ps1&quot; -OutputDir &quot;$(OutDir.TrimEnd('\'))&quot; -GlobioRoot &quot;$(GeoDmsGlobioRoot)&quot; -CopiedFilesLog &quot;$(IntDir)globio.applocal.log&quot;"
+    <Exec Command="set &quot;PSModulePath=&quot;&#xD;&#xA;powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)tools\deploy-globio-runtime.ps1&quot; -OutputDir &quot;$(OutDir.TrimEnd('\'))&quot; -GlobioRoot &quot;$(GeoDmsGlobioRoot)&quot; -CopiedFilesLog &quot;$(IntDir)globio.applocal.log&quot;"
           WorkingDirectory="$(MSBuildThisFileDirectory)" />
     <ReadLinesFromFile File="$(IntDir)globio.applocal.log"
                        Condition="Exists('$(IntDir)globio.applocal.log')">

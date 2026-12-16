@@ -8,6 +8,11 @@ REM outputs and dependencies to bin_GLOBIO/obj_GLOBIO/vcpkg_installed_GLOBIO.
 cd /d "%~dp0.."
 set "geodms_rootdir=%CD%"
 
+REM Unset, Windows PowerShell builds its own module paths. Started from PowerShell 7 it would
+REM inherit those of PowerShell 7 and not find Get-FileHash, which tools\deploy-globio-runtime.ps1
+REM uses in the build and below.
+set "PSModulePath="
+
 REM At Normal priority, whatever the console it is started from: see batch\RaisePriorityToNormal.ps1.
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0RaisePriorityToNormal.ps1"
 
@@ -27,6 +32,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "%geodms_rootdir%\tools\veri
 if errorlevel 1 goto :build_failed
 powershell -NoProfile -ExecutionPolicy Bypass -File "%geodms_rootdir%\tools\verify-globio-environment.ps1" -GlobioRoot "%GLOBIO_ENV_ROOT%"
 if errorlevel 1 goto :build_failed
+set "GLOBIO_MSBUILD="
+for /f "delims=" %%M in ('powershell -NoProfile -ExecutionPolicy Bypass -File "%geodms_rootdir%\tools\find-globio-msbuild.ps1"') do set "GLOBIO_MSBUILD=%%M"
+if not defined GLOBIO_MSBUILD goto :build_failed
 
 REM The G binding must compile and test against this environment's CPython 3.9,
 REM not an unrelated system PYTHON39_ROOT.
@@ -74,7 +82,7 @@ if exist "%OUTPUT_DIR%" rmdir /s /q "%OUTPUT_DIR%"
 powershell -NoProfile -ExecutionPolicy Bypass -File "%geodms_rootdir%\tools\patch-qtdeploy-targets.ps1"
 
 :retry_build
-"C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\amd64\MSBuild.exe" all22.sln -t:build -p:Configuration=Release -p:Platform=x64 -p:GeoDmsGlobio=true
+"%GLOBIO_MSBUILD%" all22.sln -t:build -p:Configuration=Release -p:Platform=x64 -p:GeoDmsGlobio=true
 if errorlevel 1 (
     choice /M "G build failed. Retry"
     if not errorlevel 2 goto :retry_build
