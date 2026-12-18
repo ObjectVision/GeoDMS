@@ -1,15 +1,15 @@
-**Pre-release.** GeoDms 20.32.0 contains all changes since 20.31.0, the latest full release. The main points are `concat` as an operator that writes the rows of a csv in one pass, with the new operator `concat_table`; `gdalwrite.vect` layers that again wait for their ExplicitSuppliers and take far less memory to write; grids and world files that other programs read as GeoDMS meant them; runs that report an allocation refused at the commit limit instead of stopping or hanging; and a direct function call that now evaluates the IntegrityChecks in the function body. Please read the last section before upgrading: some changes can affect an existing configuration. The linked issues and wiki pages give the details.
+**Pre-release.** GeoDms 21.0.0 contains all changes since 20.31.0, the latest full release. It no longer has the operators that GeoDms 20 refused as obsolete. The main points are `concat` as an operator that writes the rows of a csv in one pass, with the new operator `concat_table`; `gdalwrite.vect` layers that again wait for their ExplicitSuppliers and take far less memory to write; grids and world files that other programs read as GeoDMS meant them; runs that report an allocation refused at the commit limit instead of stopping or hanging; and a direct function call that now evaluates the IntegrityChecks in the function body. Please read the last section before upgrading: some changes can affect an existing configuration. The linked issues and wiki pages give the details.
 
 | Flavour or package | Asset |
 |---|---|
-| `.m`: Windows, MSBuild | `GeoDms20.32.0.m-Setup-x64.exe` |
-| `.c`: Windows, CMake | `GeoDms20.32.0.c-Setup-x64.exe` |
-| `.g`: Windows, GLOBIO compatibility | `GeoDms20.32.0.g-Setup-x64.exe` |
-| `.l`: Linux, Ubuntu 24.04 | `GeoDms20.32.0.l-linux-x64.deb`, `.tar.gz` (+ `.sha256`, `.sha256.p7s`) |
-| Python 3.12, 3.13 and 3.14 wheels, 64-bit Windows | `geodms-20.32.0-cp312-cp312-win_amd64.whl`, `-cp313-cp313-`, `-cp314-cp314-` |
-| Python 3.12, 3.13 and 3.14 wheels, 64-bit Linux | `geodms-20.32.0-cp312-cp312-manylinux_2_39_x86_64.whl`, `-cp313-cp313-`, `-cp314-cp314-` |
-| Python 3.9 wheel for the GLOBIO 4 environment, 64-bit Windows | `geodms_globio-20.32.0-cp39-cp39-win_amd64.whl` |
-| MCP server for AI agents, Python 3.12, 3.13 or 3.14, with a GeoDMS setup of the same version on 64-bit Windows or Linux | `geodms_mcp-20.32.0-py3-none-any.whl` |
+| `.m`: Windows, MSBuild | `GeoDms21.0.0.m-Setup-x64.exe` |
+| `.c`: Windows, CMake | `GeoDms21.0.0.c-Setup-x64.exe` |
+| `.g`: Windows, GLOBIO compatibility | `GeoDms21.0.0.g-Setup-x64.exe` |
+| `.l`: Linux, Ubuntu 24.04 | `GeoDms21.0.0.l-linux-x64.deb`, `.tar.gz` (+ `.sha256`, `.sha256.p7s`) |
+| Python 3.12, 3.13 and 3.14 wheels, 64-bit Windows | `geodms-21.0.0-cp312-cp312-win_amd64.whl`, `-cp313-cp313-`, `-cp314-cp314-` |
+| Python 3.12, 3.13 and 3.14 wheels, 64-bit Linux | `geodms-21.0.0-cp312-cp312-manylinux_2_39_x86_64.whl`, `-cp313-cp313-`, `-cp314-cp314-` |
+| Python 3.9 wheel for the GLOBIO 4 environment, 64-bit Windows | `geodms_globio-21.0.0-cp39-cp39-win_amd64.whl` |
+| MCP server for AI agents, Python 3.12, 3.13 or 3.14, with a GeoDMS setup of the same version on 64-bit Windows or Linux | `geodms_mcp-21.0.0-py3-none-any.whl` |
 
 A pre-release is not published on PyPI; install a wheel from the assets with `pip install <file>`.
 
