@@ -1,0 +1,19 @@
+// PLN-A03: a chain of 7000 parameters, each one step on from the previous, the shape of an iterated
+// calculation. Taking interest recurses once per step, about 1.4 KB of stack each, so the chain needs more
+// than the 8 MB stack that Linux gives a main thread by default; GeoDmsRun and GeoDmsGuiQt raise it to
+// 64 MB, as on Windows. Without that, this case crashes on Linux; 5000 steps still fit in 8 MB.
+container stack_chain_7000
+{
+	container gen
+	{
+		unit<uint32> steps := range(uint32, 0, 7001);
+		attribute<string> itemName (steps) := 'p' + string(id(steps));
+		attribute<string> stepRule (steps) := id(steps) == 0 ? '0.0' : 'p' + string(int32(id(steps)) - 1i) + ' + 1.0';
+	}
+	container chain := for_each_nedv(gen/itemName, gen/stepRule, void, float64);
+
+	container checks
+	{
+		parameter<float64> chain_end := /chain/p7000, IntegrityCheck = "chain_end == 7000.0";
+	}
+}
