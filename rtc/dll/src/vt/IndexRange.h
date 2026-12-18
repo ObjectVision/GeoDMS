@@ -42,6 +42,8 @@ struct DMS_TYPE_VISIBLE IndexRange : Couple<T>
 	T    size () const { return second - first; }
 };
 
+static_assert(std::is_trivially_copyable_v<IndexRange<std::size_t>>); // RTC-A07
+
 //----------------------------------------------------------------------
 // Section      : Undefined
 //----------------------------------------------------------------------

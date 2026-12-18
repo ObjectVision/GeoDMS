@@ -76,6 +76,9 @@ struct DMS_TYPE_VISIBLE Point: Couple<T>
 	T& FlippableY(bool colFirst) { return colFirst ? Y() : X(); }
 };
 
+static_assert(std::is_trivially_copyable_v<Point<double>>); // RTC-A07; the template operator = from Point<U> is no copy assignment
+static_assert(std::is_trivially_copyable_v<Point<short>>);
+
 template<class T> inline auto get_x(Point<T>&& p) noexcept -> T { return p.X(); }
 template<class T> inline auto get_y(Point<T>&& p) noexcept -> T { return p.Y(); }
 template<class T> inline auto get_x(Point<T>& p) noexcept-> T& { return p.X(); }

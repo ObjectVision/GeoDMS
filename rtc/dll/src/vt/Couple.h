@@ -22,6 +22,7 @@
 #include "vt/ElemTraits.h"
 #include "vt/Undefined.h"
 
+#include <type_traits>
 #include <utility>
 
 //----------------------------------------------------------------------
@@ -40,11 +41,9 @@ struct Couple
 	constexpr Couple(Undefined): first(UNDEFINED_VALUE(T)), second(UNDEFINED_VALUE(T))  {}
 
 //	Other Operations (specified)
-	constexpr void operator = (const Couple& rhs)
-	{
-		first  = rhs.first;
-		second = rhs.second;
-	}
+	// Defaulted rather than written out, which made every Couple, Point, Range and IndexRange non-trivially copyable
+	// and kept them from the memcpy, memmove and memset paths of rangefuncs.h and the standard library (RTC-A07).
+	Couple& operator = (const Couple& rhs) = default;
 	constexpr void swap(Couple& oth)
 	{
 		std::swap(first,  oth.first );
@@ -53,6 +52,8 @@ struct Couple
 
 	T first, second;
 };
+
+static_assert(std::is_trivially_copyable_v<Couple<double>>);
 
 //----------------------------------------------------------------------
 // Section      : Value identity

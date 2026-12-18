@@ -73,6 +73,9 @@ struct DMS_TYPE_VISIBLE Range : Couple<T>
 	bool is_max  () const { dms_assert(!inverted()); return first == MinValue<T>() && second == MaxValue<T>(); }
 };
 
+static_assert(std::is_trivially_copyable_v<Range<double>>); // RTC-A07
+static_assert(std::is_trivially_copyable_v<Range<Point<double>>>);
+
 
 //----------------------------------------------------------------------
 // Section      :	ordering

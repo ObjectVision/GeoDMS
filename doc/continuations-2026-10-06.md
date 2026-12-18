@@ -105,7 +105,7 @@ configuration can reach it.
 
 Lower in the queue, still worth recording: the MMD source-version drafts of storage-read-operators
 decision 12; the one-pass read for dbf/odbc (N columns = N scans); `storage_read_attrs`;
-GEO-A44/A45; QT-A14 (tree model O(N²)); RTC-A07 (trivially copyable `Point`/`Range`, unmeasured);
+GEO-A44/A45; QT-A14 (tree model O(N²));
 SHV-A03 (WMS `io_context` on two threads); PLN-A17 (Python engine lifecycle); #1293
 (`first_rel`/`second_rel` for a factor of a combined domain, which saves 11 hand-written decodes
 in NetworkModel_PBL); #1276 (units in MMD); Jenks parallel `CalcRange` halves; class-break §6.
