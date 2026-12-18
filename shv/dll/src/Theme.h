@@ -13,7 +13,7 @@
 #include "act/Actor.h"
 #include "act/any.h"
 #include "vt/color.h"
-#include "ptr/WeakPtr.h"
+#include "ptr/ObserverPtr.h"
 
 #include "TreeItem.h"
 #include "DataLocks.h"
@@ -87,7 +87,7 @@ public:
 	DmsColor  GetColorAspectValue   () const;
 	SharedStr GetTextAspectValue    () const;
 
-	WeakPtr<const AbstrThemeValueGetter> GetValueGetter() const;
+	ObserverPtr<const AbstrThemeValueGetter> GetValueGetter() const;
 	Float64 GetMaxValue() const;
 
 	void Disable()          { m_State.Set  (THF_IsDisabled); }

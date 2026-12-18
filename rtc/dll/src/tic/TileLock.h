@@ -13,7 +13,7 @@
 // used modules and forward class references
 //----------------------------------------------------------------------
 
-#include "ptr/WeakPtr.h"
+#include "ptr/ObserverPtr.h"
 #include "ser/FileCreationMode.h"
 
 //----------------------------------------------------------------------

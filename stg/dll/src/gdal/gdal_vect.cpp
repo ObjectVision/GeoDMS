@@ -760,7 +760,7 @@ void AddMultiLineStringZM(typename DataArray<SeqType>::reference dataElemRef, OG
 	}
 }
 
-OGRFeature* GetNextFeatureInterleaved(OGRLayer* layer, WeakPtr<GDALDataset> hDS)
+OGRFeature* GetNextFeatureInterleaved(OGRLayer* layer, ObserverPtr<GDALDataset> hDS)
 {
 	OGRFeature* nextFeature;
 	OGRLayer* poFeatureLayer;
@@ -1443,7 +1443,7 @@ SizeT LayerFieldEnable(OGRLayer* layer, CharPtrRange itemName, const Actor* cont
 	assert(layer);
 	SizeT fieldID ;
 
-	WeakPtr<OGRFeatureDefn> featureDefn = layer->GetLayerDefn();
+	ObserverPtr<OGRFeatureDefn> featureDefn = layer->GetLayerDefn();
 	if (context) // attribute, not geometry
 	{
 		if (!itemName.empty())
@@ -1466,7 +1466,7 @@ found:
 	featureDefn->SetGeometryIgnored(fieldID != SizeT(-1));
 	for (SizeT i = 0, numFields = featureDefn->GetFieldCount(); i!=numFields; ++i)
 	{
-		WeakPtr<OGRFieldDefn> fieldDefn = featureDefn->GetFieldDefn(i);
+		ObserverPtr<OGRFieldDefn> fieldDefn = featureDefn->GetFieldDefn(i);
 		fieldDefn->SetIgnored(fieldID != i);
 	}
 	return fieldID;
@@ -3517,10 +3517,10 @@ void GdalVectSM::DoUpdateTableGeometry(const TreeItem* storageHolder, AbstrUnit*
 }
 
 void GdalVectSM::DoUpdateTableAttributes(AbstrUnit* layerDomain, OGRLayer* layer) const {
-	WeakPtr<OGRFeatureDefn> featureDefn = layer->GetLayerDefn();
+	ObserverPtr<OGRFeatureDefn> featureDefn = layer->GetLayerDefn();
 	for (SizeT i = 0, numFields = featureDefn->GetFieldCount(); i != numFields; ++i)
 	{
-		WeakPtr<OGRFieldDefn> fieldDefn = featureDefn->GetFieldDefn(i);
+		ObserverPtr<OGRFieldDefn> fieldDefn = featureDefn->GetFieldDefn(i);
 		auto subType = fieldDefn->GetSubType();
 		auto raw_item_name = fieldDefn->GetNameRef();
 		SharedStr itemName = as_item_name(raw_item_name, raw_item_name + StrLen(raw_item_name));
@@ -3611,7 +3611,7 @@ void GdalVectSM::DoUpdateTree(const TreeItem* storageHolder, TreeItem* curr, Syn
 	SizeT layerCount = m_hDS->GetLayerCount(); // GDAL
 	for (SizeT i = 0; i != layerCount; ++i)
 	{
-		WeakPtr<OGRLayer> layer = m_hDS->GetLayer(i); // GDAL
+		ObserverPtr<OGRLayer> layer = m_hDS->GetLayer(i); // GDAL
 		auto temp_layer_name = SharedStr(layer->GetName());
 		TokenID layerID = GetTokenID_mt(as_item_name(temp_layer_name.begin(), temp_layer_name.end())); // GDAL
 		if (!curr->GetSubTreeItemByID(layerID))

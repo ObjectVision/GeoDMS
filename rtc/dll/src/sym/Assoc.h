@@ -56,7 +56,7 @@ struct AssocPtrWrap : LispPtrWrap<BasePtr>
 };
 
 
-using AssocPtr = AssocPtrWrap<WeakPtr<const LispObj>>;
+using AssocPtr = AssocPtrWrap<ObserverPtr<const LispObj>>;
 
 struct Assoc : AssocPtrWrap<SharedPtr<const LispObj>>
 {
@@ -80,7 +80,7 @@ struct Assoc : AssocPtrWrap<SharedPtr<const LispObj>>
 #include "LispList.h"
 
 template <class BasePtr> struct AssocListPtrWrap;
-using AssocListPtr = AssocListPtrWrap<WeakPtr<const LispObj>>;
+using AssocListPtr = AssocListPtrWrap<ObserverPtr<const LispObj>>;
 
 //struct AssocList;
 template <class BasePtr>

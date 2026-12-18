@@ -185,7 +185,7 @@ struct DbgInvalidateDrawLock
 	DbgInvalidateDrawLock(DataView* dv);
 	~DbgInvalidateDrawLock();
 
-	WeakPtr<DataView> m_DataView;
+	ObserverPtr<DataView> m_DataView;
 };
 
 #endif

@@ -319,7 +319,7 @@ const UInt8 log2_default_segment_size = log2_default_tile_size * 2;
 template <typename T, typename CTorBase> struct ptr_base;
 template <typename T, typename CTorBase> struct ref_base;
 
-template <typename T> struct WeakPtr;
+template <typename T> struct ObserverPtr;
 template <typename T> struct SharedPtr;
 template <typename T> struct SharedArray;
 template <typename T> struct OwningPtr;
@@ -363,7 +363,7 @@ template <typename T> struct pointer_traits<OwningPtr<T>  > : pointer_traits_hel
 {
 	static T* get_ptr(const OwningPtr<T>& ptr) { return ptr.get(); }
 };
-template <typename T> struct pointer_traits<WeakPtr  <T>  > : pointer_traits_helper<T> {};
+template <typename T> struct pointer_traits<ObserverPtr  <T>  > : pointer_traits_helper<T> {};
 template <typename P> struct pointer_traits<InterestPtr<P>> : pointer_traits<P> {};
 template <typename T> struct pointer_traits<std::shared_ptr<T>  > : pointer_traits_helper<T> {
 	static T* get_ptr(const std::shared_ptr<T>& ptr) { return ptr.get(); }

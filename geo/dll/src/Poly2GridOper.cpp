@@ -525,7 +525,7 @@ namespace poly2grid
 	// grid space and burns polygons into the result buffer.
 	struct p2g_DispatcherTileData
 	{
-		p2g_DispatcherTileData(AbstrDataObject* resObj, const AbstrUnit* resDomain, const AbstrDataItem* polyAttr, WeakPtr<const AbstrBoundingBoxCache> boxesArrays, tile_id tg)
+		p2g_DispatcherTileData(AbstrDataObject* resObj, const AbstrUnit* resDomain, const AbstrDataItem* polyAttr, ObserverPtr<const AbstrBoundingBoxCache> boxesArrays, tile_id tg)
 			:	m_ResObj(resObj)
 			,	m_PolyAttr(make_weak_tree(polyAttr))
 			,	m_BoxesArrays(boxesArrays)
@@ -539,7 +539,7 @@ namespace poly2grid
 		// constant for all tiles
 		AbstrDataObject*                     m_ResObj;
 		std::weak_ptr<const AbstrDataItem>   m_PolyAttr;
-		WeakPtr<const AbstrBoundingBoxCache> m_BoxesArrays;
+		ObserverPtr<const AbstrBoundingBoxCache> m_BoxesArrays;
 
 		// tile and sub-tile dependent
 		ViewPortInfoEx<Int32>          m_ViewPortInfo;

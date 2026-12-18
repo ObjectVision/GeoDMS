@@ -17,7 +17,7 @@
 #include "dbg/SeverityType.h"
 #include "mem/tiledata.h"
 #include "ptr/OwningPtrReservedArray.h"
-#include "ptr/WeakPtr.h"
+#include "ptr/ObserverPtr.h"
 #include "ser/VectorStream.h"
 
 template <typename V>

@@ -168,10 +168,10 @@ protected:
 /////////////////////////////////////////////////////////////////////////////
 // ItemSchemaControllerWriter Implementation
 
-struct ItemSchemaControllerWriterBase : WeakPtr<ItemSchemaView>
+struct ItemSchemaControllerWriterBase : ObserverPtr<ItemSchemaView>
 {
 	ItemSchemaControllerWriterBase(ItemSchemaView* isv, UInt32 nrItems, UInt32 nrRoots)
-		:	WeakPtr(isv)
+		:	ObserverPtr(isv)
 	{
 		isv->m_SchemaNodes->SetCount(nrItems);           isv->m_SchemaNodes->SetTSF(USF_HasConfigRange);
 		isv->m_SchemaLinks->SetCount(nrItems - nrRoots); isv->m_SchemaLinks->SetTSF(USF_HasConfigRange);
@@ -227,7 +227,7 @@ struct ItemSchemaControllerWriter: ItemSchemaControllerWriterBase
 		f2Lock.Commit();
 	}
 
-	WeakPtr<ItemSchemaController> m_ISC;
+	ObserverPtr<ItemSchemaController> m_ISC;
 	SPoint loc;
 	UInt32 nodeIndex = 0;
 	UInt32 rootIndex = 0;

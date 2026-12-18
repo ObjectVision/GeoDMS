@@ -12,7 +12,7 @@
 #include "TicBase.h"
 
 #include "ptr/SharedPtr.h"
-#include "ptr/WeakPtr.h"
+#include "ptr/ObserverPtr.h"
 #include "sym/Token.h"
 #include "LockLevels.h" // DMS_ENTERS
 
@@ -173,7 +173,7 @@ void                ClearPropData();
 
 	// Signature support
 	SignatureType                    m_eSignatureType = SignatureType::Undefined;
-	WeakPtr<const ValueClass>        m_eValueClass;        // signature of unit definition
+	ObserverPtr<const ValueClass>        m_eValueClass;        // signature of unit definition
 	TokenID                          m_pSignatureUnit;
 
 	// param support
@@ -229,7 +229,7 @@ void                ClearPropData();
 		bool                      inParamList = false;
 		TokenID                   resultName;
 		SignatureType             resultSig = SignatureType::Undefined;
-		WeakPtr<const ValueClass> resultValueClass;
+		ObserverPtr<const ValueClass> resultValueClass;
 		TokenID                   resultSignatureUnit;
 		TokenID                   resultParamEntity;
 		ValueComposition          resultVC = ValueComposition::Unknown;

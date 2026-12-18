@@ -7,7 +7,7 @@
 #if !defined(__SHV_GRAPHVISITOR_H)
 #define __SHV_GRAPHVISITOR_H
 
-#include "ptr/WeakPtr.h"
+#include "ptr/ObserverPtr.h"
 #include "ptr/SharedPtr.h"
 #include "set/BitmaskEnum.h"
 #include "utl/swapper.h"
@@ -51,7 +51,7 @@ public:
 	virtual GraphVisitState DoMapControl(MapControl* mc);
 
 	virtual void DoElement(DataItemColumn* dic, SizeT i, const GRect& absElemDeviceRect);
-	virtual WeakPtr<CounterStacks> GetCounterStacks() const;
+	virtual ObserverPtr<CounterStacks> GetCounterStacks() const;
 
 	bool HasCounterStacks() const { return ! GetCounterStacks().is_null(); }
 	bool MustBreak() const;
@@ -202,7 +202,7 @@ public:
 	GraphVisitState DoDataItemColumn  (DataItemColumn* dic) override;
 
 	void DoElement         (DataItemColumn* dic, SizeT i, const GRect& absElemDeviceRect) override;
-	WeakPtr<CounterStacks> GetCounterStacks() const override;
+	ObserverPtr<CounterStacks> GetCounterStacks() const override;
 
 	DrawContext*  GetDrawContext() const { return m_DrawContext; }
 	const Region& GetAbsClipRegion() const { return m_AbsClipRegion; }

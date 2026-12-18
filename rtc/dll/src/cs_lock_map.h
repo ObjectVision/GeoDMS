@@ -233,7 +233,7 @@ struct cs_lock_map
 		std::optional<level_entry> m_LevelEntry;
 #endif
 		assoc_ptr            m_AssocPtr;
-		WeakPtr<cs_lock_map> m_Map;
+		ObserverPtr<cs_lock_map> m_Map;
 	};
 	struct ScopedTryLock
 	{
@@ -265,7 +265,7 @@ struct cs_lock_map
 		std::optional<level_entry> m_LevelEntry;
 #endif
 		std::optional<assoc_ptr> m_AssocPtr;
-		WeakPtr<cs_lock_map>     m_Map;
+		ObserverPtr<cs_lock_map>     m_Map;
 	};
 };
 

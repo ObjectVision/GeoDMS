@@ -140,7 +140,7 @@ GraphVisitState AbstrVisitor::DoLayerControl     (LayerControl* lc)       { retu
 GraphVisitState AbstrVisitor::DoLayerControlSet  (LayerControlSet*   lcs) { return DoMovableContainer(lcs); }
 GraphVisitState AbstrVisitor::DoLayerControlGroup(LayerControlGroup* lcg) { return DoLayerControlBase(lcg); }
 
-WeakPtr<CounterStacks> AbstrVisitor::GetCounterStacks() const
+ObserverPtr<CounterStacks> AbstrVisitor::GetCounterStacks() const
 {
 	return nullptr;
 }
@@ -783,7 +783,7 @@ GraphVisitState GraphDrawer::DoViewPort(ViewPort* vp)
 	return base_type::DoViewPort(vp);
 }
 
-WeakPtr<CounterStacks> GraphDrawer::GetCounterStacks() const
+ObserverPtr<CounterStacks> GraphDrawer::GetCounterStacks() const
 {
 	return m_DoneGraphics;
 }

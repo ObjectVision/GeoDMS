@@ -9,7 +9,7 @@
 #if !defined(__MG_TABLECONTROL_H)
 #define __MG_TABLECONTROL_H
 
-#include "ptr/WeakPtr.h"
+#include "ptr/ObserverPtr.h"
 
 #include "changelock.h"
 #include "ExportInfo.h"
@@ -219,7 +219,7 @@ private:
 	SharedUnitInterestPtr        m_Entity, m_SelEntity, m_GroupByEntity;
 	SharedDataItemInterestPtr    m_IndexAttr, m_SelIndexAttr, m_GroupByRel, m_LabelAttr;
 	SharedPtr<FocusElemProvider> m_FocusElemProvider;
-	WeakPtr<TableViewControl>    m_TableView;
+	ObserverPtr<TableViewControl>    m_TableView;
 	std::weak_ptr<const DataItemColumn> m_IndexColumn;
 
 	SelRange m_Rows;

@@ -8,7 +8,7 @@
 #define __TIC_SESSIONDATA_H
 
 #include "ptr/OwningPtr.h"
-#include "ptr/WeakPtr.h"
+#include "ptr/ObserverPtr.h"
 #include "set/BitmaskEnum.h"
 
 #include "DataController.h"

@@ -958,7 +958,7 @@ struct regions_info_t : regions_info_base
 			m_Partitionings.emplace_back(pm);
 	}
 
-	WeakPtr<const TileFunctor<atomic_region_id> > m_AtomicRegionMapObj;
+	ObserverPtr<const TileFunctor<atomic_region_id> > m_AtomicRegionMapObj;
 	atomic_region_data_handle                     m_AtomicRegionMapData; // 1 per grid-cell           (==  n )
 	std::vector<partitioning_info_t<AR> >         m_Partitionings;       // 1 per Unique partitioning (==  p )
 	// #ur, the sum of the region counts of all partitionings (PreparePartitionings). UInt32 like the unique region ids,

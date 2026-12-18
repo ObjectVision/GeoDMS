@@ -12,7 +12,7 @@
 #include "GraphicLayer.h"
 
 #include "ptr/OwningPtr.h"
-#include "ptr/WeakPtr.h"
+#include "ptr/ObserverPtr.h"
 #include "vt/color.h"
 
 #include "DataArray.h"
@@ -40,7 +40,7 @@ struct FeatureDrawer
 	bool                          HasLabelText     () const;
 	const FontIndexCache*         GetUpdatedLabelFontIndexCache() const;
 
-	WeakPtr<const FeatureLayer> m_Layer;
+	ObserverPtr<const FeatureLayer> m_Layer;
 	GraphDrawer&                m_Drawer;
 	const Float64               m_WorldZoomLevel;
 

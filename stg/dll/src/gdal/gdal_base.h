@@ -20,7 +20,7 @@
 
 #include <optional>
 
-#include "ptr/WeakPtr.h"
+#include "ptr/ObserverPtr.h"
 #include "geom/Transform.h"
 
 #include <gdal_priv.h>

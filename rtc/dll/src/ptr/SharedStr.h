@@ -23,7 +23,7 @@
 #include "ptr/IterCast.h"
 #include "ptr/SharedPtr.h"
 #include "ptr/SharedArray.h"
-#include "ptr/WeakPtr.h"
+#include "ptr/ObserverPtr.h"
 
 struct TokenID;
 struct CharPtrRange;
@@ -290,9 +290,9 @@ struct SharedCharArrayPtrWrap : protected BasePtr
 
 //----------------------------------------------------------------------
 
-struct WeakStr: SharedCharArrayPtrWrap< WeakPtr<SharedCharArray> >
+struct WeakStr: SharedCharArrayPtrWrap< ObserverPtr<SharedCharArray> >
 {
-	using base_type = SharedCharArrayPtrWrap< WeakPtr<SharedCharArray> >;
+	using base_type = SharedCharArrayPtrWrap< ObserverPtr<SharedCharArray> >;
 
 	WeakStr(const SharedStr& str);
 	RTC_CALL operator CharPtrRange() const;

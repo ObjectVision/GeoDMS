@@ -215,7 +215,7 @@
     <ClInclude Include="src\ptr\SharedPtr.h" />
     <ClInclude Include="src\ptr\SharedStr.h" />
     <ClInclude Include="src\ptr\StaticPtr.h" />
-    <ClInclude Include="src\ptr\WeakPtr.h" />
+    <ClInclude Include="src\ptr\ObserverPtr.h" />
     <ClInclude Include="src\geom\Area.h" />
     <ClInclude Include="src\vt\BaseBounds.h" />
     <ClInclude Include="src\vt\BitValue.h" />

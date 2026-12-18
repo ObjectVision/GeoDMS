@@ -10,7 +10,7 @@
 #if !defined(__SHV_LOCKEDINDEXCOLLECTORPTR_H)
 #define __SHV_LOCKEDINDEXCOLLECTORPTR_H
 
-#include "ptr/WeakPtr.h"
+#include "ptr/ObserverPtr.h"
 
 #include "DataArray.h"
 #include "DataLocks.h"
@@ -21,7 +21,7 @@ struct IndexCollector;
 // struct  : LockedIndexCollectorPtr
 //----------------------------------------------------------------------
 
-struct LockedIndexCollectorPtr : WeakPtr<const IndexCollector>
+struct LockedIndexCollectorPtr : ObserverPtr<const IndexCollector>
 {
 	LockedIndexCollectorPtr(const IndexCollector* ptr);
 

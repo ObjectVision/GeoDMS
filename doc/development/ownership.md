@@ -1,6 +1,10 @@
 # TreeItem ownership: who owns whom
 
-*Status (2026-10-06): reference for the ownership model at HEAD 0563aa5a0. The TreeItem family moved
+*Status (2026-12-18): reference for the ownership model. The code audit of 2026-09-27 found that two
+reference-counting systems coexist and that the in-repo `WeakPtr<T>` was a raw pointer named like a weak
+pointer (PLN-A05). On 2026-12-18 `WeakPtr<T>` was renamed `ObserverPtr<T>` (section 9.1); section 5 records
+why the intrusive count stays, section 8 why sections 15.1, 15.2 and 15.7 of the migration plan are not
+taken up, and section 9 proposes the next steps. The TreeItem family moved
 from the intrusive `SharedPtr`/`WeakPtr` to `std::shared_ptr`/`std::weak_ptr` on 2026-06-28
 (3f17a26e5 to ae5fecde5), the transitional wrappers went on 2026-07-02 (70c3f9422), and the
 pointer-safety review was fixed in 36aa718b8, 55a3968ba and 3d5d95f96. This page replaces four
@@ -9,7 +13,7 @@ documents, now history in `doc/archive/`:
 [stdptr-migration-handoff.md](../archive/stdptr-migration-handoff.md) (the work log),
 [ptr-safety-review-2026-07-02.md](../archive/ptr-safety-review-2026-07-02.md) (the audit and its
 fixes) and [teardown-leak-and-ownership-cycles.md](../archive/teardown-leak-and-ownership-cycles.md)
-(the leak hunt that started it). Open work is in section 8.*
+(the leak hunt that started it). Open work is in sections 8 and 9.*
 
 ## 1. Three kinds of count
 
@@ -95,9 +99,10 @@ The DataController family (`TreeItemDualRef`, `DataController`, `FuncDC`, `SymbD
 intrusive: `TreeItemDualRef : SharedActor`. A config item owns its DC through `mc_DC`
 (`DataControllerRef`, an intrusive `SharedPtr<const DataController>`); a `FuncDC` owns its argument
 DCs (`m_Args`, `m_OtherSuppliers`) and its `OperationContext` (`std::shared_ptr`). The links back
-are not owning: `OperationContext::m_FuncDC` is an in-repo `WeakPtr`, reset from both sides before
-the `FuncDC` dies, and `s_DcMap` is a registry that `~DataController` erases itself from. Nothing
-holds a `std::weak_ptr` to a DC, which is why DCs were left intrusive (plan section 14).
+are not owning: `OperationContext::m_FuncDC` is an `ObserverPtr` (section 5), reset from both sides
+before the `FuncDC` dies; code that reads it must hold `cs_ThreadMessing`, because a worker can reset it
+(#1429 was a null check followed by a second read without that lock), and `s_DcMap` is a registry that `~DataController` erases itself from. Nothing
+holds a `std::weak_ptr` to a DC, which is why DCs were left intrusive (section 14 of the migration plan).
 
 The boundary between the two systems is `TreeItemDualRef::m_Data`, a `DcRef`
 (`tic/TreeItemDualRef.h`): one `std::variant` whose active alternative is the state.
@@ -123,19 +128,58 @@ Supplier interest crosses the boundary the same way: `SupplInterestListElem` hol
 supplier through a weak `InterestPtr<std::weak_ptr<const Actor>>`, and a DataController supplier
 through an owning `SharedActorInterestPtr` (`m_DcValue`).
 
-## 5. What stays intrusive
+## 5. What stays intrusive, and `ObserverPtr`
 
-`SharedPtr<T>` (202 lines in the sources, `doc/code-audit-2026-09-27.md` 3.2) still owns the
-DataController family, `AbstrDataObject` and the tile functors (`AbstrDataItem::m_DataObject`),
-`AbstrCalculator`, `AbstrStorageManager`, `LispObj` (through `LispRef`) and the unit metrics and
-projections (`UnitMetric`, `UnitProjection`). None of them is referred to by a `std::weak_ptr`, and
-their ownership runs forward, so a control block would add memory and atomics without a liveness
-gain. The in-repo `WeakPtr<T>` (92 lines) is a raw pointer with no liveness check (PLN-A05).
+The intrusive count (`SharedBase`, `SharedPtr<T>`) stays for every type that uses it now; retiring either
+of the two counting systems is not planned (PLN-A05, section 9). It owns the DataController family
+(`TreeItemDualRef : SharedActor`), `AbstrDataObject` and the tile functors (`AbstrDataItem::m_DataObject`),
+`AbstrCalculator`, `AbstrStorageManager`, `LispObj` (through `LispRef`), `UnitMetric`, `UnitProjection`
+and `UnitCrs`, the range data, `SharedCharArray` behind `SharedStr`, `SharedArray`, in shv
+`AbstrController`, `AbstrCaret`, `IndexCollector` and `FocusElemProvider`, and in stg `TNameSet`,
+`TEnvironment` and `TRecordSet`. The two systems do not cross: no `std::shared_ptr` or `std::weak_ptr`
+points to an intrusive type, and no `SharedPtr` to a TreeItem-family type. The reasons:
+
+- These objects are made with `new` and then passed around as raw pointers (`LispPtr`,
+  `const DataController*`). An intrusive count can be taken over again from any raw pointer to a live
+  object; a `std::shared_ptr` made from a raw pointer to an object that already has an owner gets a second
+  control block and deletes the object under its real owners (section 3).
+- Nothing refers to them weakly except two registries that do it on the intrusive count: `s_DcMap`
+  (`DataController.cpp`) and the hash-cons caches of Lisp (`set/Cache.h`, `ZeroSymbObjCache` in
+  `LispRef.cpp`). They upgrade a raw entry with `DuplRef` (`no_zombies`) under the mutex in which the
+  destructor removes its own entry, which is a correct liveness check. Section 14 of the migration plan found no weak
+  reference to a DataController that would require `std::shared_ptr`, and that still holds.
+- `std::shared_ptr` costs more memory: a pointer of 16 bytes instead of 8, a control block of 16 bytes per
+  object (MSVC STL) instead of a 4-byte count, and 16 bytes more for `std::enable_shared_from_this`, which
+  taking over from a raw pointer requires. A Lisp list cell holds two `LispRef`s.
+- `SharedStr`, which uses the intrusive count, is on about 2950 lines in more than 360 files; retiring the
+  toolkit would first need `SharedStr` replaced by `std::string`.
+- The move of the TreeItem family showed what a change of ownership costs: a period in which one type was
+  under both systems, rogue control blocks, ownerless units, lost interest of DataController suppliers and
+  teardown hangs (the documents in `doc/archive/`).
+
+`ObserverPtr<T>` (`ptr/ObserverPtr.h`, named after `std::experimental::observer_ptr`) is a non-owning raw
+pointer: null by default, and `->` and `*` throw on null (`MG_CHECK`, also in Release). It does not check
+whether the object is still alive. Until 2026-12-18 it was called `WeakPtr<T>`, which suggested the
+liveness check of `std::weak_ptr`. `LispPtr`, `WeakStr`, `AssocPtr` and `AssocListPtr` are aliases over it
+and keep their names: they are the borrowed counterparts of `LispRef` and `SharedStr`, as
+`std::string_view` is of `std::string`.
+
+The rule for new code: a pointer that is stored beyond one call and whose object may die before the
+holder is a `std::weak_ptr` (for a std-managed object) or an owner. An `ObserverPtr` that is stored
+beyond one call states in a comment why its object outlives every dereference: the object outlives the
+holder by construction (a static registry, an iterator into its container), the holder lives within one
+call while the caller keeps the owner, or named code resets the pointer before the object dies. A review
+on 2026-12-18 sorted the 47 stored `ObserverPtr`s that way: one has a demonstrated gap (section 9.3),
+and two have a possible problem that is not verified (section 9.5). Most of them do not have that comment
+yet; adding it, and removing the two that sit in code nothing uses (`ConstTileIter`,
+`LockedIndexCollectorPtr`), is a small follow-up.
 
 ## 6. The guard
 
 `tools/check-ptr-discipline.ps1` fails on a rogue `std::shared_ptr<TreeItem|Abstr*|Unit<...>>(raw)`
-construction and warns on check-then-lock candidates. `analyze.bat` runs it since 6d2db64c8
+construction and warns on check-then-lock candidates. Its pattern covers only those type names: the rogue
+control blocks for a `ViewPort` and a `GridLayer` in shv's `PasteGridController`, a double delete fixed in
+48ed99e6c, were outside it. `analyze.bat` runs it since 6d2db64c8
 (PLN-A06), and since 0563aa5a0 `batch\run_source_checks.bat` runs it with the other syntactic
 checks from the `Test*Unit.bat` launchers and the setup scripts.
 
@@ -155,33 +199,194 @@ What the pointer-safety review left alone on purpose, as of its last round (2026
 
 ## 8. Open
 
-- **DcRef kind 1**: split `NewResult` into 1a (single value), 1b (domain plus default values unit),
-  1c (attribute with its two units) and 1d (general), so the common cases avoid the vector
+- `DcRef` kind 1 could split `NewResult` into 1a (single value), 1b (domain plus default values
+  unit), 1c (attribute with its two units) and 1d (general), so the common cases avoid the vector
   allocation (the TODO on `DcRef::NewResult`).
-- **DcRef kind 2**: own the DataController that produced the cache root instead of the root
-  object, so that a kind-2 holder also reaches the root's kept units. Deferred in the handoff of
-  2026-06-29; nothing in the code marks it.
-- **Two `// TODO ownership` stopgaps** of the six of July: `UsingCache.cpp` (`UpdateCache`, the
-  `refItem` chain) and `stg/dll/src/AbstrStreamManager.cpp` (the current range item).
-- **Raw borrows from temporaries**: `GetOld()` is `m_Data.get().get()`, a raw pointer taken from a
-  temporary owning snapshot, valid only while another owner holds the item. On 2026-10-06 there are
-  56 lines that call it besides its definition, 59 lines with `resultHolder->` (which is `GetOld()`)
-  and 8 lines that call `GetCurrUlt()`, which takes its raw pointer from a temporary
-  `GetCurrUltimateItem()`. Each rests on one of the rules of section 3; moving them to `GetCurr()`
-  makes that explicit.
-- **PLN-A05**: rename `WeakPtr<T>` to an observer type that does not promise a liveness check (or
-  use `T*`), and record that DCs, data objects and Lisp objects stay intrusive.
-- **Plan section 15** (follow-ups after the migration). Done: 15.3, the temporary instrumentation
-  (bae0848ce), and 15.5, the wrappers (70c3f9422). Open: 15.4, retiring `GraphicObject::Sync`, the
-  only reason `TreeItem::Reorder` is exported (`GraphicContainer::SaveOrder` still calls it), and
-  15.6, a keyed sub-item map. Three items rest on premises that no longer hold:
+- A kind-2 `DcRef` owns the cache root and borrows the sub-item (`DataController.cpp:152-159`). A
+  unit that a UnitCreator made and that does not hang in the cache tree is kept alive only by the
+  `m_KeptUnits` of the kind-1 `DcRef` of the DataController that made the result. A meta-thread
+  `DoInvalidate` of that DataController clears them while a kind-2 holder still has the root, and
+  `GetOwnedSnapshot()` returns nothing for kind 2, so an `OperationContext` whose argument is a
+  kind-2 DC does not co-own them either (the comment at `m_KeptArgUnits` in `OperationContext.h`
+  describes the window for kind 1). Owning the producing DataController instead of the root, which
+  the handoff of 2026-06-29 deferred, would cover the case in which that DataController dies, not
+  an invalidation. No failure has been reported; section 9.6 proposes a remedy.
+- Two `// TODO ownership` comments of the six of July remain, at `UsingCache.cpp` (`UpdateCache`)
+  and `stg/dll/src/AbstrStreamManager.cpp`. Neither marks a gap: both are owning locals that
+  ae5fecde5 introduced when `GetReferredItem()` and `GetCurrRangeItem()` started to return a
+  `std::shared_ptr`. Section 9.7 proposes what replaces them.
+- Raw borrows from temporaries remain. `GetOld()` is `m_Data.get().get()`, a raw pointer taken from a
+  temporary owning snapshot, valid only while another owner holds the item. On 2026-12-18 there are
+  58 code lines that call it besides its definition, 61 with `resultHolder->` (which is `GetOld()`)
+  and 8 that call `GetCurrUlt()`, which takes its raw pointer from a temporary
+  `GetCurrUltimateItem()`. Each rests on one of the rules of section 3; section 9.4 proposes where
+  to start. Returning a `std::weak_ptr` instead would not help: every TreeItem derives from
+  `std::enable_shared_from_this`, arms 3 and 4 already store a `std::weak_ptr`, and a caller would
+  have to `lock()` it, which gives the owning snapshot that `GetCurr()` already returns.
+- Of the follow-ups in section 15 of the migration plan, 15.3, the temporary instrumentation
+  (bae0848ce), and 15.5, the wrappers (70c3f9422), are done. Open are 15.4, retiring
+  `GraphicObject::Sync`, the only reason `TreeItem::Reorder` is exported
+  (`GraphicContainer::SaveOrder` still calls it; section 9.8 describes what retiring it involves),
+  and 15.6, a keyed sub-item map. Three items rest
+  on premises that no longer hold and are not taken up:
   - 15.1, flatten `DataController` into `TreeItemDualRef` and drop its `Actor` base, assumes a DC
     does no invalidation; `DataController` overrides `DoInvalidate` and `DoUpdate`, and `FuncDC`
-    overrides `DoInvalidate` again. Not a cleanup; do not pick it up.
-  - 15.7, stop deriving `UnitClass` and `DataItemClass` from `TreeItemClass`: they do not.
-    `UnitClass`, `DataItemClass` and `TreeItemClass` each derive from `Class` directly
-    (`UnitClass.h`, `DataItemClass.h`, `TreeItemClass.h`). Do not pick it up either.
+    overrides `DoInvalidate` again. It is not a cleanup.
   - 15.2, retire the whole intrusive toolkit, contradicts section 14 of the same plan, which keeps
     the DC family intrusive; the other types of section 5 above use it as well, and the
     `newly_obj`/`existing_obj`/`no_zombies` tags that `make_shared_tree` takes live in
-    `ptr/SharedPtr.h`. Only `WeakPtr<T>` can go (PLN-A05).
+    `ptr/SharedPtr.h`. Section 5 records why the intrusive count stays.
+  - 15.7, stop deriving `UnitClass` and `DataItemClass` from `TreeItemClass`: they do not.
+    `UnitClass`, `DataItemClass` and `TreeItemClass` each derive from `Class` directly
+    (`UnitClass.h`, `DataItemClass.h`, `TreeItemClass.h`).
+
+## 9. Plan for the two counting systems (PLN-A05)
+
+The code audit of 2026-09-27 (`doc/code-audit-2026-09-27.md`, PLN-A05) found that two
+reference-counting systems coexist and that the in-repo `WeakPtr<T>` was a raw pointer spelled like
+`std::weak_ptr`. Three directions were weighed on 2026-12-18: a rename, closing the specific gaps on
+the intrusive side, and retiring one of the two systems. Retiring a system is not proposed, for the
+reasons in section 5. Step 9.1 is done; the others are proposals that are not yet decided.
+Sections 9.6 to 9.8 work out three points of section 8.
+
+### 9.1 Rename `WeakPtr<T>` to `ObserverPtr<T>` (done 2026-12-18)
+
+The rename changed 128 lines in 58 files: 120 in the 57 files that name the type, among them
+`RtcBase.h` (the forward declaration and its `pointer_traits`), `DmRtc.vcxproj` and its filters, and
+`NatvisFile.natvis`, and 8 in the header itself, now `ptr/ObserverPtr.h`, whose title and class
+comment were rewritten as well. It changes no behaviour and no layout. The 93 exported declaration
+lines that mention `ObserverPtr`, `LispPtr`, `WeakStr` or `AssocPtr` get another mangled name, so the modules
+must be built together, as they already are; the `DMS_*` functions of the C API and the Python binding
+do not use these types. `MakeSharedFromWeakPtrInsideSync` keeps its name: it
+upgrades a registry entry, which is a weak reference in the general sense, and does not take an
+`ObserverPtr`. The aliases `LispPtr`, `WeakStr`, `AssocPtr` and `AssocListPtr` keep theirs (section 5).
+Documents under `doc/archive/` and the release notes keep the old name, which is what they were
+written about.
+
+The Release build of `all22.sln` with the rename, on 2026-12-18 and together with uncommitted work
+of other sessions, compiled and linked every module without errors, and the testcases battery on it
+gave 661 cases with 0 bad. The Debug build and the two round-trip batteries had not yet run with the
+rename when it was committed.
+
+### 9.2 Debug checks of the intrusive count (proposed)
+
+Restore the three Debug checks that edd256437 relaxed on 2026-06-28. At that time a TreeItem was a
+`SharedActor` and was managed by `std::shared_ptr` as well, so its intrusive count could be 0 while it
+lived. The three checks are that `SharedPtr(p, existing_obj)` calls `IncRef` again instead of
+`AdoptRef`, that `MG_DEBUG_REFCOUNT` is on in Debug, and that `~SharedBase` asserts again that no owner
+is left. Since 3f17a26e5 no class derives from both systems, so the reason is gone. The change is in
+`ptr/SharedPtr.h` and `ptr/SharedBase.cpp`, in Debug only. `MG_DEBUG_REFCOUNT` and the assert in
+`~SharedBase` would show in a Debug run the race in which `GetFuncDC()` takes over a `FuncDC` that is
+being destroyed (9.5), if it occurs; `IncRef` would not, because `GetFuncDC()` uses the constructor for
+a new object. The first Debug battery may fire in several places at once; each hit is
+a counting error that now goes unnoticed. `doc/code-audit-2026-09-27.md` lists `MG_DEBUG_REFCOUNT` as
+open in its section 4.1.
+
+### 9.3 The getters of a Theme behind `std::weak_ptr` (proposed)
+
+`HistogramLayer::m_ValueGetter` holds an `ObserverPtr<const AbstrThemeValueGetter>` that its own
+`DoInvalidate` resets, but the Theme replaces the getter it owns (`m_ValueGetterPtr`) in
+`Theme::DoInvalidate`, which runs inside any `GetValueGetter()` call, independent of the layer. The
+layer can then read a freed getter. Fix: `Theme::m_ValueGetterPtr` becomes a
+`std::shared_ptr<const AbstrThemeValueGetter>`, `GetValueGetter()` returns it, and the layers and their
+caches keep a `std::weak_ptr` that they `lock()` for the duration of a draw. That closes the gap in
+`HistogramLayer` and the same window of the `FeatureLayer` caches, and replaces the 25 lines with
+`ObserverPtr<const AbstrThemeValueGetter>` (11 files). It costs a control block per getter, and a
+getter is made only when a Theme recomputes.
+
+The risk: a getter can live until the end of the draw that locked it, also when the Theme has made a
+new one meanwhile. A getter holds interest (`m_DisplayInterest`), so the data of its attribute stays
+resident that long. It also holds raw pointers: to the palette attribute (`m_PaletteAttr`), which the
+Theme itself keeps (`SharedDataItemInterestPtr m_PaletteAttr` in `Theme.h`), to a nested palette
+getter, and in `ConstVarGetter` to a value in a GraphicObject (`m_ValuePtr`). Before this step it must
+be checked that these stay valid while a draw holds a getter whose Theme is gone or has a new one.
+
+### 9.4 Owning snapshots instead of raw borrows from `DcRef` (proposed, lowest priority)
+
+Replace the raw pointers that `GetOld()` and `GetCurrUlt()` take from a temporary (section 8) by an
+owning `GetCurr()` snapshot where the arm can be weak (arm 3, an old config item, and arm 4, a
+temporary). That adds no cost: `DcRef::get()` returns a `std::shared_ptr` by value in every arm, so
+`GetOld()` already pays an atomic increment and decrement per call and `GetCurrUlt()` two, and holding
+the snapshot is cheaper where a caller calls `GetOld()` several times or turns its result back into an
+owner with `make_shared_tree(..., existing_obj{})`, as six lines do. No call site that was checked
+on 2026-12-18 runs per tile or per element; they run once per operation. The 61 lines with
+`resultHolder->` stay: 55 of them rest, according to the verification round of 2026-07-03
+(`doc/archive/ptr-safety-review-2026-07-02.md`), on one of two fixed rules, an owning arm or an arm
+that the operator sets again on every call from live arguments, and the other 6, in
+`MetaFuncApply.cpp`, keep the DataController alive with a `LifetimeProtector`.
+
+### 9.5 Two possible defects to report as issues (proposed)
+
+- `OperationContext::GetFuncDC()` makes an owner of `m_FuncDC` under `cs_ThreadMessing` with the
+  constructor for a new object, which calls `AdoptRef`, and not with `no_zombies` (`DuplRef`), which
+  refuses when the count is already 0. If the last owner of a `FuncDC` drops on another thread before
+  `~FuncDC` clears the pointer, the context takes over an object that is being destroyed. Whether that
+  order can occur is not verified.
+- `SelCaret::m_EntityIndexCollectorPtr` is never dereferenced but is a key in a map. When the address
+  of a freed `IndexCollector` is reused, the key can match a new collector. That can at most show a
+  wrong selection in the GUI, not crash, because the data comes from elsewhere; whether it occurs is
+  not verified.
+
+### 9.6 Keep the kept units with the cache root (proposed)
+
+Section 8 describes the window in which a kind-2 holder has the cache root but not the units that a
+UnitCreator made for it. Two remedies close it. The list of kept units can move from the kind-1
+`DcRef` of the producing DataController to the cache root item itself, so that every owner of the
+root, a kind-2 holder included, also owns its units, and `Clear()` on an invalidation only drops the
+DataController's own reference. Or `DcRef::Set` copies the producer's `GetOwnedSnapshot()` into the
+kind-2 arm, and `GetOwnedSnapshot()` returns it for kind 2 as well, so that `m_KeptArgUnits` covers
+such an argument too; `Set` now gets only the item, and a cache root keeps no lasting link to the
+DataController that made it, so this needs one of the two. The first remedy is the one the handoff
+of 2026-06-29 named; where on a TreeItem the list lives, and who clears it, is not yet worked out.
+
+### 9.7 `UsingCache` and `AbstrStreamManager` (proposed)
+
+`UsingCache` serves the name lookup of an item. It is owned by that item (`TreeItem::m_UsingCache`, a
+`std::unique_ptr`), which destroys it in `~TreeItem` before its sub-items. The items it found stay
+`std::weak_ptr`. Its `m_Context` becomes an `ObserverPtr<const TreeItem>` with the comment that its
+owner destroys the cache before it dies; a `std::weak_ptr` would have expired in `~UsingCache` and
+would cost a `lock()` per lookup. `m_Incoming`, a `std::vector<UsingCache*>`, stays raw with a
+comment: `AddIncoming`, `DelIncoming` and `~UsingCache` keep it symmetric with the `m_Usings` of the
+other caches, and `~TreeItem` destroys its cache first so that no dead cache is left in it (the
+comment above `m_UsingCache.reset()` in `TreeItem.cpp`). `UpdateCache` starts its walk at
+`m_Context` and owns only the referred items, which drops the `make_shared_tree(m_Context,
+existing_obj{})` of the context and the `// TODO ownership` (one file, about eight lines).
+
+`AbstrStreamManager` has no members. Like every storage manager it is owned by its item
+(`TreeItem::m_StorageManager`), and during a call also by `StorageMetaInfo` and the storage handle.
+The line with `// TODO ownership` holds the current range item as a `SharedTreeItem`, which is right:
+`GetCurrRangeItem()` returns a `std::shared_ptr` and can return an empty one. The comment becomes a
+plain one, and an `MG_CHECK(uti)` follows it, because in Release `dms_assert` is `CC_ASSUME`, so an
+empty pointer on the next lines is undefined behaviour (two lines).
+
+### 9.8 What retiring `GraphicObject::Sync` involves (item 15.4 of the migration plan)
+
+`GraphicObject::Sync` and its 18 overrides do three things: in load mode they read the state of a
+view from TreeItems under its view context, in save mode they write that state there, and in both
+they bind the GraphicObject to its view context (`m_ViewContext`, set only in `GraphicObject::Sync`).
+`Theme::Sync` and `ThemeSet::SyncThemes` do the same for themes.
+
+The load branches read nothing that a user configuration provides once no configuration defines
+views in TreeItems, which is option (a) of `doc/development/save-load-desktop-findings.md`: the Qt
+GUI makes a new, empty view context under `/Desktops/Default` for every view it opens
+(`MainWindow::createView`). It does not reach the palette editor that way: Default View on a
+class-break attribute that cannot be shown on a map asks for `tvsClassificationEdit`, but
+`SHV_DataView_Create` makes an `EditPaletteView` only when the view context is a data item, which the
+context that `createView` makes is not, so such a request presumably ends in the error "Cannot create
+view" (derived from the code, not run). The save branches run, contrary to PLN-A15 of the code
+audit of 2026-09-27, which calls them unreachable: every `InsertEntry`, `InsertEntryAt` and
+`ReplaceEntryAt` of a `GraphicContainer` goes through `ConnectObject` to `Sync(..., SM_Save)`, and
+so do the palette-editor views and some setters. What they write (visibility, sizes, the references
+to the attributes of the themes, the columns of a table) only the load branches read back; a user
+sees it as items in the TreeView and on the Configuration detail page.
+
+The binding stays needed: `ViewPort` (its region of interest and world unit), `ItemSchemaView`, the
+selections, the GroupBy of a table and the export find their items under `GetContext()`. On an empty
+view context the load branches also create what a new view needs: the items ViewPort, Overview and
+Contents and the world unit of a `ChartControl`. (The break column that `EditPaletteControl::Sync`
+adds in load mode is not reached from the Qt GUI, see above.) Retiring
+`Sync` therefore means a bind step that creates the view context item, sets `m_ViewContext` and keeps
+that creation, called where `ConnectObject` and `DataView::SetContents` call `Sync` now. Then the
+load and save branches of the 19 `Sync` functions and the two theme syncs can go, with the helpers in
+`ShvSync.cpp`, the `ShvSyncMode` enum and the parameter that carries it, `SHV_DataView_StoreDesktopData`,
+`GraphicContainer::SaveOrder`, and `TreeItem::Reorder` with its export. None of this is written yet.

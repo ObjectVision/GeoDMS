@@ -100,8 +100,8 @@ private:
 	DmsColor m_DefaultPenColor;
 	Int16    m_DefaultPenStyle;
 
-	WeakPtr<const AbstrThemeValueGetter> m_PenColorValueGetter;
-	WeakPtr<const AbstrThemeValueGetter> m_PenStyleValueGetter;
+	ObserverPtr<const AbstrThemeValueGetter> m_PenColorValueGetter;
+	ObserverPtr<const AbstrThemeValueGetter> m_PenStyleValueGetter;
 
 	mutable std::vector<PenKeyType> m_Keys;
 };

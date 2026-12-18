@@ -42,7 +42,7 @@ struct GdalVectlMetaInfo : GdalMetaInfo
 	auto GetGeometryDataItem() const -> const AbstrDataItem*;
 	auto GetValueComposition() const -> ValueComposition;
 
-	WeakPtr<const GdalVectSM> m_GdalVectSM;
+	ObserverPtr<const GdalVectSM> m_GdalVectSM;
 	SharedStr                 m_SqlString;
 	TokenID                   m_NameID;
 };

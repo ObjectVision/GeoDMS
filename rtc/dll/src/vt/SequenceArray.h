@@ -106,7 +106,7 @@ when the last sequence often grows, but adds a constant cost to the re-allocatio
 #include "dbg/Diagnostics.h"
 #include "vt/IndexRange.h"
 #include "vt/SequenceTraits.h"
-#include "ptr/WeakPtr.h"
+#include "ptr/ObserverPtr.h"
 #include "ptr/OwningPtrSizedArray.h"
 #include "sym/Token.h"
 
@@ -245,7 +245,7 @@ private:
 
 	void operator =(const SA_ConstReference& rhs);
 
-	WeakPtr<const SequenceArrayType> m_Container;
+	ObserverPtr<const SequenceArrayType> m_Container;
 	const_seq_iterator               m_CSeqPtr;
 };
 
@@ -440,7 +440,7 @@ private:
 		return m_Container.is_null();
 	}
 
-	WeakPtr<SequenceArrayType> m_Container;
+	ObserverPtr<SequenceArrayType> m_Container;
 	seq_iterator               m_SeqPtr;
 };
 
@@ -1019,7 +1019,7 @@ struct sequence_array_ref
 	const sequence_array<P>& get_sa() const { dms_assert(m_ArrayPtr); return *m_ArrayPtr; }
 
 private:
-	WeakPtr<sequence_array<P>> m_ArrayPtr;
+	ObserverPtr<sequence_array<P>> m_ArrayPtr;
 };
 
 template <typename P>
@@ -1043,7 +1043,7 @@ struct sequence_array_cref
 	const sequence_array<P>& get_sa() const { dms_assert(m_ArrayPtr); return *m_ArrayPtr; }
 
 private:
-	WeakPtr<const sequence_array<P>> m_ArrayPtr;
+	ObserverPtr<const sequence_array<P>> m_ArrayPtr;
 	SizeT                            m_Size;
 };
 
@@ -1212,7 +1212,7 @@ struct sequence_array_index
 	operator const_iterator () const { return get_ptr(); }
 //	SA_Reference<T> operator *() const { return m_Container[m_Index]; }
 
-	WeakPtr< sequence_array<T> > m_Container;
+	ObserverPtr< sequence_array<T> > m_Container;
 	SizeT                        m_Index;
 };
 

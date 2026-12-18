@@ -25,7 +25,7 @@
 template <class T = LispRef> struct LispList;
 
 template <class PtrBase, class T = LispRef> struct LispListPtrWrap;
-template <class T> using LispListPtr = LispListPtrWrap<WeakPtr<const LispObj>, T>;
+template <class T> using LispListPtr = LispListPtrWrap<ObserverPtr<const LispObj>, T>;
 
 
 template <class PtrBase, class T>
@@ -35,7 +35,7 @@ struct LispListPtrWrap : LispPtrWrap<PtrBase>
 //	using pointer = LispPtr::pointer;
     using list_type = LispList<T>;
 	using elem_ptr = typename T::ptr_type;
-	using ptr_type = LispListPtrWrap<WeakPtr<const LispObj>, T>;
+	using ptr_type = LispListPtrWrap<ObserverPtr<const LispObj>, T>;
 
 	LispListPtrWrap() {}
 	LispListPtrWrap(LispPtr src) : base_type(src) 
@@ -104,7 +104,7 @@ struct LispList : LispListPtrWrap<SharedPtr<const LispObj>, T>
 	operator ptr_type() const { return ptr_type(this->get_ptr()); }
 };
 
-using LispRefListPtr = LispListPtrWrap<WeakPtr<const LispObj>,LispRef>;
+using LispRefListPtr = LispListPtrWrap<ObserverPtr<const LispObj>,LispRef>;
 using LispRefList = LispList<LispRef>;
 
 /*********** function implementations ********************/

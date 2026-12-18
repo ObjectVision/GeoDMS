@@ -13,7 +13,7 @@
 
 #include "ptr/SharedObj.h"
 #include "ptr/SharedPtr.h"
-#include "ptr/WeakPtr.h"
+#include "ptr/ObserverPtr.h"
 #include "ser/FormattedStream.h"
 
 /****************** forward decls *******************/
@@ -42,7 +42,7 @@ struct LispComponent
 struct LispObj;
 
 template <typename BasePtr> struct LispPtrWrap;
-using LispPtr = LispPtrWrap< WeakPtr<const LispObj> >;
+using LispPtr = LispPtrWrap< ObserverPtr<const LispObj> >;
 
 template <typename BasePtr>
 struct LispPtrWrap: BasePtr

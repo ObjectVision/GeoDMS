@@ -595,7 +595,7 @@ public:
 	TokenID                        m_ID;
 
 	// Non-owning back-pointer, only used by CacheRoots to refer back to the config item that
-	// (shared-)owns this cache item via its mc_RefItem. WeakPtr makes the non-owning intent
+	// (shared-)owns this cache item via its mc_RefItem. ObserverPtr makes the non-owning intent
 	// explicit (it is a typed raw pointer: the intrusive scheme has no liveness detection).
 	// Safe to dereference because the owning config item clears this on disconnect
 	// (SetReferredItem nulls the old refItem's m_BackRef; ~TreeItem calls SetReferredItem(nullptr)),

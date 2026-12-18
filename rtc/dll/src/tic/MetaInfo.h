@@ -10,7 +10,7 @@
 #include <variant>
 #include <vector>
 
-#include "ptr/WeakPtr.h"
+#include "ptr/ObserverPtr.h"
 
 #include "LispRef.h"
 

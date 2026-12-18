@@ -17,10 +17,10 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 template <typename StringProdType>
-struct ProdStringLiteral1 : WeakPtr<StringProdType>
+struct ProdStringLiteral1 : ObserverPtr<StringProdType>
 { 
 	ProdStringLiteral1(StringProdType* csp)
-		: WeakPtr<StringProdType>(csp) 
+		: ObserverPtr<StringProdType>(csp) 
 	{}
 
 	template<typename IteratorT>
@@ -37,9 +37,9 @@ struct ProdStringLiteral1 : WeakPtr<StringProdType>
 };
 
 template <typename StringProdType>
-struct ProdStringLiteral2 : WeakPtr<StringProdType>
+struct ProdStringLiteral2 : ObserverPtr<StringProdType>
 { 
-	ProdStringLiteral2(StringProdType* csp)	: WeakPtr<StringProdType>(csp) {}
+	ProdStringLiteral2(StringProdType* csp)	: ObserverPtr<StringProdType>(csp) {}
 
 	template<typename IteratorT>
 	void operator()(IteratorT first, IteratorT last) const

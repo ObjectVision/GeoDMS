@@ -1419,7 +1419,7 @@ public:
 	{
 		dms_assert(args.size() == 1);
 
-		WeakPtr<const DataItemClass> dic = debug_cast<const DataItemClass*>(m_ResultClass);
+		ObserverPtr<const DataItemClass> dic = debug_cast<const DataItemClass*>(m_ResultClass);
 
 		if (!resultHolder)
 		{
@@ -1472,7 +1472,7 @@ public:
 
 	void Calculate(AbstrDataObject* res, const AbstrUnit* e1) const override
 	{
-		WeakPtr<ResultType> result = mutable_array_cast<Float64>(res);
+		ObserverPtr<ResultType> result = mutable_array_cast<Float64>(res);
 
 		result->GetDataWrite(no_tile, dms_rw_mode::write_only_all)[0] = e1->GetCurrMetric()->m_Factor;
 	}
@@ -1492,7 +1492,7 @@ public:
 
 	void Calculate(AbstrDataObject* res, const AbstrUnit* e1) const override
 	{
-		WeakPtr<ResultType> result = mutable_array_cast<DPoint>(res);
+		ObserverPtr<ResultType> result = mutable_array_cast<DPoint>(res);
 
 		const UnitProjection* p = e1->GetCurrProjection();
 		result->GetDataWrite(no_tile, dms_rw_mode::write_only_all)[0] = UnitProjection::GetCompositeTransform(p).Factor();
@@ -1513,7 +1513,7 @@ public:
 
 	void Calculate(AbstrDataObject* res, const AbstrUnit* e1) const override
 	{
-		WeakPtr<ResultType> result = mutable_array_cast<DPoint>(res);
+		ObserverPtr<ResultType> result = mutable_array_cast<DPoint>(res);
 
 		const UnitProjection* p = e1->GetCurrProjection();
 		result->GetDataWrite(no_tile, dms_rw_mode::write_only_all)[0] = UnitProjection::GetCompositeTransform(p).Offset();

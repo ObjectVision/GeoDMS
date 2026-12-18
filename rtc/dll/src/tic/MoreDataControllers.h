@@ -10,7 +10,7 @@
 #define __TIC_MOREDATACONTROLLERS_H
 
 #include "ptr/Resource.h" 
-#include "ptr/WeakPtr.h" 
+#include "ptr/ObserverPtr.h" 
 
 #include "AbstrCalculator.h"
 #include "DataController.h"
@@ -145,8 +145,8 @@ struct DMS_TYPE_VISIBLE FuncDC : DataController
 	garbage_can ResetOperContextImplAndStopSupplInterest() const;
 
 	std::unique_ptr<DcRefListElem>   m_Args;
-	WeakPtr<const AbstrOperGroup>    m_OperatorGroup;
-	mutable WeakPtr<const Operator>  m_Operator;
+	ObserverPtr<const AbstrOperGroup>    m_OperatorGroup;
+	mutable ObserverPtr<const Operator>  m_Operator;
 
 private: friend struct OperationContext;
 	mutable std::shared_ptr<OperationContext> m_OperContext;

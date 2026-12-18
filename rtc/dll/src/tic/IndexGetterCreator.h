@@ -68,7 +68,7 @@ struct IndexGetterCreatorBase : UnitProcessor
 	TIC_CALL void VisitImpl(const Unit<bit_value<N>>* inviter) const;
 
 	TileCreationData               m_TileCreationData;
-	mutable WeakPtr<IndexGetter>   m_Result;
+	mutable ObserverPtr<IndexGetter>   m_Result;
 };
 
 struct IndexGetterCreator1 : tl::fold_t<typelists::domain_elements, IndexGetterCreatorBase<adi_tile_getter>, UnitVisitorImpl>

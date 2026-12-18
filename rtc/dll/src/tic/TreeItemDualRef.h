@@ -11,7 +11,7 @@
 
 #include "act/Actor.h"
 #include "dbg/Diagnostics.h"
-#include "ptr/WeakPtr.h"
+#include "ptr/ObserverPtr.h"
 
 #include <memory>
 #include <variant>
@@ -35,13 +35,13 @@ enum DataControllerFlags
 };
 
 // *****************************************************************************
-// Section:     DcRef -- the IsNew/IsOld/IsTmp result holder (replaces m_Data WeakPtr + m_OwnedData)
+// Section:     DcRef -- the IsNew/IsOld/IsTmp result holder (replaces m_Data ObserverPtr + m_OwnedData)
 // *****************************************************************************
 
 // One member, a std::variant whose active arm encodes ownership (see doc/development/std-ptr-migration-plan.md
 // §4). Owning arms (cache results) keep the result alive exactly as the old m_OwnedData did; weak arms
 // (borrowed config item, tmp instantiation) are NON-owning and .lock()-checked, so a vanished item is
-// detected (null) instead of dereferenced blind -- the dangling-IsOld fix the raw WeakPtr could not give,
+// detected (null) instead of dereferenced blind -- the dangling-IsOld fix the raw ObserverPtr could not give,
 // and it breaks the retain cycle (config item -> mc_DC -> DC graph -> m_Data -> ... -> root).
 struct DcRef
 {
@@ -257,7 +257,7 @@ protected:
 	friend struct InterestReporter;
 
 	// The single result holder (variant): owning arms keep cache results alive; weak arms (config item,
-	// tmp) are non-owning + .lock()-checked. Replaces the old (m_Data WeakPtr + m_OwnedData SharedTreeItem).
+	// tmp) are non-owning + .lock()-checked. Replaces the old (m_Data ObserverPtr + m_OwnedData SharedTreeItem).
 	mutable DcRef m_Data;
 
 	// #795, see HasItemName above. Non-owning, like m_BackRef: a name for messages must never keep

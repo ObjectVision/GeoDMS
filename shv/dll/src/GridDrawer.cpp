@@ -385,7 +385,7 @@ void GridDrawer::FillClassIds(const Unit<ClassIdType>* classIdUnit) const
 	}
 	else
 	{
-		WeakPtr< const ArrayValueGetter<ClassIdType> > avg = GetArrayValueGetter<ClassIdType>(colorTheme);
+		ObserverPtr< const ArrayValueGetter<ClassIdType> > avg = GetArrayValueGetter<ClassIdType>(colorTheme);
 
 		Range<SizeT> themeRange;
 		if (m_EntityIndex)

@@ -657,7 +657,7 @@ private:
 
 /* ============================= Theme::GetValueGetter =============================*/
 
-WeakPtr<const AbstrThemeValueGetter> Theme::GetValueGetter() const
+ObserverPtr<const AbstrThemeValueGetter> Theme::GetValueGetter() const
 {
 	DetermineState(); // invalidate m_ValueGetter if m_ThemeAttr or m_ClassBreaks changes (or m_Palette, TODO: don't invalidate it on that)
 	dms_assert(GetAspectNr() != AN_Feature);
@@ -708,7 +708,7 @@ WeakPtr<const AbstrThemeValueGetter> Theme::GetValueGetter() const
 //	helper function
 //----------------------------------------------------------------------
 
-WeakPtr<const AbstrThemeValueGetter> GetValueGetter(const Theme* themeOrNull)
+ObserverPtr<const AbstrThemeValueGetter> GetValueGetter(const Theme* themeOrNull)
 {
 	if (themeOrNull)
 		return themeOrNull->GetValueGetter();

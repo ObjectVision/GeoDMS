@@ -182,7 +182,7 @@ private:
 		}
 	}
 
-	WeakPtr<SpatialIndexType> m_SPI;
+	ObserverPtr<SpatialIndexType> m_SPI;
 	PointType                 m_Center;
 	std::vector<NodeRec>      m_NodeHeap;
 	std::vector<LeafRec>       m_LeafHeap;

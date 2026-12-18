@@ -429,7 +429,7 @@ struct TRecordSetOpenLock
 	STGIMPL_CALL TRecordSetOpenLock(TRecordSet* rs);
 	STGIMPL_CALL ~TRecordSetOpenLock();
 
-	WeakPtr<TRecordSet> m_RS;
+	ObserverPtr<TRecordSet> m_RS;
 };
 
 // out of class inline member function definitions

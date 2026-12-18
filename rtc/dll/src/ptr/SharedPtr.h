@@ -43,7 +43,7 @@ struct SharedPtr
 		IncCount();
 		assert(!m_Ptr || m_Ptr->IsOwned());
 	}
-	SharedPtr(const WeakPtr<T>& rhs) noexcept
+	SharedPtr(const ObserverPtr<T>& rhs) noexcept
 		: SharedPtr(rhs.get(), existing_obj{})
 	{}
 

@@ -47,7 +47,7 @@ struct ErrMsg {
 	SharedStr FullName() const { return m_FullName;  }
 
 	SharedStr m_Why, m_FullName, m_Context;
-//	WeakPtr<const Class> m_Class;
+//	ObserverPtr<const Class> m_Class;
 
 	// #1202: set by the internal-error throwers (throwCheckFailed, throwPreconditionFailed,
 	// throwIllegalAbstract, throwNYI), which report a violated invariant of the GeoDms code

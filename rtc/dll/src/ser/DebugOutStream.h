@@ -33,7 +33,7 @@ public:
 		scoped_lock(DebugOutStream* str, SeverityTypeID st = SeverityTypeID::ST_MinorTrace, MsgCategory = MsgCategory::progress);
 		~scoped_lock();
 	private:
-		WeakPtr<DebugOutStream> m_Str;
+		ObserverPtr<DebugOutStream> m_Str;
 	};
 };
 

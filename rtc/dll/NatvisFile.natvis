@@ -22,7 +22,7 @@
 	<Type Name="Point&lt;*&gt;">
 		<DisplayString>({first}; {second})</DisplayString>
 	</Type>
-	<Type Name="WeakPtr&lt;*&gt;">
+	<Type Name="ObserverPtr&lt;*&gt;">
 		<DisplayString>{*m_Ptr}</DisplayString>
 		<Expand>
 			<ExpandedItem>m_Ptr</ExpandedItem>

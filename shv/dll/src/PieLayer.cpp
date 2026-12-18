@@ -302,7 +302,7 @@ void PieLayer::DoUpdateView()
 	auto valueData = valueAttr->GetRefObj();
 	SizeT n = valueData->GetTiledRangeData()->GetElemCount();
 
-	WeakPtr<const AbstrThemeValueGetter> colorGetter;
+	ObserverPtr<const AbstrThemeValueGetter> colorGetter;
 	if (colorTheme)
 		colorGetter = colorTheme->GetValueGetter();
 

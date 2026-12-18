@@ -10,7 +10,7 @@
 // used modules and forward class references
 //----------------------------------------------------------------------
 
-#include "ptr/WeakPtr.h"
+#include "ptr/ObserverPtr.h"
 class AbstrDataObject;
 
 //----------------------------------------------------------------------
@@ -123,7 +123,7 @@ retry:
 		return tmp;
 	}
 
-	WeakPtr<const DataArray<V> > m_DataObj;
+	ObserverPtr<const DataArray<V> > m_DataObj;
 	locked_cseq_t                m_CSeq;
 	const_pointer                m_Ptr;
 };

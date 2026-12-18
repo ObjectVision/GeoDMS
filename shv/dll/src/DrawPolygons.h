@@ -168,7 +168,7 @@ bool DrawPolygonInterior(
 	const typename p_traits::RectArrayType& rectArray  = boundingBoxCache->GetBoundsArray(t);
 	const typename p_traits::RectArrayType& blockArray = boundingBoxCache->GetBlockBoundArray(t);
 
-	WeakPtr<const AbstrThemeValueGetter> brushColorGetter;
+	ObserverPtr<const AbstrThemeValueGetter> brushColorGetter;
 	typename p_traits::RangeType clipRect = Convert<typename p_traits::RangeType>( d.GetWorldClipRect() ); // no need to clip on possible label extents
 
 	if (brushColorTheme)
@@ -180,7 +180,7 @@ bool DrawPolygonInterior(
 	}
 
 	Int32 defHatchStyle = -1; // solid
-	WeakPtr<const AbstrThemeValueGetter> hatchStyleGetter;
+	ObserverPtr<const AbstrThemeValueGetter> hatchStyleGetter;
 	if (hatchStyleTheme)
 	{
 		if (hatchStyleTheme->IsAspectParameter())

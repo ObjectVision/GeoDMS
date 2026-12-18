@@ -331,7 +331,7 @@
     <ClInclude Include="src\ptr\StaticPtr.h">
       <Filter>Smart Pointers</Filter>
     </ClInclude>
-    <ClInclude Include="src\ptr\WeakPtr.h">
+    <ClInclude Include="src\ptr\ObserverPtr.h">
       <Filter>Smart Pointers</Filter>
     </ClInclude>
     <ClInclude Include="src\RtcBase.h">

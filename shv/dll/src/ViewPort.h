@@ -177,7 +177,7 @@ public:
 	void PasteGrid(SelValuesData* svd, GridLayer* gl);
 	void CancelPasteGrid(); // discards the floating paste that PasteGrid left pending, if any, and restores the cursor
 
-	WeakPtr<RoiTracker> m_Tracker;
+	ObserverPtr<RoiTracker> m_Tracker;
 	auto FindBackgroundWmsLayer() -> WmsLayer*;
 
 	// Upper bound on how far this viewport may zoom out (issue #515): the extent of the background
@@ -221,7 +221,7 @@ private:
 	ScaleBarCaret*             m_ScaleBarCaret;
 	grid_coord_map             m_GridCoordMap;
 	sel_caret_map              m_SelCaretMap;
-	WeakPtr<PasteGridController> m_PasteGridController; // the pending floating paste; cleared when it stops
+	ObserverPtr<PasteGridController> m_PasteGridController; // the pending floating paste; cleared when it stops
 
 	friend GridCoord;
 	friend SelCaret;

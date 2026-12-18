@@ -43,7 +43,7 @@ private:
 	void ForwardDiff(const Region& diff);
 
 	std::weak_ptr<ViewPort>        m_Owner;	
-	WeakPtr<const IndexCollector>  m_EntityIndexCollectorPtr;
+	ObserverPtr<const IndexCollector>  m_EntityIndexCollectorPtr;
 	OptionalIndexCollectorAray     m_EntityIndexCollectorArray;
 	std::shared_ptr<const AbstrDataItem> m_SelAttr;
 	GridCoordPtr                   m_GridCoords;

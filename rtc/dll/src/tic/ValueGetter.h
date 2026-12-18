@@ -50,7 +50,7 @@ struct ValueGetterCreatorBase : UnitProcessor
 	}
 	SharedDataItem                       m_Adi;
 	tile_id                              m_TileID = no_tile;
-	mutable WeakPtr<AbstrValueGetter<T>> m_Result;
+	mutable ObserverPtr<AbstrValueGetter<T>> m_Result;
 };
 
 template <typename T, typename TL>

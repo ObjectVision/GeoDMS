@@ -187,16 +187,16 @@ private:
 //	helper functions
 //----------------------------------------------------------------------
 
-WeakPtr<const AbstrThemeValueGetter> GetValueGetter(const Theme* themeOrNull);
+ObserverPtr<const AbstrThemeValueGetter> GetValueGetter(const Theme* themeOrNull);
 
 template <typename ClassIdType>
-inline WeakPtr<const ArrayValueGetter<ClassIdType> > GetArrayValueGetter(const Theme* theme)
+inline ObserverPtr<const ArrayValueGetter<ClassIdType> > GetArrayValueGetter(const Theme* theme)
 {
 	dms_assert(theme);
 	return debug_cast<const ArrayValueGetter<ClassIdType>*>(GetValueGetter(theme).get_ptr() );
 }
 
-bool CompareValueGetter(WeakPtr<const AbstrThemeValueGetter>& compatibleTheme, const AbstrThemeValueGetter* additionalTheme);
+bool CompareValueGetter(ObserverPtr<const AbstrThemeValueGetter>& compatibleTheme, const AbstrThemeValueGetter* additionalTheme);
 
 #endif // __SHV_THEMEVALUEGETTER_H
 

@@ -17,10 +17,10 @@
 #include "Theme.h"
 #include "ThemeValueGetter.h"
 
-struct LabelDrawer : WeakPtr<const FontIndexCache>
+struct LabelDrawer : ObserverPtr<const FontIndexCache>
 {
 	LabelDrawer(const FeatureDrawer& fd)
-		:	WeakPtr<const FontIndexCache>(fd.GetUpdatedLabelFontIndexCache())
+		:	ObserverPtr<const FontIndexCache>(fd.GetUpdatedLabelFontIndexCache())
 		,	m_FeatureDrawer(fd)
 		,	m_TextColorTheme(fd.m_Layer->GetEnabledTheme(AN_LabelTextColor))
 		,	m_BackColorTheme(fd.m_Layer->GetEnabledTheme(AN_LabelBackColor))
@@ -38,7 +38,7 @@ struct LabelDrawer : WeakPtr<const FontIndexCache>
 		if (has_ptr() && get_ptr()->GetNrKeys() == 1)
 		{
 			SelectFontViaDrawContext(dc, 0);
-			WeakPtr<const FontIndexCache>::reset();
+			ObserverPtr<const FontIndexCache>::reset();
 		}
 	}
 
@@ -92,9 +92,9 @@ private:
 	std::shared_ptr<const Theme> m_TextColorTheme;
 	std::shared_ptr<const Theme> m_BackColorTheme;
 
-	WeakPtr<const AbstrThemeValueGetter> m_LabelTextValueGetter;
-	WeakPtr<const AbstrThemeValueGetter> m_LabelTextColorValueGetter;
-	WeakPtr<const AbstrThemeValueGetter> m_LabelBackColorValueGetter;
+	ObserverPtr<const AbstrThemeValueGetter> m_LabelTextValueGetter;
+	ObserverPtr<const AbstrThemeValueGetter> m_LabelTextColorValueGetter;
+	ObserverPtr<const AbstrThemeValueGetter> m_LabelBackColorValueGetter;
 
 	DmsColor m_DefaultTextColor;
 	DmsColor m_DefaultBackColor;

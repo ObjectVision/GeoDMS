@@ -371,7 +371,7 @@ public:
 
 public:
 	// Weak reference to source FuncDC; may become null if DC is reset.
-	WeakPtr<const FuncDC> m_FuncDC;
+	ObserverPtr<const FuncDC> m_FuncDC;
 
 	// Whether the operator may run on a worker thread, taken from the FuncDC when the context is made.
 	// Code that holds no cs_ThreadMessing reads this instead of GetOperator(), because another thread

@@ -63,8 +63,8 @@ private:
 	TokenID m_DefaultFontNameId;
 	UInt16  m_DefaultFontAngle;
 
-	WeakPtr<const AbstrThemeValueGetter> m_FontNameValueGetter;
-	WeakPtr<const AbstrThemeValueGetter> m_FontAngleValueGetter;
+	ObserverPtr<const AbstrThemeValueGetter> m_FontNameValueGetter;
+	ObserverPtr<const AbstrThemeValueGetter> m_FontAngleValueGetter;
 
 	std::vector<TokenID> m_FontNameTokens;
 

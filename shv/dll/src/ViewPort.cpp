@@ -1365,7 +1365,7 @@ private:
 
 	std::weak_ptr<ViewPort> m_ViewPort;
 	GridCoordPtr           m_GridCoords;
-	WeakPtr<SelValuesData> m_SelValues;
+	ObserverPtr<SelValuesData> m_SelValues;
 	HCURSOR                m_OrgCursor = nullptr; friend class ViewPort;
 };
 

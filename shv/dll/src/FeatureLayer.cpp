@@ -1133,7 +1133,7 @@ bool DrawPoints(
 
 			DmsColor defaultColor = layer->GetDefaultPointColor();
 			WCHAR defaultSymbol = defSymbol;
-			WeakPtr<const AbstrThemeValueGetter> symbolIdGetter;
+			ObserverPtr<const AbstrThemeValueGetter> symbolIdGetter;
 			if (layer->GetEnabledTheme(AN_SymbolIndex))
 			{
 				auto theme = layer->GetTheme(AN_SymbolIndex);
@@ -1144,7 +1144,7 @@ bool DrawPoints(
 					symbolIdGetter = theme->GetValueGetter();
 			}
 
-			WeakPtr<const AbstrThemeValueGetter> colorGetter;
+			ObserverPtr<const AbstrThemeValueGetter> colorGetter;
 			if (layer->GetEnabledTheme(AN_SymbolColor))
 			{
 				auto theme = layer->GetTheme(AN_SymbolColor);
@@ -1345,12 +1345,12 @@ IMPL_DYNC_LAYERCLASS(GraphicPointLayer, ASE_Feature|ASE_OrderBy|ASE_Label|ASE_Sy
 // TODO: SelectedColor and selectedOnly
 template <typename ScalarType>
 bool DrawNetwork(
-	WeakPtr<const GraphicNetworkLayer> layer
+	ObserverPtr<const GraphicNetworkLayer> layer
 ,	const FeatureDrawer& fd
 ,	const AbstrDataItem*    featureItem
 ,	        const PenIndexCache*    penIndices
-,	WeakPtr<const AbstrThemeValueGetter> f1
-,	WeakPtr<const AbstrThemeValueGetter> f2
+,	ObserverPtr<const AbstrThemeValueGetter> f1
+,	ObserverPtr<const AbstrThemeValueGetter> f2
 )
 {
 	typedef Point<ScalarType>    PointType;
@@ -1888,7 +1888,7 @@ bool DrawMultiPoints(
 
 			DmsColor defaultColor = layer->GetDefaultPointColor();
 			WCHAR defaultSymbol = defSymbol;
-			WeakPtr<const AbstrThemeValueGetter> symbolIdGetter;
+			ObserverPtr<const AbstrThemeValueGetter> symbolIdGetter;
 			if (layer->GetEnabledTheme(AN_SymbolIndex))
 			{
 				auto theme = layer->GetTheme(AN_SymbolIndex);
@@ -1899,7 +1899,7 @@ bool DrawMultiPoints(
 					symbolIdGetter = theme->GetValueGetter();
 			}
 
-			WeakPtr<const AbstrThemeValueGetter> colorGetter;
+			ObserverPtr<const AbstrThemeValueGetter> colorGetter;
 			if (layer->GetEnabledTheme(AN_SymbolColor))
 			{
 				auto theme = layer->GetTheme(AN_SymbolColor);

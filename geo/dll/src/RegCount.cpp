@@ -158,7 +158,7 @@ struct RegTileCounterBase : UnitProcessor
 			}
 		}
 	}
-	WeakPtr<RegionInfoArray> regionInfoArrayPtr;
+	ObserverPtr<RegionInfoArray> regionInfoArrayPtr;
 	std::weak_ptr<const AbstrDataItem>     arg1A;
 };
 

@@ -7,7 +7,7 @@
 #define __SHV_INDEXCACHE_H
 
 #include "vt/BaseBounds.h"
-#include "ptr/WeakPtr.h"
+#include "ptr/ObserverPtr.h"
 
 #include <vector>
 
@@ -44,10 +44,10 @@ protected:
 	entity_id m_EntityDomainCount;
 	Float64   m_DefaultPixelWidth, m_DefaultWorldWidth;
 
-	WeakPtr<const AbstrThemeValueGetter> m_PixelWidthValueGetter;
-	WeakPtr<const AbstrThemeValueGetter> m_WorldWidthValueGetter;
+	ObserverPtr<const AbstrThemeValueGetter> m_PixelWidthValueGetter;
+	ObserverPtr<const AbstrThemeValueGetter> m_WorldWidthValueGetter;
 
-	mutable WeakPtr<const AbstrThemeValueGetter> m_CompatibleTheme;
+	mutable ObserverPtr<const AbstrThemeValueGetter> m_CompatibleTheme;
 
 	mutable	Float64                 m_LastNrPixelsPerWorldUnit;
 	mutable	Float64                 m_LastSubPixelFactor;
