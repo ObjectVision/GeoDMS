@@ -7,8 +7,7 @@ studies found no effect on peak memory, t641_1 and t641_2 at a 100 GB budget (§
 the full harness (§8.1.33) and t301 on 20.18.0 (§8.1.36); it cut the peak only on a synthetic wide
 probe (§8.1.10). The free-store drainage that came out of it ships, on by default, since 20.11.0
 (30df2d1a3, §8.1.32); on Linux the drain hands the stores back with `madvise` since RTC-A06
-(2026-12-18), while a freed store of 2 MB or more still stays resident there (`release()` in
-`FixedAlloc.cpp`). P3 to P5 are not started; `prioritize_impl`, which P3 meant to revive, was deleted in 2d1e8ec51,
+(2026-12-18). P3 to P5 are not started; `prioritize_impl`, which P3 meant to revive, was deleted in 2d1e8ec51,
 and the `PhaseContainer` defects that P4 listed were fixed on their own (§2.5). The deferral of
 commits and IntegrityChecks that 20.20.0 added under #1259 (fc9713a58) is gone again (a7127224f,
 92eaa7150; §8.1.37 reads its full.py rounds from the ledger's side). §8.1, the dated running log, moved
@@ -1023,7 +1022,7 @@ maxima; the perf-`.bin` infrastructure already records timings per test).
 | P0 measure and mend | done, 2026-07-29 | 92f2a8f34 |
 | P1 the estimator | done, 2026-07-30 (§8.2) | cf2c0eb39, 3ac27228f, 7493fe0b5 |
 | P2 admission throttle | in, behind `/SQ` (`/Sq` shadow), off by default; exit criterion not met; no effect on peak memory in four real-model studies (§8.1.20, §8.1.33, §8.1.36), a cut only on a synthetic wide probe (§8.1.10) | fa3d7e50c, 021a3fc40 (`/SB`), 84ceaa832, f2777120c, 384c38955; off-by-default rationale 80169f28b; GUI switches 2b468a41e |
-| Free-store drainage (came out of P2) | shipped since 20.11.0, on by default (`MemoryDrainage`, `/SF` `/CF`); on Linux the drain hands memory back with `madvise(MADV_DONTNEED)` since RTC-A06 (2026-12-18), before that it only moved its bytes out of the dead pool; a freed store of 2 MB or more still stays resident on Linux (`release()`, row B4 of `doc/continuations-2026-10-06.md`) | 7938d2605 to 495670a0e (§8.1.24 to §8.1.28); 30df2d1a3 (release, §8.1.32); RTC-A06 |
+| Free-store drainage (came out of P2) | shipped since 20.11.0, on by default (`MemoryDrainage`, `/SF` `/CF`); on Linux the drain hands memory back with `madvise(MADV_DONTNEED)` since RTC-A06 (2026-12-18), before that it only moved its bytes out of the dead pool | 7938d2605 to 495670a0e (§8.1.24 to §8.1.28); 30df2d1a3 (release, §8.1.32); RTC-A06 |
 | P3 ordering | not started; `prioritize_impl`, which it meant to revive, was deleted | 2d1e8ec51 (the deletion) |
 | P4 dynamic re-planning | not started; the `PhaseContainer` fixes it listed landed on their own (§2.5) | #902 2e929fde4; #1128 and #1167 1edd357c7; #1201 4fefe3d7c |
 | P5 shaping and maturity | not started | none |
