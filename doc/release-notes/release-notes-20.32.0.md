@@ -43,6 +43,7 @@ A pre-release is not published on PyPI; install a wheel from the assets with `pi
 - When an allocation is refused at the commit limit while a calculation ends or starts, GeoDMS reports the failure and goes on. Before, a worker could end in std::terminate, or leave waiting calculations that were never woken. Releasing the resources of a calculation under the scheduler's lock no longer allocates, and a refused allocation under that lock no longer destroys anything (#1418).
 - A result calculated on a pool thread that nothing needs any more is freed as soon as that calculation ends. Before, on Linux, such a result could stay in memory until much later, sometimes until the configuration was closed (#1409).
 - On Linux, GeoDmsRun and GeoDmsGuiQt give their main thread the same 64 MB stack as on Windows, so deep configurations, such as a long chain of iterated calculations, no longer crash there. Before, the main thread had the 8 MB that Linux gives by default, and a chain of 7000 steps or more ended in a segmentation fault (PLN-A03).
+- On Linux, `exec_ec` reports an error when waiting for its program fails, for instance when the process that runs GeoDMS ignores SIGCHLD. Before, it returned 0, as if the program had succeeded (INF-A07).
 
 ## GUI command line and test scripts
 

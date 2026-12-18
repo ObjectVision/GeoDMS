@@ -2611,8 +2611,16 @@ DWORD ExecuteChildProcess(CharPtr moduleName, Char* cmdLine, CharPtr currentDir)
 		auto waited = waitpid(pid, &status, WNOHANG);
 		if (waited == pid)
 			break;
-		if (waited == -1 && errno != EINTR)
-			break;
+		if (waited == -1)
+		{
+			int waitErr = errno;
+			if (waitErr == EINTR)
+				continue; // a signal interrupted the wait: wait again
+			// INF-A07: the exit code of the child is unknown, which must not read as 0, success. ECHILD,
+			// for instance, when the host process ignores SIGCHLD and the child was reaped without us.
+			throwErrorF("exec_ec", "ExecuteChildProcess({}, {}) failed to wait for the child process: {}"
+				, moduleName ? moduleName : "NULL", cmdLine ? cmdLine : "", strerror(waitErr));
+		}
 
 		if (outputRead.m_Fd != -1)
 		{
