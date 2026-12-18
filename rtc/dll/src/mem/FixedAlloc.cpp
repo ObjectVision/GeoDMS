@@ -307,6 +307,11 @@ struct VirtualAllocChunk
 		VmSysCallScope scope(s_DecommitCount, s_DecommitTicks);
 		VirtualFree(objectPtr, objectSize, MEM_DECOMMIT);
 #else
+		// Not on Linux: a freed store of 2 MB or more stays resident there, outside s_FreeStackDeadBytes,
+		// until the same class takes it again; neither the drain nor ReleaseFreeStackMemory reaches it.
+		// madvise(MADV_DONTNEED) here would hand it back as VirtualFree does on Windows, but on the
+		// allocation path of every large tile, which needs an A/B on Linux of its own (row B4 of
+		// doc/continuations-2026-10-06.md).
 //		madvise(objectPtr, objectSize, MADV_DONTNEED);
 #endif
 	}
@@ -332,28 +337,20 @@ struct VirtualAllocChunk
 	// the scheduler signals drainage. The store is free in full, so the full objectStoreSize
 	// goes back, mirroring commit() which committed the full store; reuse goes through commit()
 	// again (the pop hands a drained store out as if freshly reserved).
+	//
+	// On Linux MADV_DONTNEED drops the pages of the private anonymous mapping at once, so VmRSS,
+	// which GetProcessCommitBytes reads there, falls with it. The range stays readable and
+	// writable, and its next touch reads zero pages, which is all that a fresh store promises, so
+	// commit() has nothing to undo. The caller moves the store out of s_FreeStackDeadBytes, which the
+	// admission ledger subtracts from VmRSS, so the pages must really go. ReleaseFreeStackMemory uses
+	// the same call.
 	static void decommit_free_store(BYTE_PTR objectPtr, object_size_t objectStoreSize)
 	{
 		assert(std::popcount(objectStoreSize) == 1);
-#if defined(WIN32)
 		VmSysCallScope scope(s_DrainCount, s_DrainTicks);
+#if defined(WIN32)
 		VirtualFree(objectPtr, objectStoreSize, MEM_DECOMMIT);
 #else
-//		madvise(objectPtr, objectStoreSize, MADV_DONTNEED); // same posture as release(): not enabled on linux
-#endif
-	}
-
-	// The same for ReleaseFreeStackMemory, which hands the store back on Linux as well: there
-	// MADV_DONTNEED drops the pages of the private anonymous mapping at once, the range stays
-	// readable and writable, and its next touch reads zero pages, which is all that a fresh store
-	// promises. The pressure drain keeps the posture of decommit_free_store on Linux.
-	static void release_free_store(BYTE_PTR objectPtr, object_size_t objectStoreSize)
-	{
-#if defined(WIN32)
-		decommit_free_store(objectPtr, objectStoreSize);
-#else
-		assert(std::popcount(objectStoreSize) == 1);
-		VmSysCallScope scope(s_DrainCount, s_DrainTicks);
 		madvise(objectPtr, objectStoreSize, MADV_DONTNEED);
 #endif
 	}
@@ -633,13 +630,6 @@ struct FreeStackAllocator
 	// stack cold at the BACK, so for those classes nr_deallocated stays 0 and the existing
 	// recommit() covers reuse.
 	objectstore_count_t nr_deallocated = 0;
-#if !defined(WIN32)
-	// On Linux the drain step leaves the stores it counts as drained resident (decommit_free_store),
-	// so the cold prefix has two parts: freeStack[0 .. nr_released) was handed back by
-	// ReleaseFreeStackMemory, freeStack[nr_released .. nr_deallocated) is still resident. INVARIANT:
-	// nr_released <= nr_deallocated, kept by the pop, the only mutation that shrinks the prefix.
-	objectstore_count_t nr_released = 0;
-#endif
 	// ONE mutex for all FreeStackAllocators (user ruling 2026-08-03): allocation traffic is
 	// block-size correlated -- a workload hammers one or two classes at a time, so the per-class
 	// striping this replaces mostly serialized the same hot class anyway -- and a single lock is
@@ -679,13 +669,7 @@ struct FreeStackAllocator
 			result = { freeStack.back(), poppedColdStore };
 			freeStack.pop_back();
 			if (poppedColdStore)
-			{
 				--nr_deallocated; // was decommitted: it held no commit charge, so the dead pool is unchanged
-#if !defined(WIN32)
-				if (nr_released > nr_deallocated)
-					nr_released = nr_deallocated;
-#endif
-			}
 			else if (inner.objectStoreSize < VirtualAllocChunk::DECOMMIT_MIN_SIZE)
 				s_FreeStackDeadBytes.fetch_sub(inner.objectStoreSize, std::memory_order_relaxed); // a committed dead store came back to life
 		}
@@ -727,7 +711,7 @@ struct FreeStackAllocator
 	SizeT drain_cold_stores_lockHeld(SizeT& sweepBudget)
 	{
 		if (inner.objectStoreSize >= VirtualAllocChunk::DECOMMIT_MIN_SIZE)
-			return 0; // release() decommits these at free: never gate-relevant
+			return 0; // release() decommits these at free (on Linux not at all, see there): never gate-relevant
 		// Standing (RAM-pressure) drainage keeps HALF of each stack committed, floored at
 		// KEEP_HOT_STORES: the stack is LIFO, so the retained half is exactly the band reuse
 		// comes from, and draining to the floor for a whole run is what turned §8.1.30 into
@@ -754,26 +738,14 @@ struct FreeStackAllocator
 	SizeT drain_all_free_stores_lockHeld()
 	{
 		if (inner.objectStoreSize >= VirtualAllocChunk::DECOMMIT_MIN_SIZE)
-			return 0; // release() decommits these at free
-		SizeT released = 0;
-#if !defined(WIN32)
-		// On Linux the part of the cold prefix that the drain step left resident (see nr_released)
-		for (; nr_released != nr_deallocated; ++nr_released)
-		{
-			VirtualAllocChunk::release_free_store(freeStack[nr_released], inner.objectStoreSize);
-			released += inner.objectStoreSize;
-		}
-#endif
+			return 0; // release() decommits these at free (on Linux not at all, see there)
 		SizeT nrDead = 0;
 		for (; nr_deallocated < freeStack.size(); ++nr_deallocated, ++nrDead)
-			VirtualAllocChunk::release_free_store(freeStack[nr_deallocated], inner.objectStoreSize);
-#if !defined(WIN32)
-		nr_released = nr_deallocated;
-#endif
+			VirtualAllocChunk::decommit_free_store(freeStack[nr_deallocated], inner.objectStoreSize);
 		SizeT deadBytes = nrDead << inner.log2ObjectStoreSize;
 		s_DrainedStackBytes.fetch_add(deadBytes, std::memory_order_relaxed);
 		s_FreeStackDeadBytes.fetch_sub(deadBytes, std::memory_order_relaxed); // handed back to the OS: no longer committed
-		return released + deadBytes;
+		return deadBytes;
 	}
 
 	// A store whose commit the OS refused (#1269) goes back into the stack as a COLD store: it
