@@ -892,7 +892,7 @@ static void ProcessReleasedContexts() noexcept
 			DBG_ReportBoundaryException("ProcessReleasedContexts: taking the next context");
 			break;
 		}
-		releaseBin.clear();
+		dispose_garbage(std::move(releaseBin)); // see OnEnd
 
 		if (whatToDo == OperationContext::follow_up::end_after_supplier_failed)
 		{
@@ -2268,9 +2268,12 @@ void OperationContext::OnEnd(task_status status) noexcept
 		separated = onEnd(status);
 		assert(getStatus() >= task_status::cancelled);
 	}
-	separated.garbage.clear(); // after the lock (#1233)
+	// After the lock (#1233). The release bin holds the supplier contexts of this one, and a context whose
+	// last owner goes calls OnEnd from its destructor, so along a chain of contexts the emptying of one bin
+	// nested in the next; a bin emptied while this thread disposes of garbage waits on its worklist (PLN-A02).
+	dispose_garbage(std::move(separated.garbage));
 	if (separated.wasSeparated)
-		StartOperationContextsAfterEnd(); // after the garbage (#1418)
+		after_disposal(StartOperationContextsAfterEnd); // after the garbage (#1418), the bins on the worklist included
 }
 
 // Decrease activated/running count and set 'status'. Requires cs_ThreadMessing.
@@ -2471,9 +2474,9 @@ bool OperationContext::CancelIfNoInterestOrForced(bool forced)
 		leveled_std_section::scoped_lock lock(cs_ThreadMessing);
 		separated = separateResources(task_status::cancelled);
 	}
-	separated.garbage.clear(); // after the lock
+	dispose_garbage(std::move(separated.garbage)); // after the lock; see OnEnd
 	if (separated.wasSeparated)
-		StartOperationContextsAfterEnd();
+		after_disposal(StartOperationContextsAfterEnd);
 	return true;
 }
 
@@ -2521,10 +2524,10 @@ bool OperationContext::HandleFail(const TreeItem* item)
 		separated = separateResources(task_status::exception);
 		assert(!m_ResKeeper);
 	}
-	separated.garbage.clear(); // after the lock
-	failWaste.clear();
+	dispose_garbage(std::move(separated.garbage)); // after the lock; see OnEnd
+	dispose_garbage(std::move(failWaste));
 	if (separated.wasSeparated)
-		StartOperationContextsAfterEnd();
+		after_disposal(StartOperationContextsAfterEnd);
 	return true;
 }
 

@@ -1,8 +1,10 @@
 # Recursion and the stack
 
-*Status (2026-12-18): rewritten as a policy for deep recursion, with the next steps at the end. Of
-step 1 only the testcase `testcases/stack_chain_7000.dms` exists; steps 2 to 5 have not started.
-Step 2 will also give the parser a guard instead of a hand-off (see "The parser").*
+*Status (2026-12-18): a policy for deep recursion, with the next steps at the end. Step 4 is done for
+releasing interest and for ending an operation context: both empty their garbage through a worklist
+per thread (`dispose_garbage`, see "Where a loop is used"). Of step 1 only the testcase
+`testcases/stack_chain_7000.dms` is in the repository; steps 2, 3 and 5 are not. Step 2 will also
+give the parser a guard instead of a hand-off (see "The parser").*
 
 GeoDMS recurses as deep as a configuration nests. An iterated calculation, in which step i refers to
 step i-1, nests as deep as it has steps, and it does so in several places: in substituting the
@@ -76,16 +78,26 @@ Step 2 gives the parser a guard instead of a hand-off; see "The parser" below.
 | `Assoc::ApplyOnce` and `Assoc::ApplyMany` (`rtc/dll/src/sym/Assoc.h`) | simple recursion | worklist, 127d0415d |
 | `XmlParser::ReadEncl` (`rtc/dll/src/xml/XmlParser.cpp`) | simple recursion | explicit stack, b55d2bb50 |
 | `TreeItem_VisitConstVisibleSubTree` (`rtc/dll/src/tic/TreeItem.cpp`) | simple recursion | explicit stack, 1350254c1 |
-| releasing interest: `~InterestPtr` → `DecInterestCount` → `StopInterest` → destruction of the `garbage_can` with the supplier interest list → `DecInterestCount` of the supplier | disposal | step 4 |
+| releasing interest: `~InterestPtr` → `DecInterestCount` → `StopInterest` → destruction of the `garbage_can` with the supplier interest list → `~InterestPtr` of the supplier | disposal | worklist per thread: `InterestPtr::dec_interest` passes the can to `dispose_garbage` (`rtc/dll/src/act/ActorSupport.cpp`) |
+| ending the supplier contexts of a context that ends: `OnEnd` → its release bin → the node of `m_Suppliers` that owns a supplier context → `~OperationContext` → `OnEnd` of the supplier | disposal | the same worklist: `OnEnd`, `CancelIfNoInterestOrForced`, `HandleFail` and `ProcessReleasedContexts` empty their release bin through `dispose_garbage` |
 | `OperationContext::OnEnd` ending the waiters of a context that failed | disposal | loop, 5e176ed47 (#1418): `disconnect_supplier` queues such a waiter in `s_ReleasedContexts` under `cs_ThreadMessing`, and `ProcessReleasedContexts` ends the queued waiters in a loop once that lock is released |
 
-What `OnEnd` can still start recursively goes through releasing interest. `OnEnd` clears its
-`garbage_can`; an interest holder in it releases the last interest in a supplier; `FuncDC::StopInterest`
-passes the `OperationContext` of that supplier into its own `garbage_can`; and when that was the last
-owner of the context, `~OperationContext` calls `OnEnd` again. That happens only when a chain of
-scheduled but unfinished contexts loses its interest, as when a calculation is cancelled; on a
-calculation that succeeds or fails, only the plain recursion of releasing interest remains. Step 4
-covers both with the same worklist.
+Releasing interest and ending a context each leave a `garbage_can` whose objects, when destroyed,
+release interest in the next item or end the next context, and so leave the next can from inside the
+destructor of an object in the can before. `dispose_garbage` empties a can on the calling thread.
+Called while that thread is emptying a can through it already, it puts the can on a worklist of the
+thread and returns, and the outermost call empties the worklist in a loop, the can added last first.
+When the worklist cannot grow, the can is emptied in place, nested as before. A can that
+`DecInterestCount` returns is merged into the can of its caller or passed to `dispose_garbage`.
+
+A chain of contexts ends that way when it is scheduled but unfinished and its consumer goes, as when
+an argument of the consumer fails in the data phase or a calculation is cancelled: the release bin of
+a context holds the node of `m_Suppliers` with its supplier context, and when that is the last owner,
+`~OperationContext` calls `OnEnd` of the supplier. A calculation that succeeds releases its interest
+from the bottom up, each step when its data is ready, and nests nothing. The scheduler pass that
+follows the end of a context (`StartOperationContextsAfterEnd`) goes through `after_disposal`: it runs
+once the worklist is empty, so after the garbage of every context that ended in the same disposal, as
+it ran after the garbage of the one context before.
 
 These stay recursive, because their depth is that of a rule template or a Lisp pattern, a few
 levels: `AssocList_RepApplyTopEnv` and `Match` (`rtc/dll/src/sym/LispEval.cpp`), and `GetExpr` and
@@ -124,6 +136,31 @@ the suppliers is taken, so its hand-off does not cover this cycle.
 
 The probe also takes superlinear time: 9.8 s for a chain of 10,000 steps, 158 s for 30,000. Why is
 not known yet.
+
+## Measured: releasing interest
+
+The same chain, at 200 and 400 steps, ran on 2026-12-18 in GeoDmsRun under cdb on one thread
+(`/S1 /S2 /S3`), in the Release build of that day before step 4 and in the build with step 4. cdb
+recorded how far the stack of the main thread went below the outermost destructor of a supplier
+interest list (`~SupplInterestListPtr`, releasing interest) and below the outermost
+`OperationContext::OnEnd` (ending a context), so the stack that the rest of the run uses does not
+count. Three requests:
+
+- the IntegrityCheck on the last step, which calculates the chain;
+- the last step itself, which takes interest in the chain and releases it without calculating, as
+  `testcases/stack_release_chain.dms` does;
+- a consumer of the last step that fails in the data phase, so that the chain of scheduled contexts
+  ends without being calculated, as in `testcases/stack_release_cancel_neg.dms`.
+
+| Request | Below the outermost | 200 steps, before | 400 steps, before | Bytes a step, before |
+|---|---|---|---|---|
+| IntegrityCheck | `~SupplInterestListPtr` | 1,168 | 1,168 | 0 |
+| last step only | `~SupplInterestListPtr` | 39,360 | 77,760 | 192 |
+| failing consumer | `~SupplInterestListPtr` | 41,728 | 83,440 | 209 |
+| failing consumer | `OnEnd` | 41,344 | 85,424 | 220 |
+
+At 220 bytes a step, about 300,000 steps fit in 64 MB (derived), so before step 4 releasing interest
+overflowed long after taking interest did.
 
 ## The parser
 
@@ -184,14 +221,13 @@ deep for the stack gives a parse error instead of a stack overflow.
 3. Measure again with the probe, in GeoDmsRun with an 8 MB stack and in the Python module, and read
    the new dump with cdb: which path overflows first now, and at how many steps. For a chain of
    30,000 steps not to overflow at 8 MB, every other path would have to stay under 280 bytes a step,
-   so it will most likely still overflow, in the data phase or in releasing interest. How deeply a
+   so it will most likely still overflow, in the data phase. How deeply a
    configuration can nest its containers and parentheses was measured for the parser on 2026-12-18;
    step 3 measures it again on the new build.
-4. Releasing interest becomes a loop: `DecInterestCount` puts the released lists on a worklist that
-   the outermost call drains, and the same worklist takes the `OperationContext` whose destruction
-   would call `OnEnd` again. The other paths that step 3 finds get a hand-off or a loop by the rule
-   above: a hand-off where a path is a nested recursion, as in the data phase, and a loop where a
-   path disposes of objects.
+4. Done for releasing interest and for ending a context: both empty their garbage through the
+   worklist of `dispose_garbage` (see "Where a loop is used" and "Measured: releasing interest"). The
+   other paths that step 3 finds get a hand-off or a loop by the rule above: a hand-off where a path
+   is a nested recursion, as in the data phase, and a loop where a path disposes of objects.
 5. A profile of the probe, to see why the time per step grows with the length of the chain.
 
 The 64 MB reserve of the executables stays, and so does the default of 64 MB for a hand-off thread:

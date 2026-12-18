@@ -1,0 +1,16 @@
+// PLN-A02 step 4: releasing interest along a chain of 7000 parameters, without calculating it. The battery
+// requests /chain/p7000 itself (fnrun_itemmap.txt): a bare request takes interest in the item and in the
+// whole chain behind it, calculates nothing and lets go of the interest again. Each step kept the interest
+// in the step before it in a supplier interest list, and the release of one list released the next from the
+// destructor of the one before, about 190 bytes of stack a step in the Release build of 2026-12-18. The
+// lists now go on a worklist per thread that the outermost release empties in a loop.
+container stack_release_chain
+{
+	container gen
+	{
+		unit<uint32> steps := range(uint32, 0, 7001);
+		attribute<string> itemName (steps) := 'p' + string(id(steps));
+		attribute<string> stepRule (steps) := id(steps) == 0 ? '0.0' : 'p' + string(int32(id(steps)) - 1i) + ' + 1.0';
+	}
+	container chain := for_each_nedv(gen/itemName, gen/stepRule, void, float64);
+}
