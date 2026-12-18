@@ -35,6 +35,10 @@ struct XmlElement {
 	AttrValuesConstIterator GetAttrValuesBegin() const;
 	AttrValuesConstIterator GetAttrValuesEnd() const;
 
+	// The enclosed text as a zero-terminated string. A paired element has its text ended by a zero, but
+	// a self-closing one, '<Descr/>', has no text at all, which reads as the empty string (TIC-A30).
+	CharPtr EnclText() const { return m_EnclText.empty() ? "" : m_EnclText.data(); }
+
 	TokenID                m_NameID;
 	// A raw pointer into the parent's m_SubElements, which reallocates as siblings are added: only
 	// valid while the parent is still open on the parser's stack (XmlTreeParser::ReadEncl), which is

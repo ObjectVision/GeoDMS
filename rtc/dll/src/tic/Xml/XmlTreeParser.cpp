@@ -205,7 +205,7 @@ bool XmlTreeParser::ReadElemCallback(XmlElement& element)
 		// element sits in. Held until that item's element closes, see m_PendingFunctionSpecs.
 		if (element.m_NameID == functionSpecID)
 		{
-			m_PendingFunctionSpecs.emplace_back(parentItem, SharedStr(CharPtrRange(&*element.m_EnclText.begin())));
+			m_PendingFunctionSpecs.emplace_back(parentItem, SharedStr(CharPtrRange(element.EnclText())));
 			return false;
 		}
 		// #1261: idem for a configured value array. Applied here rather than deferred: it needs
@@ -216,7 +216,7 @@ bool XmlTreeParser::ReadElemCallback(XmlElement& element)
 			if (!IsDataItem(parentItem))
 				throwErrorF("XML", "{}({}, {}): a DataBlock element is only allowed on a DATAITEM, not on {}"
 					, Buffer().FileName(), GetLineNr(), GetColNr(), parentItem->GetNameID());
-			SharedStr dataBlockText(CharPtrRange(&*element.m_EnclText.begin()));
+			SharedStr dataBlockText(CharPtrRange(element.EnclText()));
 			parentItem->GetOrCreateConfigProperties().mc_Calculator =
 				AbstrCalculator::ConstructFromDataBlockStr(AsDataItem(parentItem), dataBlockText);
 			return false;
@@ -242,7 +242,7 @@ bool XmlTreeParser::ReadElemCallback(XmlElement& element)
 			);
 		}
 		else if (propDef->GetSetMode() > set_mode::construction)
-			propDef->SetValueAsCharArray(parentItem, &*element.m_EnclText.begin());
+			propDef->SetValueAsCharArray(parentItem, element.EnclText());
 		else
 		{
 			// #1261: a property that is fixed at construction (name, ValueType, DomainUnit,
