@@ -33,28 +33,10 @@ void InvertIntoLinkedList(LinkType edgeCount, NodeType nodeCount,
 // *****************************************************************************
 //									ConnectedParts
 // *****************************************************************************
-#include "RtcInterface.h"
-#include "RtcVersionNumbers.h" // DMS_VERSION_MAJOR, for the v21 removal tripwire on the obsolete PartNr support
 
 namespace {
 	CommonOperGroup cogCP("connected_parts", oper_policy::better_not_in_meta_scripting);
 	CommonOperGroup cogSCC("strongly_connected_components", oper_policy::better_not_in_meta_scripting);
-
-	// The obsolete PartNr support below is still present and MUST BE REMOVED IN v21 (issue #1177); use part_rel.
-	// The static_assert is the primary guarantee: it fails the BUILD when the major version
-	// is bumped, instead of leaving the removal to the runtime throw below.
-	static_assert(DMS_VERSION_MAJOR <= 20,
-		"v21: REMOVE the obsolete PartNr support below (GeoDMS issue #1177; use part_rel) "
-		"rather than bumping the major version with it still in place.");
-
-	static StaticLateTokenID s_PartNr("PartNr");
-	TreeItemStatusFlags PartNrTSF()
-	{
-		if (DMS_GetMajorVersionNumber() <= 20)
-			return TSF_Deprecated;
-
-		throwErrorD("GeoDMS", "This code should be removed in v21");
-	}
 }
 
 static StaticLateTokenID s_PartRel("part_rel");
@@ -104,13 +86,6 @@ public:
 		AbstrDataItem* resSub = CreateDataItem(res, s_PartRel, arg1A->GetAbstrValuesUnit(), res).get(); // owned by res
 		resSub->SetTSF(TSF_Categorical);
 
-		if (!mustCalc)
-		{
-			AbstrDataItem* resSub_deprecated = CreateDataItem(res, s_PartNr, arg1A->GetAbstrValuesUnit(), res).get(); // owned by res
-			resSub_deprecated->SetReferredItem(resSub);
-			resSub_deprecated->SetTSF(TSF_Categorical);
-			resSub_deprecated->SetTSF(PartNrTSF());
-		}
 		MG_CHECK(resSub);
 
 		if (mustCalc)
@@ -408,14 +383,6 @@ public:
 
 		AbstrDataItem* resSub = CreateDataItem(res, s_PartRel, arg1A->GetAbstrValuesUnit(), res).get(); // owned by res
 		resSub->SetTSF(TSF_Categorical);
-
-		if (!mustCalc)
-		{
-			AbstrDataItem* resSub_deprecated = CreateDataItem(res, s_PartNr, arg1A->GetAbstrValuesUnit(), res).get(); // owned by res
-			resSub_deprecated->SetReferredItem(resSub);
-			resSub_deprecated->SetTSF(TSF_Categorical);
-			resSub_deprecated->SetTSF(PartNrTSF());
-		}
 
 		MG_CHECK(resSub);
 

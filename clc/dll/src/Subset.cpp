@@ -115,7 +115,7 @@ void make_subset_container(ResContainer* resultSub, const DataArray<Bool>* boolA
 	dms_assert(resDataChannel.IsEndOfChannel());
 }
 
-enum class OrgRelCreationMode { none, org_rel, nr_OrgEntity, org_rel_and_use_it };
+enum class OrgRelCreationMode { none, org_rel, org_rel_and_use_it };
 
 struct SubsetOperator: public UnaryOperator
 {
@@ -133,7 +133,7 @@ struct SubsetOperator: public UnaryOperator
 	// elimination already rejects a non-bool concrete condition); the result is
 	// an existential unit whose value class is crd(D) -- fixed for the typed
 	// select_uintN groups, unconstrained for the dynamic-result-class select.
-	// §12.7 slSubItemCall tranche: the org_rel / nr_OrgEntity sub-item --
+	// §12.7 slSubItemCall tranche: the org_rel sub-item --
 	// attribute<D>(U); D is in BOTH roles, so the member's values IDENTITY
 	// rides the condition's domain (the batch-B K2 rule). The member set is
 	// complete per ORCM variant -- the plain select_* groups create NO
@@ -152,9 +152,7 @@ struct SubsetOperator: public UnaryOperator
 		sb.ArgAttr(0, B, D, ValueComposition::Single);
 		sb.ResultUnit(U);
 		if (m_ORCM != OrgRelCreationMode::none)
-			sb.ResultContainerMember(
-				m_ORCM == OrgRelCreationMode::nr_OrgEntity ? "nr_OrgEntity" : "org_rel"
-				, D, U, ValueComposition::Single);
+			sb.ResultContainerMember("org_rel", D, U, ValueComposition::Single);
 		sb.ResultMembersComplete();
 		return true;
 	}
@@ -183,7 +181,7 @@ struct SubsetOperator: public UnaryOperator
 		AbstrDataItem* resSub = nullptr;
 		if (m_ORCM != OrgRelCreationMode::none)
 		{
-			TokenID resSubName = ((m_ORCM == OrgRelCreationMode::org_rel) || (m_ORCM == OrgRelCreationMode::org_rel_and_use_it)) ? token::org_rel : token::nr_OrgEntity; // NOT auto: that deduces StaticTokenID and copies its TokenComponent
+			TokenID resSubName = token::org_rel; // NOT auto: that deduces StaticTokenID and copies its TokenComponent
 			resSub = CreateDataItem(res, resSubName, res, arg1Domain).get(); // owned by res
 			resSub->SetTSF(TSF_Categorical);
 
@@ -438,7 +436,7 @@ void EnumCollectCandidates(const AbstrOperGroup* og, const TreeItem* container, 
 		for (auto subItem = link->GetFirstSubItem(); subItem; subItem = subItem->GetNextItem())
 		{
 			auto subID = subItem->GetNameID();
-			if (subID == token::org_rel || subID == token::nr_OrgEntity)
+			if (subID == token::org_rel)
 				continue;
 			if (!seenNames.insert(subID).second)
 				continue; // shadowed by a nearer sub-item of the same name
@@ -1335,8 +1333,6 @@ struct RecollectByCondOperator : AbstrRecollectByCondOperator
 //                               INSTANTIATION
 // *****************************************************************************
 
-#include "RtcInterface.h"
-#include "RtcVersionNumbers.h" // DMS_VERSION_MAJOR, for the v21 removal tripwire on the obsolete `subset` stub
 namespace {
 
 	CommonOperGroup cog_select(token::select, oper_policy::dynamic_result_class);
@@ -1350,30 +1346,6 @@ namespace {
 	CommonOperGroup cog_select_16_with_org_rel(token::select_uint16_with_org_rel);
 	CommonOperGroup cog_select_32_with_org_rel(token::select_uint32_with_org_rel);
 	CommonOperGroup cog_select_64_with_org_rel(token::select_uint64_with_org_rel);
-
-	// Partly DEPRECATED VARIANTS of select BEGIN
-	// The obsolete `subset` stub below is still registered and MUST BE REMOVED IN v21 (issue #1177). The static_assert is the
-	// primary guarantee: it fails the BUILD when the major version is bumped, whereas the
-	// throw below runs from a STATIC INITIALIZER and would only surface as an opaque
-	// STATUS_DLL_INIT_FAILED (0xC0000142) with no message.
-	static_assert(DMS_VERSION_MAJOR <= 20,
-		"v21: REMOVE the obsolete `subset` operator stub below (GeoDMS issue #1177), "
-		"plus token::nrOrgEntity and OrgRelCreationMode::nr_OrgEntity, "
-		"rather than bumping the major version with them still registered.");
-
-	oper_policy ObsoleteOperatorsFlag()
-	{
-		if (DMS_GetMajorVersionNumber() < 20)
-			return oper_policy::deprecated;
-		if (DMS_GetMajorVersionNumber() <= 20)
-			return oper_policy::obsolete;
-
-		throwDmsErrD("This code should be removed in v21"); // also remove token::nrOrgEntity and  OrgRelCreationMode::nr_OrgEntity
-	}
-
-	Obsolete<CommonOperGroup> cog_subset_xx("use select_with_org_rel or select and use collect_by_cond for collecting selected attribute values", "subset", oper_policy::dynamic_result_class| ObsoleteOperatorsFlag());
-	// Partly DEPRECATED VARIANTS of select END
-
 
 	oper_arg_policy oap_select_with_attr[2] = { oper_arg_policy::calc_never , oper_arg_policy::calc_as_result };
 
@@ -1406,11 +1378,6 @@ namespace {
 	SubsetOperator operSOR16(cog_select_16_with_org_rel, Unit<UInt16>::GetStaticClass(), OrgRelCreationMode::org_rel);
 	SubsetOperator operSOR32(cog_select_32_with_org_rel, Unit<UInt32>::GetStaticClass(), OrgRelCreationMode::org_rel);
 	SubsetOperator operSOR64(cog_select_64_with_org_rel, Unit<UInt64>::GetStaticClass(), OrgRelCreationMode::org_rel);
-
-	// old subset BEGIN
-	SubsetOperator operXX(cog_subset_xx, AbstrUnit::GetStaticClass(), OrgRelCreationMode::nr_OrgEntity);
-	// old subset END
-
 
 	SelectMetaOperator operMetaSMxx(cog_select_with_attr_by_cond, AbstrUnit::GetStaticClass(), OrgRelCreationMode::none, token::select);
 	SelectMetaOperator operMetaSM08(cog_select_08_with_attr_by_cond, Unit<UInt8>::GetStaticClass(), OrgRelCreationMode::none, token::select_uint8);

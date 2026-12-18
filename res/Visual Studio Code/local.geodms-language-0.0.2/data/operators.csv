@@ -554,7 +554,6 @@ sub_or_null
 subindex
 SubItem
 SubItem_PropValues
-subset
 substr
 SubTree_PropValues
 sum

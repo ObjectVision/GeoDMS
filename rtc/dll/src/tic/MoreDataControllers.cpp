@@ -1089,8 +1089,8 @@ void FuncDC::CallCalcResultImpl(std::shared_ptr<Explain::Context> context) const
 // DC consumers are (limited to) FuncDC and implementors of AbstrCalculator.
 
 // #1167: a SubItem call visits the WHOLE result sub-tree of its arg 0 (see VisitSuppliers below),
-// which is what keeps the members of a composite result together: unique()'s Values next to its
-// nr_OrgEntity, subset()'s org_rel next to nr_OrgEntity, Dijkstra's OD members next to each other.
+// which is what keeps the members of a composite result together, such as Dijkstra's OD members next
+// to each other.
 // Those members come out of ONE calculation, so naming one of them has to keep all of them alive.
 //
 // A PhaseContainer result is not that kind of composite: its members mirror source items that are

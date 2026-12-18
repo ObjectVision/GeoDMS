@@ -6,7 +6,7 @@ it took over the six items that `doc/code-fixes.md` still had open (item 17) and
 hardening of the May 2026 audit (item 19); both documents are now in `doc/archive/`. Done: 4, and 11 on
 code that turned out to be unreachable. Partly done: 1, 2, 3, 5, 8, 12. Open: 6, 7, 9, 10, 13, 15 to 19.
 On 2026-11-16 #1370 did item 2, the lifecycle of the Python `Engine`, except a test of a failed initialisation.
-Gated on version 21: 14. The open findings of `doc/code-audit-2026-09-27.md` stay in that document and the
+On 2026-12-18 the bump to 21.0.0 did item 14, except its last bullet, the `bp_` kernel-suffix names. The open findings of `doc/code-audit-2026-09-27.md` stay in that document and the
 open GitHub issues in `doc/issues.md`; which item to take next across all of them is ranked in
 `doc/continuations-2026-10-06.md`. Until 2026-10-06 the table below called item 1 done, while on Linux an
 override is still kept in the session cache only, and item 5's note named `RTC_GetRegDWord` as the only
@@ -31,7 +31,7 @@ note below.
 | 2 | partly done (2026-11-16, #1370): the `Engine` publishes itself after its initialisation, releases its callback on a failed one and in its destructor, is kept alive by every `Config` and item, and can be made again once the previous one is gone; a failed initialisation is not tested |
 | 6, 7, 9, 10, 13, 15, 16 | open |
 | 17, 18, 19 | open: carried over on 2026-10-06 from `doc/archive/code-fixes.md`, `doc/archive/TECH_DEBT_REVIEW.md` and the May 2026 security audit |
-| 14 | gated on the major version bump to 21 |
+| 14 | done with the bump to 21.0.0 (2026-12-18), except the `bp_` kernel-suffix names |
 
 ## Fix first
 
@@ -252,7 +252,9 @@ note below.
       `bp_minkowski_difference` (`BoostPolygon.cpp`, `BpPolyOperatorGroupss`
       with `isDeprecatedKernelSuffix`).
 
-    Do not perform this removal while the current major version is still 20.
+    Done on 2026-12-18, together with the bump to 21.0.0, except the last bullet: the
+    `bp_` kernel-suffix names are still registered and give a deprecation warning,
+    which does not depend on the version number.
 
 ## Longer-term structural work
 

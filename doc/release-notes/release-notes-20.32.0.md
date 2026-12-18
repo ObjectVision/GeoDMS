@@ -51,8 +51,18 @@ A pre-release is not published on PyPI; install a wheel from the assets with `pi
 
 - In a run of GeoDmsGuiQt with a test script (`/T`), an error that would open a modal dialog, such as a configuration that does not load, a view on a failed item or a failed export, is reported in the log and on stderr, and the run exits with 1. Before, the run exited with 0 when the configuration did not load, or waited until someone closed the dialog. Without `/T` nothing changes (#1380, #1424).
 
+## Operators that GeoDms 20 refused
+
+- `subset` is removed; use `select_with_org_rel`, whose sub-item `org_rel` replaces `nr_OrgEntity`, or `select` with `collect_by_cond` (#1177, [select_with_org_rel](https://github.com/ObjectVision/GeoDMS/wiki/select_with_org_rel)).
+- `dijkstra_s`, `dijkstra_m` and `dijkstra_m64` are removed; use `impedance_table`, `impedance_matrix` and `impedance_matrix_od64` (#1177, [Impedance functions](https://github.com/ObjectVision/GeoDMS/wiki/Impedance-functions)).
+- The ten `claim_*` names, whose rewrite rules in RewriteExpr.lsp had already been removed, are removed (#1177).
+- The result of `connected_parts` and `strongly_connected_components` no longer has the sub-item `PartNr`; use `part_rel` (#1177, [connected_parts](https://github.com/ObjectVision/GeoDMS/wiki/Connected_parts)).
+- `geos_polygon_connectivity` exists for `dpoint` only, as the other `geos_` operators already did ([geos_polygon_connectivity](https://github.com/ObjectVision/GeoDMS/wiki/geos_polygon_connectivity)).
+- The shipped `library/geometry/Grid2Poly.dms` reads `part_rel` where it read `PartNr`, which GeoDms 20 refused, in `JFSection`, `JFRing` and `ZoneRing` (#1177).
+
 ## Changes that can affect an existing configuration
 
+- `subset`, `dijkstra_s`, `dijkstra_m`, `dijkstra_m64`, the `claim_*` names, the sub-item `PartNr` of `connected_parts` and `strongly_connected_components`, and `geos_polygon_connectivity` for other points than `dpoint` no longer exist. GeoDms 20 already refused them with an error that named the replacement; now the name is not found at all. `tools/migrate_v17_to_v20_cfg.py` replaces `subset`, `nr_OrgEntity` and the `dijkstra_*` names (#1177).
 - `concat_table` and `concat_table_sep_first` are new operator names, and `concat` is an operator instead of a function in the prelude: rename any function or template of your own with these names (#1321).
 - `geos_polygon` and `geos_split_polygon`, and `geos_union_polygon` and `geos_split_union_polygon` of a row with a single polygon, give other results for invalid polygons, which they now repair (#1406).
 - A grid written with `tif` or `gdalwrite.grid` over a domain without a projection, or with a positive y factor or a negative x factor, gets another world file, and a read without a projection on either side can now warn about the overlap (#1423).

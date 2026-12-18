@@ -108,15 +108,6 @@ static bool coords_using_more_than_25_bits(const Rect& rect)
 	return coords_using_more_than_25_bits(boost::polygon::ll(rect)) || coords_using_more_than_25_bits(boost::polygon::ur(rect));
 }
 
-oper_policy GetGeosNonDPointDeprecationFlag()
-{
-	if (DMS_GetMajorVersionNumber() > 20)
-		throwDmsErrD("Remove the instantiation of non-DPoint versions of geos-code");
-	if (DMS_GetMajorVersionNumber() >= 20)
-		return oper_policy::obsolete;
-	return oper_policy::deprecated;
-}
-
 // *****************************************************************************
 //	boost::polygon serialization
 // *****************************************************************************
@@ -593,10 +584,7 @@ public:
 	PolygonOverlayOperator(AbstrOperGroup& gr, OverlayForm form)
 		:	AbstrPolygonOverlayOperator(gr, ArgType::GetStaticClass(), MustProduceGeometries, form)
 	{
-		if constexpr (GL == geometry_library::geos && (!std::is_floating_point_v<ScalarType> || sizeof(ScalarType) < 8))
-		{
-			GetGeosNonDPointDeprecationFlag(); // throw when version > 20
-		}
+		static_assert(GL != geometry_library::geos || std::is_same_v<P, DPoint>, "GEOS is instantiated for DPoint only");
 	}
 
 	// Override Operator
@@ -642,12 +630,6 @@ public:
 	void Calculate(ResourceHandle& resDataHandle, leveled_critical_section& resInsertSection, const AbstrDataItem* poly1DataA, const AbstrDataItem* poly2DataA, tile_id t, tile_id u, const ResourceHandle& polyInfoHandle, PolygonOperContexts& contexts
 		, OverlayGroupPairs* groups) const override
 	{
-		if constexpr (GL == geometry_library::geos && (!std::is_floating_point_v<scalar_of_t<P> > || sizeof(scalar_of_t<P>) < 8))
-		{
-			if (GetGeosNonDPointDeprecationFlag() == oper_policy::obsolete)
-				throwErrorF("PolygonOverlayOperator", "GEOS-based polygon operation {} are no longer supported for non-double-precision point types", this->GetGroup()->GetNameStr());
-			reportF(SeverityTypeID::ST_Warning, "GEOS-based polygon operation {} are no longer supported for non-double-precision point types", this->GetGroup()->GetNameStr());
-		}
 		auto poly1Data = const_array_cast<PolygonType>(poly1DataA);
 		auto poly2Data = const_array_cast<PolygonType>(poly2DataA);
 
@@ -1978,20 +1960,11 @@ public:
 	GEOS_PolygonOperator(AbstrOperGroup* aog, PolygonFlags flags)
 		: AbstrPolygonOperator(aog, ArgPolyType::GetStaticClass(), ArgNumType::GetStaticClass(), flags)
 	{
-		if constexpr (!std::is_floating_point_v<scalar_of_t<P> > || sizeof( scalar_of_t<P> ) < 8)
-		{
-			GetGeosNonDPointDeprecationFlag(); // throw when version > 20
-		}
+		static_assert(std::is_same_v<P, DPoint>, "GEOS is instantiated for DPoint only");
 	}
 
 	void Calculate(ResourceArrayHandle& r, SizeT domainCount, SizeT tileOffset, const AbstrDataItem* polyDataA, const AbstrDataItem* partitionDataA, tile_id t, PolygonOperContexts& contexts, Timer& processTimer, CharPtr itemRef = "") const override
 	{
-		if constexpr (!std::is_floating_point_v<scalar_of_t<P> > || sizeof(scalar_of_t<P>) < 8)
-		{
-			if (GetGeosNonDPointDeprecationFlag() == oper_policy::obsolete)
-				throwErrorF("GEOS_PolygonOperator", "GEOS-based polygon operation {} is no longer supported for non-double-precision point types", this->GetGroup()->GetNameStr());
-			reportF(SeverityTypeID::ST_Warning, "GEOS-based polygon operation {} is no longer supported for non-double-precision point types", this->GetGroup()->GetNameStr());
-		}
 		UnionPolygon<P, SequenceType, MultiPolygonTower>(r, domainCount, tileOffset, polyDataA, partitionDataA, t, GetGroup(), processTimer, itemRef);
 	}
 
@@ -3062,7 +3035,7 @@ namespace
 	tl_oper::inst_tuple_templ<typelists::sint_points, BoostPolygonConnectivityOperator> boostPolygonConnectivityOperators(grBpPolygonConnectivity, false);
 	tl_oper::inst_tuple_templ<typelists::points, BoostGeometryConnectivityOperator> boostGeometryConnectivityOperators(grBgPolygonConnectivity, false);
 	tl_oper::inst_tuple_templ<typelists::points, CGAL_ConnectivityOperator> cgalConnectivityOperators(grCGALPolygonConnectivity, false);
-	tl_oper::inst_tuple_templ<typelists::points, GEOS_ConnectivityOperator> geosConnectivityOperators(grGEOSPolygonConnectivity, false);
+	tl_oper::inst_tuple_templ<tl::type_list<DPoint>, GEOS_ConnectivityOperator> geosConnectivityOperators(grGEOSPolygonConnectivity, false); // GEOS is DPoint-only
 	tl_oper::inst_tuple_templ<typelists::points, DMS_OverlayOperator> dmsOverlayOperators(grDMSOverlayPolygon, false);
 	tl_oper::inst_tuple_templ<typelists::points, DMS_ConnectivityOperator> dmsConnectivityOperators(grDMSPolygonConnectivity, false);
 
@@ -3073,7 +3046,7 @@ namespace
 	tl_oper::inst_tuple_templ<typelists::sint_points, BoostPolygonConnectivityOperator> boostPolygonConnectivity1Operators(grBpPolygonConnectivity, true);
 	tl_oper::inst_tuple_templ<typelists::points, BoostGeometryConnectivityOperator> boostGeometryConnectivity1Operators(grBgPolygonConnectivity, true);
 	tl_oper::inst_tuple_templ<typelists::points, CGAL_ConnectivityOperator> cgalConnectivity1Operators(grCGALPolygonConnectivity, true);
-	tl_oper::inst_tuple_templ<typelists::points, GEOS_ConnectivityOperator> geosConnectivity1Operators(grGEOSPolygonConnectivity, true);
+	tl_oper::inst_tuple_templ<tl::type_list<DPoint>, GEOS_ConnectivityOperator> geosConnectivity1Operators(grGEOSPolygonConnectivity, true); // GEOS is DPoint-only
 	tl_oper::inst_tuple_templ<typelists::points, DMS_OverlayOperator> dmsOverlay1Operators(grDMSOverlayPolygon, true);
 	tl_oper::inst_tuple_templ<typelists::points, DMS_ConnectivityOperator> dmsConnectivity1Operators(grDMSPolygonConnectivity, true);
 	// the grouped forms (#1305): dms_polygon_connectivity(poly, groups), each pair once, and

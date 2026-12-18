@@ -178,7 +178,6 @@ namespace token {
 
 //	SELECT section END
 
-	TIC_CALL StaticTokenID nr_OrgEntity("nr_OrgEntity");
 	TIC_CALL StaticTokenID polygon_rel("polygon_rel");
 	TIC_CALL StaticTokenID part_rel("part_rel");
 	TIC_CALL StaticTokenID arc_rel("arc_rel");;

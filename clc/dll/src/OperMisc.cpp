@@ -270,7 +270,7 @@ struct SubItemOperator: BinaryOperator
 			SharedStr subItemName = GetCurrValue<SharedStr>(args[1], 0);
 			const TreeItem* subItem = arg1->GetCurrItem(subItemName).get();
 			if (subItem && subItem->IsCacheItem())
-				subItem = subItem->GetCurrUltimateItem().get(); // "/nr_OrgEntity" -> "/org_rel"
+				subItem = subItem->GetCurrUltimateItem().get(); // a cache item: follow it to the item it refers to
 
 			if (!subItem)
 				GetGroup()->throwOperErrorF("Cannot find '{}' from '{}'",
