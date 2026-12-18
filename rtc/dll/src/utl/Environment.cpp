@@ -33,6 +33,8 @@
 #include "LockLevels.h"
 #include <chrono>
 #include <cstring>
+#include <exception>
+#include <functional>
 #include <string>
 #include <vector>
 #include <thread>
@@ -324,6 +326,19 @@ namespace {
 			words.emplace_back(std::move(word));
 		return words;
 	}
+
+	// What RunOnNewThreadWithStack hands to its thread: the work, and the exception that left it.
+	struct new_thread_work
+	{
+		const std::function<void()>* m_Work = nullptr;
+		std::exception_ptr           m_Exception;
+
+		void Run() noexcept
+		{
+			try { (*m_Work)(); }
+			catch (...) { m_Exception = std::current_exception(); }
+		}
+	};
 }
 
 #if defined(_MSC_VER)
@@ -333,6 +348,7 @@ namespace {
 #include <windows.h>
 #include <io.h>
 #include <Lmcons.h>
+#include <process.h> // _beginthreadex
 
 #if defined(MG_DEBUG)
 	const bool MG_DEBUG_ENVIRONMENT = false;
@@ -386,6 +402,32 @@ SizeT RemainingStackSpace()
 	GetCurrentThreadStackLimits(&low, &high);
 	auto remaining = reinterpret_cast<ULONG_PTR>(&low) - low;
 	return remaining;
+}
+
+static unsigned __stdcall RunNewThreadWork(void* arg)
+{
+	static_cast<new_thread_work*>(arg)->Run();
+	return 0;
+}
+
+// PLN-A03: an explicit reservation, not the stack size of the executable's header, which every
+// other thread gets: in GeoDmsRun and GeoDmsGuiQt that is META_THREAD_STACK_SIZE already, but in a
+// host such as python.exe it is 3 MB.
+void RunOnNewThreadWithStack(SizeT stackSize, const std::function<void()>& work)
+{
+	new_thread_work threadWork{ &work, {} };
+	auto threadHandle = reinterpret_cast<HANDLE>(_beginthreadex(nullptr, ThrowingConvert<unsigned>(stackSize), RunNewThreadWork, &threadWork, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr));
+	if (!threadHandle)
+		throwLastSystemError("RunOnNewThreadWithStack: cannot start a thread with a stack of {} bytes", stackSize);
+	WaitForSingleObject(threadHandle, INFINITE);
+	CloseHandle(threadHandle);
+	if (threadWork.m_Exception)
+		std::rethrow_exception(threadWork.m_Exception);
+}
+
+void RaiseMainThreadStackLimit()
+{
+	// /STACK sets the reservation of the main thread on Windows
 }
 
 bool ManageSystemError(UInt32& retryCounter, CharPtr format, CharPtr fileName, bool throwOnError, bool doRetry)
@@ -2021,6 +2063,47 @@ SizeT RemainingStackSpace()
 	if (current_sp <= s_stack_low)
 		return 0;
 	return current_sp - s_stack_low;
+}
+
+static void* RunNewThreadWork(void* arg)
+{
+	static_cast<new_thread_work*>(arg)->Run();
+	return nullptr;
+}
+
+// PLN-A03: an explicit stack size; std::async and std::thread give a new thread the default of
+// glibc, the soft RLIMIT_STACK at the start of the process, 8 MB by default.
+void RunOnNewThreadWithStack(SizeT stackSize, const std::function<void()>& work)
+{
+	new_thread_work threadWork{ &work, {} };
+	pthread_attr_t attr;
+	if (int err = pthread_attr_init(&attr))
+		throwErrorF("RunOnNewThreadWithStack", "pthread_attr_init failed: {}", strerror(err));
+	pthread_t thread;
+	int err = pthread_attr_setstacksize(&attr, stackSize);
+	if (!err)
+		err = pthread_create(&thread, &attr, RunNewThreadWork, &threadWork);
+	pthread_attr_destroy(&attr);
+	if (err)
+		throwErrorF("RunOnNewThreadWithStack", "cannot start a thread with a stack of {} bytes: {}", stackSize, strerror(err));
+	pthread_join(thread, nullptr);
+	if (threadWork.m_Exception)
+		std::rethrow_exception(threadWork.m_Exception);
+}
+
+void RaiseMainThreadStackLimit()
+{
+	struct rlimit rl;
+	if (getrlimit(RLIMIT_STACK, &rl) != 0)
+		return;
+	if (rl.rlim_cur == RLIM_INFINITY || rl.rlim_cur >= META_THREAD_STACK_SIZE)
+		return;
+	rl.rlim_cur = (rl.rlim_max != RLIM_INFINITY && rl.rlim_max < META_THREAD_STACK_SIZE)
+		? rl.rlim_max
+		: rlim_t(META_THREAD_STACK_SIZE);
+	// The kernel checks the limit when the stack grows, so the raise takes effect for the running main
+	// thread; GCC raises its own limit to 64 MB at its start in the same way (stack_limit_increase).
+	setrlimit(RLIMIT_STACK, &rl);
 }
 
 void Wait(UInt32 nrMillisecs)

@@ -590,6 +590,8 @@ int main1(int argc, char* argv[]) {
 }
 
 int main(int argc, char* argv[]) {
+    RaiseMainThreadStackLimit(); // PLN-A03: on Linux the counterpart of /STACK, before anything measures the stack
+
 #ifdef _WIN32
     // Lock the DLL search path before any LoadLibrary call (Qt plugin
     // discovery, GDAL drivers) so a planted DLL in CWD or PATH

@@ -807,6 +807,8 @@ void DMS_CONV reportMsg(CharPtr msg)
 
 int main(int argc, char** argv)
 {
+	RaiseMainThreadStackLimit(); // PLN-A03: on Linux the counterpart of /STACK, before anything measures the stack
+
 #if defined(_MSC_VER) && defined(_DEBUG)
 	if (auto breakAllocStr = std::getenv("DMS_CRT_BREAK_ALLOC")) // diag aid: break on CRT allocation #N (leak hunting under cdb)
 		_CrtSetBreakAlloc(std::atol(breakAllocStr));

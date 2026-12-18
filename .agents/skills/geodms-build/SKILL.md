@@ -269,8 +269,8 @@ Rules per tier:
 - Why only tier 3 finds a thread, stack or meta-thread bug: the configurations of the lower
   tiers are small, with shallow supplier chains. `TreeItem::UpdateMetaInfo` and
   `TreeItem::SuspendibleUpdate` (`rtc/dll/src/tic/TreeItemMetaInfo.cpp`) move their work to a
-  `std::async` thread, which takes over the meta-thread role, only when less than 320 KB
-  (327680 bytes) of the 64 MB stack reserve is left, and no case in `testcases\` or the unit
+  new thread with a 64 MB stack (`RunOnNewThreadWithStack`), which takes over the meta-thread
+  role, only when less than 320 KB (327680 bytes) of the stack is left, and no case in `testcases\` or the unit
   suite is built to get that deep. So code on that path asserts `IsMetaThread()`, never
   `IsMainThread()`, which holds on the literal main thread only. #1102, such an assertion
   firing 152 times on a worker thread in t720 (the 2BURP project), was found by a full.py

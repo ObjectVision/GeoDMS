@@ -37,11 +37,8 @@ if(WIN32)
     # Match msbuild's 64 MB stack reserve and 1 MB initial commit (DmsDef.props,
     # #1269). See run/exe/CMakeLists.txt for context.
     target_link_options(GeoDmsGuiQt PRIVATE "/STACK:67108864,1048576")
-elseif(UNIX AND NOT APPLE)
-    # Linux parity with the 64 MB Windows stack reserve; see
-    # run/exe/CMakeLists.txt for caveats about worker-thread inheritance.
-    target_link_options(GeoDmsGuiQt PRIVATE "-Wl,-z,stack-size=67108864")
 endif()
+# On Linux main() raises RLIMIT_STACK instead; see run/exe/CMakeLists.txt.
 
 # Deploy Qt plugins and translations alongside the executable.
 get_target_property(_qt_bin_dir Qt6::qmake IMPORTED_LOCATION)

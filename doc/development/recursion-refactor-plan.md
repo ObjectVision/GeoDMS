@@ -4,8 +4,10 @@
 night after this snapshot: R1 (a52f987b9), the `prioritize_impl` worklist (5d8bc89af; the function
 itself was deleted with the rest of the prioritize family in 2d1e8ec51), A1 (21cb802f2), A2
 (de529f23e) and R2 phases 1, 2 and 5 (e77506323, dce70dc29, 19ab9a351). What stands: C1a, D1, F2,
-H1, H3, and the 64 MB stack reserve with the 320 KB `std::async` batons as restored in d635a50f7,
-plus the Linux stack-size flag (5c61e71f2). C1b, the fused iterative driver for
+H1, H3, and the 64 MB stack reserve with the 320 KB batons as restored in d635a50f7.
+According to the glibc source the Linux stack-size flag (5c61e71f2) had no effect, since glibc takes
+the stack sizes from RLIMIT_STACK; on 2026-12-18 (PLN-A03) GeoDmsRun and GeoDmsGuiQt raise that limit to 64 MB at their
+start instead, and a baton thread gets an explicit 64 MB stack on every platform. C1b, the fused iterative driver for
 `SubstituteExpr_impl`, `SubstituteArgs` and `slSupplierExprImpl`, never started, and its target
 grew: `SubstituteExpr_impl` had 1 definition and 4 calls when this was written and has 1 definition
 and 13 calls in `rtc/dll/src/tic/AbstrCalculator.cpp` now. D2/D3 (open problem 5) were not done
@@ -50,7 +52,7 @@ batch file through the PowerShell→cmd boundary, see
 | 11 | `69e3b139f` | TreeItem: remove 320 KB stack batons (reverted in 13) | undone by 13 |
 | 12 | `7d7a0b3b6` | Remove 64 MB stack-reserve override (reverted in 13) | undone by 13 |
 | 13 | `d635a50f7` | Restore 64 MB stack reserve + TreeItem batons; iterated-calc depths matter | stands |
-| 14 | `5c61e71f2` | Linux: -Wl,-z,stack-size=67108864 for GeoDmsRun and GeoDmsGuiQt | stands |
+| 14 | `5c61e71f2` | Linux: -Wl,-z,stack-size=67108864 for GeoDmsRun and GeoDmsGuiQt | no effect according to the glibc source; removed 2026-12-18 (PLN-A03) |
 | 15 | `127d0415d` | Assoc::ApplyOnce / ApplyMany: recursion → result-stitching worklist (H3) | stands |
 | 16 | `b07b954a2` | AssocList_RepApplyTopEnvList: tail-recursion → loop (partial H1) | stands |
 | 17 | `43c4bbd40` | ApplyTopEnv: iterative outer rewrite-chain loop (full H1) | stands |
@@ -65,7 +67,7 @@ batch file through the PowerShell→cmd boundary, see
   superseded by 13 (`d635a50f`) which restores both. The supplier-DAG
   drivers in 5/6 are bounded but other recursion paths (see "Open
   problems" below) still grow with iterated-calc depth, so the 64 MB
-  reserve and the std::async batons remain in place.
+  reserve and the 320 KB batons remain in place.
 
 Note: commits 15-18 were rebased onto upstream after the initial push
 (remote had three commits ahead at fetch time). The hashes above
@@ -82,8 +84,15 @@ unchanged. Future rebases / merges may shift these hashes again.
   Linux parity `-Wl,-z,stack-size=67108864` for `UNIX AND NOT APPLE`.
 - Since 6ff0d75b8 (#1269, 2026-09-10) every thread starts with 1 MB of committed stack:
   `/STACK:67108864,1048576` in both CMakeLists and `<StackCommitSize>1048576</StackCommitSize>`
-  in `DmsDef.props`. The reserve is unchanged. PLN-A03 of the code audit of 2026-09-27 doubts
-  that the Linux flag has any effect, since glibc sizes the main thread from `RLIMIT_STACK`.
+  in `DmsDef.props`. The reserve is unchanged.
+- According to the glibc source, which was read for this and not tested on a Linux build, the
+  Linux flag had no effect: the main thread grows up to the soft `RLIMIT_STACK`, and glibc
+  gives a new thread the `RLIMIT_STACK` of the process start as its default size; of `PT_GNU_STACK`,
+  where the flag writes its size, glibc reads only the flags (PLN-A03 of the code audit of
+  2026-09-27). On 2026-12-18 it was removed from both CMakeLists; `main()` of GeoDmsRun and
+  GeoDmsGuiQt now raises the soft `RLIMIT_STACK` to 64 MB (`RaiseMainThreadStackLimit`), and a
+  baton starts its thread with an explicit 64 MB stack (`RunOnNewThreadWithStack`) instead of
+  through `std::async`.
 
 ---
 

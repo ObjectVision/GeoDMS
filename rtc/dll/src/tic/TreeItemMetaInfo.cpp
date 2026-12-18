@@ -965,25 +965,23 @@ void TreeItem::UpdateMetaInfoImpl2() const
 	assert(m_State.GetProgress() >= ProgressState::MetaInfo);
 }
 
-#include <future>
-
+// When the stack of the meta thread is nearly used up, a new thread takes the meta work over and this
+// one waits for it. The new thread gets a stack of META_THREAD_STACK_SIZE on every platform (PLN-A03),
+// not the default of the platform, which is 8 MB on Linux and, in the Python module on Windows, the
+// 3 MB of python.exe.
 void TreeItem::UpdateMetaInfo() const noexcept
 {
 	assert(IsMetaThread());
-	auto remainingStackSpace = RemainingStackSpace();
-	if (remainingStackSpace <= 327680)
+	if (RemainingStackSpace() <= META_THREAD_HANDOFF_REMAINING_STACK)
 	{
-		// just use async to start a new thread.
-		auto future = std::async([this] ()->void
+		auto takeMetaThreadBack = make_scoped_exit([]() { SetMetaThreadID(); });
+		RunOnNewThreadWithStack(META_THREAD_STACK_SIZE, [this]()
 			{
 				SetMetaThreadID();
 				assert(IsMetaThread());
 				this->UpdateMetaInfoImpl2();
 			}
 		);
-		future.get();
-		SetMetaThreadID();
-		assert(IsMetaThread());
 	}
 	else
 		UpdateMetaInfoImpl2();
@@ -992,20 +990,19 @@ void TreeItem::UpdateMetaInfo() const noexcept
 ActorVisitState TreeItem::SuspendibleUpdate() const
 {
 	UpdateMetaInfo();
-	auto remainingStackSpace = RemainingStackSpace();
-	if (remainingStackSpace <= 327680)
+	if (RemainingStackSpace() <= META_THREAD_HANDOFF_REMAINING_STACK)
 	{
-		// just use async to start a new thread.
-		auto future = std::async([this]()->ActorVisitState
+		ActorVisitState result = AVS_SuspendedOrFailed;
+		// The work can throw (a failed or cancelled update, Actor::UpdateLock), and the exception
+		// comes back here; this thread takes the meta role back in that case too.
+		auto takeMetaThreadBack = make_scoped_exit([]() { SetMetaThreadID(); });
+		RunOnNewThreadWithStack(META_THREAD_STACK_SIZE, [this, &result]()
 			{
 				SetMetaThreadID();
 				assert(IsMetaThread());
-				return this->base_type::SuspendibleUpdate();
+				result = this->base_type::SuspendibleUpdate();
 			}
 		);
-		ActorVisitState result = future.get();
-		SetMetaThreadID();
-		assert(IsMetaThread());
 		return result;
 	}
 	return base_type::SuspendibleUpdate();

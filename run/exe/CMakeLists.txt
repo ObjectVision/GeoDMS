@@ -20,12 +20,8 @@ if(WIN32)
     # limit: stack growth is commit charge too, and at 8 KB the exception
     # dispatcher's first fresh page was refused (STATUS_STACK_OVERFLOW).
     target_link_options(GeoDmsRun PRIVATE "/STACK:67108864,1048576")
-elseif(UNIX AND NOT APPLE)
-    # Linux parity with the 64 MB Windows stack reserve. The PT_GNU_STACK
-    # ELF segment size sets the main-thread stack hint for the kernel
-    # loader; modern glibc honours this. Worker threads (PPL task_group /
-    # std::async) inherit RLIMIT_STACK at creation time -- for full
-    # parity, main() would also need setrlimit(RLIMIT_STACK, ...) before
-    # any thread spawn.
-    target_link_options(GeoDmsRun PRIVATE "-Wl,-z,stack-size=67108864")
 endif()
+# On Linux the main thread grows up to the soft RLIMIT_STACK, which main() raises to 64 MB
+# (RaiseMainThreadStackLimit, PLN-A03). No linker option is used for it: according to the glibc
+# source, glibc takes the stack sizes from RLIMIT_STACK and reads only the flags of PT_GNU_STACK,
+# not the size that -z stack-size writes there.
