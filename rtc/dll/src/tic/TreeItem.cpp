@@ -19,6 +19,7 @@
 //----------------------------------------------------------------------
 
 #include "RtcInterface.h"
+#include "RtcVersionNumbers.h" // DMS_VERSION_MAJOR and DMS_DEPRECATION_ERROR_MAJOR, for the composition switch in ReportResultCompositionDeprecation
 #include "mci/ValueClass.h"
 #include "mci/ValueComposition.h"
 #include "act/ActorLock.h"
@@ -1176,7 +1177,8 @@ static void FailItemType(const TreeItem* self, const TreeItem* refItem)
 // the computed one passes the ItemType check unnoticed - e.g. an attribute declared (poly) but filled
 // by points2sequence (which yields arc). Warn so users can make the configuration explicit about the
 // intended composition (points2sequence for arc, points2polygon for poly, points2multi_point for
-// multipoint); an error from GeoDms 21 on (issue #1038), see the version switch below.
+// multipoint); an error from the major version DMS_DEPRECATION_ERROR_MAJOR on (issue #1038), see the
+// version switch below.
 static void ReportResultCompositionDeprecation(const TreeItem* self, const AbstrDataItem* selfDi, const AbstrDataItem* refDi)
 {
 	// Name the cause next to the declaration (#1243): the item named here is where the modeller has to make
@@ -1187,7 +1189,7 @@ static void ReportResultCompositionDeprecation(const TreeItem* self, const Abstr
 	// empty when the calculator comes from elsewhere (an inherited or cache item) and then nothing is added.
 	const auto& expr = self->GetExprMember();
 
-#if DMS_VERSION_MAJOR >= 21
+#if DMS_VERSION_MAJOR >= DMS_DEPRECATION_ERROR_MAJOR
 	throwDmsErrF(
 		"{}: the declared ValueComposition '{}' differs from the '{}' of the calculation result{}{}."
 		" Make the configuration explicit about the intended composition:"
@@ -1203,12 +1205,13 @@ static void ReportResultCompositionDeprecation(const TreeItem* self, const Abstr
 		"{}: Deprecated: the declared ValueComposition '{}' differs from the '{}' of the calculation result{}{}.\n"
 		"Make the configuration explicit about the intended composition "
 		"(use points2sequence for arc, points2polygon for poly and points2multi_point for multipoint). "
-		"This will become an error in GeoDms 21."
+		"This will become an error in GeoDms {}."
 	,	self->GetFullName().c_str()
 	,	GetValueCompositionID(selfDi->GetValueComposition())
 	,	GetValueCompositionID(refDi->GetValueComposition())
 	,	expr.empty() ? "" : " of "
 	,	expr.empty() ? "" : expr.c_str()
+	,	DMS_DEPRECATION_ERROR_MAJOR
 	);
 	reportD(SeverityTypeID::ST_Warning, msg.c_str());
 #endif

@@ -21,7 +21,8 @@
 // CMake each parse `#define NAME value` in one line.
 //
 // Keep the format simple: three #defines, decimal, one space before the number.
-// The findstr and file(STRINGS) patterns match on `#define DMS_VERSION_<PART> `.
+// The findstr and file(STRINGS) patterns match on `#define DMS_VERSION_<PART> `, so the
+// fourth #define below, which has another prefix, is not read by them.
 
 #if defined(_MSC_VER)
 #pragma once
@@ -33,5 +34,12 @@
 #define DMS_VERSION_MAJOR 20
 #define DMS_VERSION_MINOR 32
 #define DMS_VERSION_PATCH 0
+
+// The major version from which the deprecations that depend on the version number are errors
+// instead of warnings: arguments with different ValueCompositions (#1240), a declared
+// ValueComposition that differs from the calculated one, a geometry argument with another
+// ValueComposition than its operator expects (#1038), and MMD data files without extension,
+// which are no longer read from then on (#1349). The warnings name this version.
+#define DMS_DEPRECATION_ERROR_MAJOR 25
 
 #endif // __RTC_VERSIONNUMBERS_H

@@ -59,7 +59,8 @@ RTC_CALL void Unify(ValueComposition& vc, ValueComposition rhs);
 // Arguments that disagree have no honest answer: no composition describes a set that is part ring
 // and part polyline, and the label is what a storage writes (that is how #1038 wrote polygons as
 // LINESTRING). Since GeoDMS 20.19.3 a mixture is reported as deprecated and resolved with the
-// legacy rule, and from GeoDMS 21 it is an error (#1240). Single against a sequence composition
+// legacy rule, and from the major version DMS_DEPRECATION_ERROR_MAJOR (RtcVersionNumbers.h) on it
+// is an error (#1240). Single against a sequence composition
 // stays the hard error it always was.
 RTC_CALL void UnifyValueComposition(ValueComposition& vc, ValueComposition rhs, CharPtr operName);
 

@@ -20,7 +20,7 @@
 #include "mci/ValueClassID.h"
 #include "mci/ValueComposition.h"
 #include "dbg/Diagnostics.h"   // reportF, for the deprecated mixed-composition report
-#include "RtcVersionNumbers.h" // DMS_VERSION_MAJOR, for the v21 error precoded below
+#include "RtcVersionNumbers.h" // DMS_VERSION_MAJOR and DMS_DEPRECATION_ERROR_MAJOR, for the error precoded below
 #include "mem/LockedSequenceObj.h"
 
 #include "ser/AsString.h"
@@ -80,7 +80,7 @@ void UnifyValueComposition(ValueComposition& vc, ValueComposition rhs, CharPtr o
 		throwDmsErrF("{}: Value Composition {} incompatible with {}", operName, vc1ID, vc2ID);
 
 	// arc, poly and multipoint mixed: no composition describes the combination
-#if DMS_VERSION_MAJOR >= 21
+#if DMS_VERSION_MAJOR >= DMS_DEPRECATION_ERROR_MAJOR
 	throwDmsErrF("{}: the value arguments have different ValueCompositions, {} and {};"
 		" no ValueComposition describes their combination."
 		" Make the arguments agree: points2sequence for arc, points2polygon for poly, points2multi_point for multipoint."
@@ -92,8 +92,8 @@ void UnifyValueComposition(ValueComposition& vc, ValueComposition rhs, CharPtr o
 	,	"{}: Deprecated: the value arguments have different ValueCompositions, {} and {}."
 		" No ValueComposition describes their combination; {} is used, as before."
 		" Make the arguments agree: points2sequence for arc, points2polygon for poly, points2multi_point for multipoint."
-		" This will become an error in GeoDms 21."
-	,	operName, vc1ID, vc2ID, GetValueCompositionID(legacyVC));
+		" This will become an error in GeoDms {}."
+	,	operName, vc1ID, vc2ID, GetValueCompositionID(legacyVC), DMS_DEPRECATION_ERROR_MAJOR);
 	vc = legacyVC;
 #endif
 }

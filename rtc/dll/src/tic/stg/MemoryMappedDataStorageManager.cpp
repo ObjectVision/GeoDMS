@@ -33,7 +33,7 @@
 #include "utl/splitPath.h"
 #include "xml/XMLOut.h"
 
-#include "RtcVersionNumbers.h" // DMS_VERSION_MAJOR: GeoDms 21 no longer reads data files without extension (#1349)
+#include "RtcVersionNumbers.h" // DMS_VERSION_MAJOR and DMS_DEPRECATION_ERROR_MAJOR: from that version on, data files without extension are no longer read (#1349)
 
 #include "AbstrCalculator.h" // #1264: the rule's suppliers and IsDataBlock/IsStorageRead
 #include "AbstrDataItem.h"
@@ -588,7 +588,7 @@ SharedStr MmdStorageManager::FindDataFileName(CharPtrRange relItemName, bool war
 	if (IsFileOrDirAccessible(fileName))
 		return fileName;
 
-#if DMS_VERSION_MAJOR < 21
+#if DMS_VERSION_MAJOR < DMS_DEPRECATION_ERROR_MAJOR
 	// a folder under that name holds the items of a container, and is no data file
 	auto unsuffixedName = MakeStoreUnsuffixedFileName(storeFolder, relItemName);
 	if (!IsExistingRegularFile(unsuffixedName))
@@ -597,9 +597,10 @@ SharedStr MmdStorageManager::FindDataFileName(CharPtrRange relItemName, bool war
 		reportF(SeverityTypeID::ST_Warning,
 			"Deprecated: MMD storage {} was written by GeoDMS 20.28 or earlier, which named a data file after its item without an extension; "
 			"{} is read from {} instead of {}. Write the storage again to convert it: a write gives each data file the extension {} "
-			"and removes the file without it. GeoDms 21 will not read data files without the extension. "
+			"and removes the file without it. GeoDms {} will not read data files without the extension. "
 			"This warning is given once per storage per session."
-			, storeFolder.c_str(), SharedStr(relItemName).c_str(), unsuffixedName.c_str(), fileName.c_str(), STORE_DATA_FILE_EXTENSION);
+			, storeFolder.c_str(), SharedStr(relItemName).c_str(), unsuffixedName.c_str(), fileName.c_str(), STORE_DATA_FILE_EXTENSION
+			, DMS_DEPRECATION_ERROR_MAJOR);
 	return unsuffixedName;
 #else
 	return fileName;

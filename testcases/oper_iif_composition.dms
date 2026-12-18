@@ -12,7 +12,8 @@
 //
 // Arguments that disagree have no honest answer, since no composition describes a set that
 // is part ring and part polyline. That is reported as deprecated and resolved with the rule
-// it always had (polygon wins); from GeoDms 21 it is an error.
+// it always had (polygon wins); from GeoDms 25 it is an error (DMS_DEPRECATION_ERROR_MAJOR in
+// rtc/dll/src/RtcVersionNumbers.h).
 //
 // The observable is PropValue(item, 'ValueComposition'), which reads 'poly', 'arc',
 // 'multipoint' or 'single' off the item as it ends up after the result-type check.
@@ -43,7 +44,7 @@ container oper_iif_composition
 		attribute<crs>  iif_arc  (arc)        := iif(c, arc_a, arc_a);
 		attribute<crs>  iif_mp   (multipoint) := iif(c, mp_a, mp_a);
 
-		// arguments that disagree: deprecated, resolved as polygon, an error from GeoDms 21
+		// arguments that disagree: deprecated, resolved as polygon, an error from GeoDms 25
 		attribute<crs>  iif_mixed (poly) := iif(c, poly_a, arc_a);
 
 		// a lookup and union_data pass the composition of their values argument on as well
