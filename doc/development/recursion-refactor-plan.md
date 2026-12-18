@@ -140,11 +140,16 @@ not known yet.
 ## Measured: releasing interest
 
 The same chain, at 200 and 400 steps, ran on 2026-12-18 in GeoDmsRun under cdb on one thread
-(`/S1 /S2 /S3`), in the Release build of that day before step 4 and in the build with step 4. cdb
+(`/S1 /S2 /S3`), in the build with step 4 and in a Release build made earlier that day, before step 4
+and before the commits for version 21.0.0, which change no code of releasing interest or of ending a
+context. cdb
 recorded how far the stack of the main thread went below the outermost destructor of a supplier
-interest list (`~SupplInterestListPtr`, releasing interest) and below the outermost
-`OperationContext::OnEnd` (ending a context), so the stack that the rest of the run uses does not
-count. Three requests:
+interest list (`~SupplInterestListPtr`, releasing interest), below the outermost
+`OperationContext::OnEnd` (ending a context) and below the outermost destructor of a `FuncDC`, so
+the stack that the rest of the run uses does not count. A call counts as the outermost one until it
+returns, or until the return address it left on the stack has been overwritten: cdb does not always
+see such a call return, and without that check a call that had returned long before made later,
+unrelated calls look deeply nested. Three requests:
 
 - the IntegrityCheck on the last step, which calculates the chain;
 - the last step itself, which takes interest in the chain and releases it without calculating, as
@@ -152,15 +157,27 @@ count. Three requests:
 - a consumer of the last step that fails in the data phase, so that the chain of scheduled contexts
   ends without being calculated, as in `testcases/stack_release_cancel_neg.dms`.
 
-| Request | Below the outermost | 200 steps, before | 400 steps, before | Bytes a step, before |
-|---|---|---|---|---|
-| IntegrityCheck | `~SupplInterestListPtr` | 1,168 | 1,168 | 0 |
-| last step only | `~SupplInterestListPtr` | 39,360 | 77,760 | 192 |
-| failing consumer | `~SupplInterestListPtr` | 41,728 | 83,440 | 209 |
-| failing consumer | `OnEnd` | 41,344 | 85,424 | 220 |
+The table gives bytes of stack below the outermost call. The `OnEnd` nesting with a failing consumer
+before step 4 differs from run to run, by up to 5 percent, and for it the table gives the median of
+three runs.
 
-At 220 bytes a step, about 300,000 steps fit in 64 MB (derived), so before step 4 releasing interest
-overflowed long after taking interest did.
+| Request | Below the outermost | Before, 200 steps | Before, 400 steps | After, 200 steps | After, 400 steps |
+|---|---|---|---|---|---|
+| IntegrityCheck | `~SupplInterestListPtr` | 1,168 | 1,168 | 1,168 | 1,168 |
+| last step only | `~SupplInterestListPtr` | 39,360 | 77,760 | 1,152 | 1,152 |
+| failing consumer | `~SupplInterestListPtr` | 1,168 | 1,168 | 1,168 | 1,168 |
+| failing consumer | `OnEnd` | 41,952 | 86,640 | 0 | 0 |
+| failing consumer | `~FuncDC` | 22,576 | 44,976 | 22,576 | 44,976 |
+
+Before step 4, releasing interest took 192 bytes a step and ending a chain of contexts 223 bytes a
+step; with step 4 neither grows with the length of the chain. At 223 bytes a step, about 300,000
+steps fit in 64 MB (derived), so before step 4 these paths overflowed long after taking interest did.
+
+Step 4 does not cover the destruction of the data controllers of a chain. It nests 112 bytes a step
+with each of the three requests after step 4, and as much before step 4 with a failing consumer, the
+one request measured on both builds: `~FuncDC` destroys its list of arguments
+(`DcRefListElem`), which holds the last owner of the `FuncDC` of the step before. In the stack that
+cdb captured, that happened at the end of the run, when the configuration was destroyed.
 
 ## The parser
 
@@ -227,7 +244,8 @@ deep for the stack gives a parse error instead of a stack overflow.
 4. Done for releasing interest and for ending a context: both empty their garbage through the
    worklist of `dispose_garbage` (see "Where a loop is used" and "Measured: releasing interest"). The
    other paths that step 3 finds get a hand-off or a loop by the rule above: a hand-off where a path
-   is a nested recursion, as in the data phase, and a loop where a path disposes of objects.
+   is a nested recursion, as in the data phase, and a loop where a path disposes of objects, as the
+   destruction of the data controllers of a chain does.
 5. A profile of the probe, to see why the time per step grows with the length of the chain.
 
 The 64 MB reserve of the executables stays, and so does the default of 64 MB for a hand-off thread:
