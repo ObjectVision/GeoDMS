@@ -405,9 +405,9 @@ namespace { // local defs
 	}
 
 	template<typename ...Args>
-	[[noreturn]] void throwInternalErrorF(CharPtr type, CharPtr format, Args&&... args)
+	[[noreturn]] void throwInternalErrorF(CharPtr type, mg_format_string<Args...> format, Args&&... args)
 	{
-		throwInternalErrorD(type, mgFormat2string<Args...>(format, std::forward<Args>(args)...).c_str());
+		throwInternalErrorD(type, mgVFormat2string(format.get(), std::forward<Args>(args)...).c_str());
 	}
 
 	// #1418: in a Debug build the assert(0) of the throwers below ends the process before the

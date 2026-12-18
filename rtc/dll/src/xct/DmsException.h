@@ -26,7 +26,7 @@ struct DMS_TYPE_VISIBLE DmsException : std::exception, private ErrMsgPtr
 	[[noreturn]] static RTC_CALL void throwMsgD(CharPtr);
 
 	template <class ...Args>
-	[[noreturn]] static void throwMsgF(CharPtr fmt, Args&& ...args) { throwMsgD(mgFormat2SharedStr(fmt, std::forward<Args>(args)...)); }
+	[[noreturn]] static void throwMsgF(mg_format_string<Args...> fmt, Args&& ...args) { throwMsgD(SharedStr(mgVFormat2string(fmt.get(), std::forward<Args>(args)...))); }
 
 	ErrMsgPtr AsErrMsg() const { return *this;  }
 	RTC_CALL const char* what() const noexcept override;

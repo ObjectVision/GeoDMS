@@ -30,9 +30,9 @@ struct ErrMsg {
 	RTC_CALL void TellExtra(CharPtrRange msg);
 
 	template <class ...Args>
-	void TellExtraF(CharPtr fmt, Args&& ...args)
+	void TellExtraF(mg_format_string<Args...> fmt, Args&& ...args)
 	{
-		TellExtra(mgFormat2string(fmt, std::forward<Args>(args)...).c_str());
+		TellExtra(mgVFormat2string(fmt.get(), std::forward<Args>(args)...).c_str());
 	}
 	bool MustReport() const
 	{

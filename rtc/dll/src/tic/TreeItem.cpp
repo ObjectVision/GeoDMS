@@ -1160,7 +1160,7 @@ static void ReportItemType(const TreeItem* self, const TreeItem* refItem)
 		, refItem->GetDynamicObjClass()->GetNameID()
 	);
 
-	reportF(SeverityTypeID::ST_Warning, msg.c_str());
+	reportD(SeverityTypeID::ST_Warning, msg.c_str());
 }
 
 static void FailItemType(const TreeItem* self, const TreeItem* refItem)

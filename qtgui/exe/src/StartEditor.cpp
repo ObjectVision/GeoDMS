@@ -33,7 +33,7 @@ static void launchDetached(const QString& program, const QStringList& args, cons
     process.setArguments(args);
     QString full = program + " " + args.join(" ");
     if (process.startDetached())
-        reportF(MsgCategory::commands, SeverityTypeID::ST_MajorTrace, full.toStdString().c_str());
+        reportD(MsgCategory::commands, SeverityTypeID::ST_MajorTrace, full.toStdString().c_str());
     else
         reportF(MsgCategory::commands, SeverityTypeID::ST_Warning,
                 "Unable to start {}: {}", logLabel, full.toStdString().c_str());

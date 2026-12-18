@@ -205,10 +205,9 @@ public:
 	[[noreturn]] RTC_CALL void throwItemError(CharPtr msg) const;
 
 	/// Format string error helper; forwards args to ::throwItemErrorF.
-	/// Safety: Ensure msg is a safe format string and args match placeholders.
-	/// TODO: Consider type-safe formatting wrappers or compile-time format checks.
+	/// The compiler checks the format against the arguments (mg_format_string, utl/MgFormat.h).
 	template<typename ...Args>
-	[[noreturn]] void throwItemErrorF(CharPtr msg, Args&&... args) const {
+	[[noreturn]] void throwItemErrorF(mg_format_string<Args...> msg, Args&&... args) const {
 		::throwItemErrorF(this, msg, std::forward<Args>(args)...);
 	}
 	DECL_ABSTR(RTC_CALL, Class)

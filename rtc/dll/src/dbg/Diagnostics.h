@@ -136,15 +136,15 @@ private:
 [[noreturn]] RTC_CALL void throwErrorD (TokenID type, CharPtr msg);
 
 template<typename Type, typename ...Args>
-[[noreturn]] void throwErrorF(Type&& type, CharPtr format, Args&&... args)
+[[noreturn]] void throwErrorF(Type&& type, mg_format_string<Args...> format, Args&&... args)
 {
-	throwErrorD(std::forward<Type>(type), mgFormat2string<Args...>(format, std::forward<Args>(args)...).c_str());
+	throwErrorD(std::forward<Type>(type), mgVFormat2string(format.get(), std::forward<Args>(args)...).c_str());
 }
 
 template<typename ...Args>
-[[noreturn]] void throwDmsErrF(CharPtr format, Args&&... args)
+[[noreturn]] void throwDmsErrF(mg_format_string<Args...> format, Args&&... args)
 {
-	throwDmsErrD(mgFormat2string<Args...>(format, std::forward<Args>(args)...).c_str());
+	throwDmsErrD(mgVFormat2string(format.get(), std::forward<Args>(args)...).c_str());
 }
 
 // The name of a C++ type for a message, such as "unsigned char". MSVC's type_info::name gives it so;
@@ -189,27 +189,27 @@ void reportD(MsgCategory msgCat, SeverityTypeID st, IterRange<CharIterType> valu
 
 
 template <typename ...Args>
-void reportF(SeverityTypeID st, CharPtr format, Args&&... args)
+void reportF(SeverityTypeID st, mg_format_string<Args...> format, Args&&... args)
 {
-	reportD(st, mgFormat2string<Args...>(format, std::forward<Args>(args)...).c_str());
+	reportD(st, mgVFormat2string(format.get(), std::forward<Args>(args)...).c_str());
 }
 
 template <typename ...Args>
-void reportF(MsgCategory msgCat, SeverityTypeID st, CharPtr format, Args&&... args)
+void reportF(MsgCategory msgCat, SeverityTypeID st, mg_format_string<Args...> format, Args&&... args)
 {
-	reportD(msgCat, st, mgFormat2string<Args...>(format, std::forward<Args>(args)...).c_str());
+	reportD(msgCat, st, mgVFormat2string(format.get(), std::forward<Args>(args)...).c_str());
 }
 
 template <typename ...Args>
-void reportF_without_cancellation_check(SeverityTypeID st, CharPtr format, Args&&... args)
+void reportF_without_cancellation_check(SeverityTypeID st, mg_format_string<Args...> format, Args&&... args)
 {
-	reportD_without_cancellation_check(st, mgFormat2string<Args...>(format, std::forward<Args>(args)...).c_str());
+	reportD_without_cancellation_check(st, mgVFormat2string(format.get(), std::forward<Args>(args)...).c_str());
 }
 
 template <typename ...Args>
-void reportF_without_cancellation_check(MsgCategory msgCat, SeverityTypeID st, CharPtr format, Args&&... args)
+void reportF_without_cancellation_check(MsgCategory msgCat, SeverityTypeID st, mg_format_string<Args...> format, Args&&... args)
 {
-	reportD_without_cancellation_check(msgCat, st, mgFormat2string<Args...>(format, std::forward<Args>(args)...).c_str());
+	reportD_without_cancellation_check(msgCat, st, mgVFormat2string(format.get(), std::forward<Args>(args)...).c_str());
 }
 
 void ReportSuspension();

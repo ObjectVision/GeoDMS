@@ -134,7 +134,7 @@ struct DMS_TYPE_VISIBLE AbstrOperGroup
 
 	[[noreturn]] TIC_CALL void throwOperError (CharPtr msg) const;
 	template <class ...Args>
-	[[noreturn]] void throwOperErrorF(CharPtr fmt, Args&& ...args) const { throwOperError(mgFormat2SharedStr(fmt, std::forward<Args>(args)...).c_str()); }
+	[[noreturn]] void throwOperErrorF(mg_format_string<Args...> fmt, Args&& ...args) const { throwOperError(mgVFormat2string(fmt.get(), std::forward<Args>(args)...).c_str()); }
 
 	TIC_CALL ConstUnitRef CreateValuesUnit(const ArgSeqType& dataArgs) const;
 

@@ -709,7 +709,7 @@ void logCommandLine(const char* msg)
 	char** argv = s_argvOrg;
 
 
-	reportF(SeverityTypeID::ST_MajorTrace, msg);
+	reportD(SeverityTypeID::ST_MajorTrace, msg);
 	for (auto argc = 0; argc != s_argcOrg; ++argc, ++argv)
 		reportF(SeverityTypeID::ST_MajorTrace, "{}:{}", argc, *argv);
 	 

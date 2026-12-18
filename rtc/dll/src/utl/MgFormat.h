@@ -75,8 +75,112 @@ auto mgFormatArg(T&& value)
 	}
 }
 
+//----------------------------------------------------------------------
+// compile-time checked format strings (INF-A03)
+//
+// A sink that takes mg_format_string<Args...> instead of CharPtr has its format checked by the
+// compiler against its arguments: a placeholder without an argument, an argument without a
+// placeholder, an unbalanced brace or a spec that does not fit the argument's type is a compile
+// error. std::vformat drops a surplus argument without a word, which is how messages lost their
+// text (INF-A03 of doc/code-audit-2026-09-27.md), and std::format_string does not object to one
+// either: the standard allows arguments that the format does not use. So mg_basic_format_string
+// lets std::format_string check the syntax and the types, and checks itself that every argument
+// is referred to. The format is checked against the type that mgFormatArg turns each argument
+// into, since that is what std::vformat gets; a bare std::format_string<Args...> would reject
+// SharedStr, TokenID, enums and item pointers. As in std::format_string, the parameter is a
+// non-deduced context: Args come from the arguments.
+//----------------------------------------------------------------------
+
+template <typename T>
+using mg_format_arg_t = decltype(mgFormatArg(std::declval<T>()));
+
+// Never defined: a format that leaves an argument unused calls it during constant evaluation,
+// which makes the compiler stop there and name this function.
+void mg_format_error_an_argument_is_not_used_by_the_format();
+
+// Whether fmt refers to each of the nrArgs arguments, by automatic ({}) or manual ({1}) indexing,
+// also as a nested width or precision ({:{}.{}f}). A format that std::format_string rejects
+// may give any answer here; that check runs first.
+constexpr bool mgFormatUsesAllArgs(std::string_view fmt, std::size_t nrArgs)
+{
+	constexpr std::size_t maxCheckedArgs = 64; // arguments beyond this many are not checked
+	unsigned long long used = 0;
+	std::size_t autoIndex = 0, i = 0, n = fmt.size();
+	auto argId = [&]() // at the position after an opening brace of a (nested) replacement field
+	{
+		std::size_t id = 0;
+		if (i < n && fmt[i] >= '0' && fmt[i] <= '9')
+			while (i < n && fmt[i] >= '0' && fmt[i] <= '9')
+				id = id * 10 + std::size_t(fmt[i++] - '0');
+		else
+			id = autoIndex++;
+		if (id < maxCheckedArgs)
+			used |= 1ull << id;
+	};
+	while (i < n)
+	{
+		char c = fmt[i++];
+		if (c == '}')
+		{
+			if (i < n && fmt[i] == '}')
+				++i;
+			continue;
+		}
+		if (c != '{')
+			continue;
+		if (i < n && fmt[i] == '{') // an escaped brace
+		{
+			++i;
+			continue;
+		}
+		argId();
+		while (i < n && fmt[i] != '}') // the format spec, with nested replacement fields
+		{
+			if (fmt[i++] == '{')
+			{
+				argId();
+				while (i < n && fmt[i] != '}')
+					++i;
+				++i;
+			}
+		}
+		++i;
+	}
+	std::size_t nrChecked = nrArgs < maxCheckedArgs ? nrArgs : maxCheckedArgs;
+	unsigned long long all = nrChecked == 64 ? ~0ull : (1ull << nrChecked) - 1;
+	return (used & all) == all;
+}
+
+constexpr void mgCheckFormatUsesAllArgs(std::string_view fmt, std::size_t nrArgs)
+{
+	if (!mgFormatUsesAllArgs(fmt, nrArgs))
+		mg_format_error_an_argument_is_not_used_by_the_format();
+}
+
+template <typename ...FormatArgs>
+class mg_basic_format_string
+{
+public:
+	template <typename S>
+		requires std::convertible_to<const S&, std::string_view>
+	consteval mg_basic_format_string(const S& s)
+		: m_Fmt(std::format_string<FormatArgs...>(s).get())
+	{
+		mgCheckFormatUsesAllArgs(m_Fmt, sizeof...(FormatArgs));
+	}
+	std::string_view get() const noexcept { return m_Fmt; }
+
+private:
+	std::string_view m_Fmt;
+};
+
 template <typename ...Args>
-std::string mgFormat2string(CharPtr msg, Args&&... args)
+using mg_format_string = mg_basic_format_string<mg_format_arg_t<Args>...>;
+
+// The formatting itself, without a check of the format: the sinks call this with the
+// std::string_view of a checked format.
+template <typename ...Args>
+std::string mgVFormat2string(std::string_view msg, Args&&... args)
 {
 	// after mgFormatArg, every tuple element is natively std::format-able
 	auto formatArgs = std::make_tuple(mgFormatArg(std::forward<Args>(args))...);
@@ -96,6 +200,12 @@ std::string mgFormat2string(CharPtr msg, Args&&... args)
 		std::apply([&](auto&... a) { ((result += ' ', result += std::vformat("{}", std::make_format_args(a))), ...); }, formatArgs);
 		return result;
 	}
+}
+
+template <typename ...Args>
+std::string mgFormat2string(CharPtr msg, Args&&... args)
+{
+	return mgVFormat2string(msg, std::forward<Args>(args)...);
 }
 
 template <typename ...Args>

@@ -8,7 +8,7 @@
 #define __RTC_THROWITEMERROR_H
 
 #include "ptr/SharedStr.h"
-#include "utl/StrFormat.h" // mgFormat2SharedStr
+#include "utl/StrFormat.h" // mgVFormat2string, SharedStr
 
 class Object;
 
@@ -19,8 +19,8 @@ class Object;
 [[noreturn]] RTC_CALL void throwItemError(const Object* self, CharPtr msg);
 
 template<typename ...Args>
-[[noreturn]] void throwItemErrorF(const Object* self, CharPtr msg, Args&&... args) {
-	throwItemError(self, mgFormat2SharedStr(msg, std::forward<Args>(args)...));
+[[noreturn]] void throwItemErrorF(const Object* self, mg_format_string<Args...> msg, Args&&... args) {
+	throwItemError(self, SharedStr(mgVFormat2string(msg.get(), std::forward<Args>(args)...)));
 }
 
 
