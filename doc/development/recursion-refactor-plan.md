@@ -1,7 +1,8 @@
 # Recursion and the stack
 
 *Status (2026-12-18): rewritten as a policy for deep recursion, with the next steps at the end. Of
-step 1 only the testcase `testcases/stack_chain_7000.dms` exists; steps 2 to 5 have not started.*
+step 1 only the testcase `testcases/stack_chain_7000.dms` exists; steps 2 to 5 have not started.
+Step 2 will also give the parser a guard instead of a hand-off (see "The parser").*
 
 GeoDMS recurses as deep as a configuration nests. An iterated calculation, in which step i refers to
 step i-1, nests as deep as it has steps, and it does so in several places: in substituting the
@@ -62,7 +63,8 @@ through the hand-off there.
 | `TreeItem::SuspendibleUpdate` (same file) | updating an item | in place |
 | `Actor::IncInterestCount` (`rtc/dll/src/act/Actor.cpp`), around `StartInterest()` | taking interest, 1,440 bytes a step (see "Measured" below) | step 2 |
 | the data phase: `OperationContext_scheduleThis`, `FuncDC::MakeResult`, `FuncDC::CallCalcResultImpl`, the runDirect join through `JoinSupplOrSuspendTrigger` | only where step 3 finds an overflow | step 4 |
-| the Spirit V1 grammars of the configuration and expression parser (`stx/dll/src/ConfigParse.cpp`, `stx/dll/src/ExprParse.h`), which recurse once per nested container or parenthesis, about ten frames a level | only if step 3 finds an overflow | step 4 |
+
+Step 2 gives the parser a guard instead of a hand-off; see "The parser" below.
 
 ## Where a loop is used
 
@@ -74,8 +76,16 @@ through the hand-off there.
 | `Assoc::ApplyOnce` and `Assoc::ApplyMany` (`rtc/dll/src/sym/Assoc.h`) | simple recursion | worklist, 127d0415d |
 | `XmlParser::ReadEncl` (`rtc/dll/src/xml/XmlParser.cpp`) | simple recursion | explicit stack, b55d2bb50 |
 | `TreeItem_VisitConstVisibleSubTree` (`rtc/dll/src/tic/TreeItem.cpp`) | simple recursion | explicit stack, 1350254c1 |
-| releasing interest: `~InterestPtr` → `DecInterestCount` → `StopInterest` → destruction of the `garbage_can` with the supplier interest list → `DecInterestCount` of the supplier | disposal | step 4, if step 3 finds it |
-| `OperationContext::OnEnd` → `disconnect_waiters` → destruction of a `garbage_can` with `OnEnd` lambdas → `OnEnd` of the waiter | disposal | not planned; if a measurement shows the need, a queue per thread that the outermost `OnEnd` drains |
+| releasing interest: `~InterestPtr` → `DecInterestCount` → `StopInterest` → destruction of the `garbage_can` with the supplier interest list → `DecInterestCount` of the supplier | disposal | step 4 |
+| `OperationContext::OnEnd` ending the waiters of a context that failed | disposal | loop, 5e176ed47 (#1418): `disconnect_supplier` queues such a waiter in `s_ReleasedContexts` under `cs_ThreadMessing`, and `ProcessReleasedContexts` ends the queued waiters in a loop once that lock is released |
+
+What `OnEnd` can still start recursively goes through releasing interest. `OnEnd` clears its
+`garbage_can`; an interest holder in it releases the last interest in a supplier; `FuncDC::StopInterest`
+passes the `OperationContext` of that supplier into its own `garbage_can`; and when that was the last
+owner of the context, `~OperationContext` calls `OnEnd` again. That happens only when a chain of
+scheduled but unfinished contexts loses its interest, as when a calculation is cancelled; on a
+calculation that succeeds or fails, only the plain recursion of releasing interest remains. Step 4
+covers both with the same worklist.
 
 These stay recursive, because their depth is that of a rule template or a Lisp pattern, a few
 levels: `AssocList_RepApplyTopEnv` and `Match` (`rtc/dll/src/sym/LispEval.cpp`), and `GetExpr` and
@@ -115,6 +125,40 @@ the suppliers is taken, so its hand-off does not cover this cycle.
 The probe also takes superlinear time: 9.8 s for a chain of 10,000 steps, 158 s for 30,000. Why is
 not known yet.
 
+## The parser
+
+The configuration and expression grammars (Spirit Classic, `stx/dll/src/ConfigParse.cpp` and
+`stx/dll/src/ExprParse.h`) recurse once per nested container, pair of parentheses or nested call.
+On 2026-12-18 that was measured in the Python module with a Release build of that day, from the
+stack that the main thread had committed after reading a configuration with a small nesting and one
+with a large nesting:
+
+| Nested | Reading the configuration, per level | Parsing the calculation rule again to calculate it, per level |
+|---|---|---|
+| a container | about 370 bytes | a calculation rule has no containers |
+| a pair of parentheses | about 2.1 KB | about 3.7 KB |
+| a call | about 2.8 KB | about 4.8 KB |
+
+A pair of parentheses passes through twelve rules: `expression`, the ten levels of precedence from
+`exprL0` to `compound_element`, and `element`. The length of a configuration costs no stack:
+30,000 parameters side by side did not grow it. In the 4,025 `.dms` files at hand (the testcases,
+the regression suite and a set of models), parentheses nest at most 10 deep and braces at most 8.
+
+Derived from those figures, a parse that starts on an empty stack has room for more than 500 levels
+of calls in the Python module and for more than 13,000 at 64 MB. A calculation rule is parsed when
+it is needed (`ExprCalculator::GetLispExprOrg`), during the update of the meta info and possibly
+deep in a chain. There the parse may start with just over the 320 KB at which the update hands off,
+which leaves room for roughly 70 levels of calls or 90 pairs of parentheses, derived as well.
+
+The parser gets no hand-off. All parsing runs under one recursive mutex for the process
+(`GetSpiritGrammarMutex` in `stx/dll/src/SpiritTools.h`), and an `#include` or the lifting of a
+function literal (`ConfigProd::ParseNestedDeclaration`) starts a nested parse that takes the mutex
+again. A thread that handed off in the middle of a parse would hold the mutex while it waits, and a
+nested parse on the new thread would wait for that mutex forever. Step 2 therefore adds a guard at
+the places where the grammar nests (the `(` of `element`, the argument list of a call, `itemBlock`)
+that asks `RemainingStackSpace()` and fails the parse when too little is left, so that a nesting too
+deep for the stack gives a parse error instead of a stack overflow.
+
 ## Next steps
 
 1. Testcases, counters and two settings, with no change in behaviour at the defaults.
@@ -135,16 +179,19 @@ not known yet.
    `UpdateLock`, and the new thread takes only the locks of the suppliers. A circular dependency back
    to a waiting item through `IncInterestCount` does not deadlock: `UpdateLock` finds the
    `AF_ChangingInterest` flag on that item and throws ("check for recursive dependencies") before its
-   per-item lock is taken, and that flag belongs to the item, not to the thread.
+   per-item lock is taken, and that flag belongs to the item, not to the thread. In the same step the
+   parser gets its guard (see "The parser"), with a testcase that nests deep enough to reach it.
 3. Measure again with the probe, in GeoDmsRun with an 8 MB stack and in the Python module, and read
    the new dump with cdb: which path overflows first now, and at how many steps. For a chain of
    30,000 steps not to overflow at 8 MB, every other path would have to stay under 280 bytes a step,
-   so it will most likely still overflow, in the data phase or in releasing interest. Measure in the
-   Python module also how deeply a configuration can nest its containers and parentheses.
-4. The paths that step 3 finds, by the rule above: a hand-off where it is a nested recursion, as in
-   the data phase and the parser, and a loop where it disposes of objects, as in releasing interest,
-   where `DecInterestCount` would put the released lists on a worklist that the outermost call
-   drains.
+   so it will most likely still overflow, in the data phase or in releasing interest. How deeply a
+   configuration can nest its containers and parentheses was measured for the parser on 2026-12-18;
+   step 3 measures it again on the new build.
+4. Releasing interest becomes a loop: `DecInterestCount` puts the released lists on a worklist that
+   the outermost call drains, and the same worklist takes the `OperationContext` whose destruction
+   would call `OnEnd` again. The other paths that step 3 finds get a hand-off or a loop by the rule
+   above: a hand-off where a path is a nested recursion, as in the data phase, and a loop where a
+   path disposes of objects.
 5. A profile of the probe, to see why the time per step grows with the length of the chain.
 
 The 64 MB reserve of the executables stays, and so does the default of 64 MB for a hand-off thread:
