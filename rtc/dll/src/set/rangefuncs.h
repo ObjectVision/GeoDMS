@@ -588,7 +588,7 @@ fast_fill(Iter first, Iter last, U value)
 	static_assert(!is_bitvalue_v<U>);
 	static_assert(!is_bitvalue_v<T>);
 
-	static_assert(!(is_random_iter<Iter>::value && std::is_trivially_assignable_v<T, U> && (sizeof(T) < 4)));
+	static_assert(!(is_random_iter<Iter>::value && std::is_scalar_v<T> && std::is_trivially_assignable_v<T, U> && (sizeof(T) < 4)));
 #endif
 
 	return std::fill(first, last, value);
@@ -602,8 +602,10 @@ inline void fast_fill(T* first, T* last, U value)
 	memset(first, value, last - first);
 }
 
+// only for scalars: UInt32(value) below does not convert a Couple of two bytes, such as Range<UInt8>, which is
+// trivially assignable since RTC-A07
 template <typename T, typename U>
-	requires (std::is_trivially_assignable_v<T, U> && (sizeof(T) == 2))
+	requires (std::is_scalar_v<T> && std::is_trivially_assignable_v<T, U> && (sizeof(T) == 2))
 inline void fast_fill(T* first, T* last, U value)
 {
 	static_assert(sizeof(T) == 2);
@@ -672,6 +674,15 @@ inline void raw_fill(Iter first, Iter last, U value)
 //	specialize for types that can be initialized with memset
 //----------------------------------------------------------------------
 
+// Whether T() is all zero bits, which the memset of fast_zero takes for granted of a trivially assignable T.
+// Range<T>() is the empty range (MaxValue, MinValue); since RTC-A07 it is trivially assignable, and this keeps
+// it, and raw_init of it, on the T() path that it took before.
+template <typename T> struct default_is_zero_bits : std::true_type {};
+template <typename T> struct default_is_zero_bits<Range<T>> : std::false_type {};
+
+template <typename T>
+constexpr bool memset_zeroable_v = std::is_trivially_assignable_v<T, T> && default_is_zero_bits<T>::value;
+
 template <typename Iter> inline
 void
 fast_zero(Iter first, Iter last)
@@ -680,14 +691,14 @@ fast_zero(Iter first, Iter last)
 
 #if defined(MG_DEBUG_RANGEFUNCS)
 	static_assert(!is_bitvalue_v<T>);
-	static_assert(!(is_random_iter<Iter>::value && std::is_trivially_assignable_v<T, T>));
+	static_assert(!(is_random_iter<Iter>::value && memset_zeroable_v<T>));
 #endif
 
 	return fast_fill(first, last, T());
 }
 
 template <typename T>
-	requires std::is_trivially_assignable_v<T, T>
+	requires memset_zeroable_v<T>
 inline void fast_zero(T* first, T* last)
 {
 	// void* cast: memset-to-zero is the intended in-place accumulator reset (e.g. var_accumulation_type

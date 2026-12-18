@@ -212,9 +212,11 @@ const land_unit_id NR_BELOW_THRESHOLD_NOTIFICATIONS = 5;
 // degenerate (equal suitability) input does not stall it. Arithmetic is componentwise, so the
 // perturbations compose just as the epsilon algebra in the file header requires.
 //
-// Kept small and trivially copyable: it is passed by value throughout the facet queues and the
+// Kept small and cheap to copy: it is passed by value throughout the facet queues and the
 // splitter search. That is also what the perturbation width costs: 8 bytes at P == Int32 against
 // 16 at P == Int64, on a type that claim<S, P> holds twice and that every splitter step copies.
+// It is not trivially copyable in the language sense, because Pair derives from std::pair, whose
+// copy assignment is not trivial.
 // -----------------------------------------------------------------------------
 
 template <typename S, typename P>
