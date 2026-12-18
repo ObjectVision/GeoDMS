@@ -129,7 +129,7 @@ struct DMS_TYPE_VISIBLE my_vector : managed_alloc_data<V>
 	my_vector(const_iterator first_, const_iterator last_ MG_DEBUG_ALLOCATOR_SRC_ARG)
 		: managed_alloc_data<V>(last_ - first_, false MG_DEBUG_ALLOCATOR_SRC_PARAM)
 	{
-		this->second = fast_copy (first_, last_, this->first);
+		this->second = fast_copy_no_alias (first_, last_, this->first);
 
 	}
 
@@ -156,7 +156,7 @@ struct DMS_TYPE_VISIBLE my_vector : managed_alloc_data<V>
 				assert(this->first != nullptr || rhs.empty()); // ensure the pointers are valid
 				assert(this->second == this->first);
 
-				this->second = fast_copy(rhs.first, rhs.second, this->first);
+				this->second = fast_copy_no_alias(rhs.first, rhs.second, this->first);
 			}
 			return;
 		}
@@ -249,7 +249,7 @@ struct DMS_TYPE_VISIBLE my_vector : managed_alloc_data<V>
 		assert(oldSize + n >= oldSize); // No overflow
 		grow(n, false MG_DEBUG_ALLOCATOR_SRC_PARAM); // ensure enough space
 		assert(this->size() == oldSize + n);
-		fast_copy(first, last, this->begin() + oldSize);
+		fast_copy_no_alias(first, last, this->begin() + oldSize);
 	}
 
 	template <std::ranges::range Range>

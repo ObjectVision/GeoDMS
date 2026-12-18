@@ -140,7 +140,7 @@ public:
 		assert(oldSize + n >= oldSize); // No overflow
 		m_Provider->grow(m_Data, n, false MG_DEBUG_ALLOCATOR_SRC_PARAM);
 		assert(m_Data.size() == oldSize + n);
-		fast_copy(first, last, m_Data.begin() + oldSize);
+		fast_copy_no_alias(first, last, m_Data.begin() + oldSize);
 	}
 
 	template <std::ranges::range Range>

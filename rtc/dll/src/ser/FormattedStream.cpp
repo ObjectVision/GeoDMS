@@ -571,7 +571,7 @@ bool AsCharArray(T value, char* buffer, UInt32 bufLen)
 		if (!IsDefined(value)) 
 		{ 
 			CharPtr undef = UNDEFINED_VALUE_STRING; 
-			fast_copy(undef, undef + Min<UInt32>(sizeof(UNDEFINED_VALUE_STRING), bufLen), buffer); 
+			fast_copy_no_alias(undef, undef + Min<UInt32>(sizeof(UNDEFINED_VALUE_STRING), bufLen), buffer); 
 			return sizeof(UNDEFINED_VALUE_STRING) <= bufLen; 
 		} 
 	auto actualSize = AsCharArrayBase(value, buffer, bufLen, FormattingFlags::None); 

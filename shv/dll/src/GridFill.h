@@ -264,7 +264,7 @@ void GridFill(
 					break;
 
 				if (isLastRun)
-					fast_copy(
+					fast_copy_no_alias(
 						resultingClassIdRowBegin,
 						resultingClassIdRowEnd,
 						resultingClassIds

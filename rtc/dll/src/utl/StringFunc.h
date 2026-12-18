@@ -50,9 +50,9 @@ void ReplaceAssign(StringRef res, C1 arg1, C2 arg2, C3 arg3)
 	while (true)
 	{
 		typename C1::const_iterator p = std::search(i, e, a2b, a2e);
-		r = fast_copy(i, p, r);
+		r = fast_copy_no_alias(i, p, r);
 		if (p == e) break;
-		r = fast_copy(a3b, a3e, r);
+		r = fast_copy_no_alias(a3b, a3e, r);
 		i = p + arg2len;
 	}
 	assert(r == end_ptr(res));

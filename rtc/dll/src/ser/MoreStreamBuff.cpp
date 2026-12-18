@@ -39,7 +39,7 @@ void MemoInpStreamBuff::ReadBytes (Byte* data, streamsize_t size) const
 	if (size > streamsize_t(m_Data.end() - m_Curr))
 	{
 		fast_fill(
-			fast_copy(m_Curr, m_Data.end(), data)
+			fast_copy_no_alias(m_Curr, m_Data.end(), data)
 		,	data+size
 		,	EOF
 		);
@@ -48,7 +48,7 @@ void MemoInpStreamBuff::ReadBytes (Byte* data, streamsize_t size) const
 	else
 	{
 		CharPtr next = m_Curr + size;
-		fast_copy(m_Curr, next, data);
+		fast_copy_no_alias(m_Curr, next, data);
 		m_Curr = next;
 	}
 }
@@ -383,7 +383,7 @@ bool AsCharArray(SA_ConstReference<char> value, char* buffer, SizeT bufLen, Form
 		size = value.size();
 		valueBegin = value.begin();
 	}
-	buffer = fast_copy(valueBegin, valueBegin + Min<SizeT>(size, bufLen), buffer);
+	buffer = fast_copy_no_alias(valueBegin, valueBegin + Min<SizeT>(size, bufLen), buffer);
 	if (size >= bufLen)
 		return false;
 	*buffer = char(0);

@@ -175,7 +175,7 @@ void pcount_best(
 	using U = typename value_type_of_iterator<I>::type;
 
 	if (mustInit)
-		fast_copy(counts, counts + bit_value<N>::nr_values, rb);
+		fast_copy_no_alias(counts, counts + bit_value<N>::nr_values, rb);
 	else
 		for (UInt32 i = 0; i != bit_value<N>::nr_values; ++i)
 			SafeAccumulate(rb[i], ThrowingConvertNonNull<U>(counts[i]));

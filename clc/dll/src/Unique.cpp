@@ -46,7 +46,7 @@ block_vector<V> GetUniqueValuesDirect(typename DataArray<V>::locked_cseq_t seq, 
 
 	V buffer[UNIQUE_BUFFER_SIZE<V>];
 	V* bufferCursor = nullptr;
-	//	fast_copy(seq.begin() + index, seq.begin() + index + size, buffer);
+	//	fast_copy_no_alias(seq.begin() + index, seq.begin() + index + size, buffer);
 
 	//	copy only values that are defined and not equal to their predecessor
 	auto i = seq.begin() + index, e = i + size;
@@ -315,7 +315,7 @@ void WriteBlocksAsTiles(AbstrDataItem* resSub, block_vector<V>&& values)
 		{
 			MG_CHECK(!reader.AtEnd());
 			SizeT n = Min<SizeT>(resData.end() - out, reader.BlockEnd() - reader.Curr());
-			out = fast_copy(reader.Curr(), reader.Curr() + n, out);
+			out = fast_copy_no_alias(reader.Curr(), reader.Curr() + n, out);
 			reader.Consume(n);
 		}
 	}

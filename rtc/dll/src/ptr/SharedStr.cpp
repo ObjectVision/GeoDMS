@@ -27,7 +27,7 @@ SharedCharArray* SharedCharArray_Create(CharPtr str MG_DEBUG_ALLOCATOR_SRC_ARG)
 		return SharedCharArray_CreateEmpty();
 	SizeT size = StrLen(str);
 	SharedCharArray* result = SharedCharArray::CreateUninitialized(size+1 MG_DEBUG_ALLOCATOR_SRC_PARAM);
-	*(fast_copy(str, str+size, result->begin())) = char(0);
+	*(fast_copy_no_alias(str, str+size, result->begin())) = char(0);
 
 	return result;
 }
@@ -38,7 +38,7 @@ SharedCharArray* SharedCharArray_Create(CharPtr begin, CharPtr end MG_DEBUG_ALLO
 		return SharedCharArray_CreateEmpty();     // else Empty string
 
 	SharedCharArray* result = SharedCharArray::CreateUninitialized((end-begin)+1 MG_DEBUG_ALLOCATOR_SRC_PARAM);
-	*(fast_copy(begin, end, result->begin())) = char(0);
+	*(fast_copy_no_alias(begin, end, result->begin())) = char(0);
 
 	assert(result->end()[-1] == char(0));
 	return result;
@@ -140,7 +140,7 @@ void SharedStr::resize(SizeT sz MG_DEBUG_ALLOCATOR_SRC_ARG)
 	{
 		SharedCharArray* result = SharedCharArray::CreateUninitialized(sz+1 MG_DEBUG_ALLOCATOR_SRC_PARAM);
 		fast_zero(
-			fast_copy(cbegin(), csend(), result->begin())
+			fast_copy_no_alias(cbegin(), csend(), result->begin())
 		,	result->end()
 		);
 		reset(result); // only after the copy: this releases the old characters
@@ -173,9 +173,9 @@ void SharedStr::insert(SizeT pos, char ch)
 	CharPtr
 		first = begin(), 
 		mid = first + pos;
-	char* r = fast_copy(first, mid, sca->begin());
+	char* r = fast_copy_no_alias(first, mid, sca->begin());
 	*r = ch;
-	r = fast_copy(mid, first + sz, ++r); // includes terminating zero
+	r = fast_copy_no_alias(mid, first + sz, ++r); // includes terminating zero
 	*r = char(0);
 	assert(++r ==sca->end()); // mutates res ONLY in debug mode but this cannot have side effects
 	swap(result);
@@ -207,10 +207,10 @@ RTC_CALL SharedStr SharedStr::replace(CharPtr key, CharPtr val) const
 	char* r = sca->begin();
 	while (true) {
 		auto np = Search(CharPtrRange(p, send()), CharPtrRange(key, key + keyLen));
-		r = fast_copy(p, np, r);
+		r = fast_copy_no_alias(p, np, r);
 		if (np == send())
 			break;
-		r = fast_copy(val, val+valLen, r);
+		r = fast_copy_no_alias(val, val+valLen, r);
 		p = np +keyLen;
 	}
 	*r = char(0);
@@ -243,8 +243,8 @@ SharedStr operator + (CharPtrRange lhs, CharPtrRange rhs)
 	SharedCharArray* result = SharedCharArray::CreateUninitialized(lhs.size() + rhs.size()+1 MG_DEBUG_ALLOCATOR_SRC("operator +"));
 	SharedStr resultStr(result);
 
-	char* resPtr = fast_copy(lhs.begin(), lhs.end(), result->begin()); // send points to NULL terminator (past string-body)
-	resPtr = fast_copy(rhs.begin(), rhs.end(), resPtr); // end is past NULL terminator
+	char* resPtr = fast_copy_no_alias(lhs.begin(), lhs.end(), result->begin()); // send points to NULL terminator (past string-body)
+	resPtr = fast_copy_no_alias(rhs.begin(), rhs.end(), resPtr); // end is past NULL terminator
 	*resPtr = char(0);
 	return resultStr;
 }
@@ -267,8 +267,8 @@ SharedStr operator + (CharPtr lhs, WeakStr rhs)
 	SharedCharArray* result = SharedCharArray::CreateUninitialized(lhsSize + rhs.get_ptr()->size() MG_DEBUG_ALLOCATOR_SRC("operator +"));
 	SharedStr resultStr(result);
 
-	char* resPtr = fast_copy(lhs, lhs+lhsSize, result->begin()); // send points to NULL terminator (past string-body)
-	resPtr = fast_copy(rhs.get_ptr()->begin(), rhs.get_ptr()->end(), resPtr); // end is past NULL terminator
+	char* resPtr = fast_copy_no_alias(lhs, lhs+lhsSize, result->begin()); // send points to NULL terminator (past string-body)
+	resPtr = fast_copy_no_alias(rhs.get_ptr()->begin(), rhs.get_ptr()->end(), resPtr); // end is past NULL terminator
 	assert(resPtr[-1] == char(0));
 	return resultStr;
 }
@@ -286,8 +286,8 @@ SharedStr operator + (WeakStr lhs, CharPtr rhs)
 	SharedCharArray* result = SharedCharArray::CreateUninitialized(lhs.get_ptr()->size() + rhsSize MG_DEBUG_ALLOCATOR_SRC("operator +"));
 	SharedStr resultStr(result);
 
-	char* resPtr = fast_copy(lhs.get_ptr()->begin(), lhs.get_ptr()->end()-1, result->begin()); // send points to NULL terminator (past string-body)
-	resPtr = fast_copy(rhs, rhs+rhsSize+1, resPtr); // end is past NULL terminator
+	char* resPtr = fast_copy_no_alias(lhs.get_ptr()->begin(), lhs.get_ptr()->end()-1, result->begin()); // send points to NULL terminator (past string-body)
+	resPtr = fast_copy_no_alias(rhs, rhs+rhsSize+1, resPtr); // end is past NULL terminator
 	assert(resPtr[-1] == char(0));
 	return resultStr;
 }
@@ -301,7 +301,7 @@ SharedStr operator + (CharPtrRange lhs, Char ch)
 	SharedCharArray* result = SharedCharArray::CreateUninitialized(lhs.size() + 2 MG_DEBUG_ALLOCATOR_SRC("operator +"));
 	SharedStr resultStr(result);
 
-	char* resPtr = fast_copy(lhs.begin(), lhs.end(), result->begin()); // send points to NULL terminator (past string-body)
+	char* resPtr = fast_copy_no_alias(lhs.begin(), lhs.end(), result->begin()); // send points to NULL terminator (past string-body)
 	*resPtr = ch;
 	*++resPtr = char(0);
 	return resultStr;
@@ -317,7 +317,7 @@ SharedStr operator + (Char ch, CharPtrRange rhs)
 
 	char* resPtr = result->begin();
 	*resPtr = ch;
-	resPtr = fast_copy(rhs.begin(), rhs.end(), resPtr+1); // send points to NULL terminator (past string-body)
+	resPtr = fast_copy_no_alias(rhs.begin(), rhs.end(), resPtr+1); // send points to NULL terminator (past string-body)
 	*resPtr = char(0);
 	return resultStr;
 }

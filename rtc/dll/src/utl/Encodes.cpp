@@ -461,7 +461,7 @@ SharedStr as_item_name(CharPtr first, CharPtr last)
 	if (isdigit((unsigned char)*first))
 		*dstPtr++ = '_';
 
-	auto dstEnd = fast_copy(first, last, dstPtr);
+	auto dstEnd = fast_copy_no_alias(first, last, dstPtr);
 
 	for(;dstPtr != dstEnd; ++dstPtr)
 		if (!itemNameNextChar_test(*dstPtr))

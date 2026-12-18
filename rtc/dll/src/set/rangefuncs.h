@@ -14,6 +14,7 @@
 #include "vt/IterTraits.h"
 
 #include <algorithm>
+#include <cstdint> // std::uintptr_t in ranges_are_disjoint
 #include <cstring> // memcpy / memmove / memset used below: self-sufficient include (MSVC provides these transitively, GCC/libstdc++ does not)
 
 #define MG_DEBUG_RANGEFUNCS
@@ -135,7 +136,18 @@ Iter2 swap_range_backward(Iter1 first, Iter1 last, Iter2 otherRange)
 
 
 //----------------------------------------------------------------------
-// Section      : fast_<copy|move>[_backward]
+// Section      : fast_copy_<no_alias|check_alias>, fast_move[_backward], fast_copy_backward
+//
+// A forward copy has two names, one for each guarantee that a caller can give about the two ranges:
+// - fast_copy_no_alias: the source [first, last) and the target range do not overlap. For trivially copy
+//   assignable elements given by a const T* source it copies with memcpy, and asserts that the ranges are
+//   disjoint.
+// - fast_copy_check_alias: the ranges may overlap, as long as the target does not start inside (first, last),
+//   as when erase closes a gap by moving the tail to the front. Where fast_copy_no_alias uses memcpy it uses
+//   memmove, as memcpy has undefined behaviour on overlapping ranges.
+// For any other source both end in std::copy, which allows the same overlap as fast_copy_check_alias.
+// Before RTC-A09 both were one fast_copy, whose assert allowed the overlap of the second kind while it copied
+// with memcpy.
 //----------------------------------------------------------------------
 
 
@@ -150,8 +162,19 @@ struct is_random_iter : std::bool_constant<
 
 #endif
 
+// true when the n elements from first and the n elements from target share no byte; compares addresses as
+// integers, as the built-in comparison of pointers into different arrays is unspecified
+template <typename S, typename T>
+bool ranges_are_disjoint(const S* first, std::size_t n, const T* target)
+{
+	auto sourceBegin = reinterpret_cast<std::uintptr_t>(first);
+	auto targetBegin = reinterpret_cast<std::uintptr_t>(target);
+	return sourceBegin + n * sizeof(S) <= targetBegin
+		|| targetBegin + n * sizeof(T) <= sourceBegin;
+}
+
 template <typename Iter, typename CIter> inline
-Iter fast_copy(CIter first, CIter last, Iter target)
+Iter fast_copy_check_alias(CIter first, CIter last, Iter target)
 {
 	return std::copy(first, last, target);
 }
@@ -209,12 +232,25 @@ fast_move_backward(Iter first, Iter last, Iter targetEnd)
 }
 
 template <typename T> inline
-auto fast_copy(const T* first, const T* last, T* target) -> T*
+auto fast_copy_check_alias(const T* first, const T* last, T* target) -> T*
 	requires(std::is_trivially_copy_assignable_v<T>)
 {
-	assert(!(first < target) || (last <= target)); // BEWARE OF OVERLAPPING RANGES
+	assert(!(first < target) || (last <= target)); // a forward copy is wrong when the target starts inside (first, last)
 
 	std::size_t n = last - first;
+	// An empty range may be two null pointers, and memmove requires valid pointers even for zero bytes.
+	if (n)
+		memmove(target, first, n * sizeof(T));
+	return target + n;
+}
+
+template <typename T> inline
+auto fast_copy_no_alias(const T* first, const T* last, T* target) -> T*
+	requires(std::is_trivially_copy_assignable_v<T>)
+{
+	std::size_t n = last - first;
+	assert(ranges_are_disjoint(first, n, target)); // use fast_copy_check_alias where the ranges may overlap
+
 	// An empty range may be two null pointers, and memcpy requires valid pointers even for zero bytes.
 	if (n)
 		memcpy(target, first, n * sizeof(T));
@@ -226,7 +262,7 @@ template <typename Iter>
 inline auto fast_move(Iter first, Iter last, Iter target)
 -> typename std::enable_if_t < std::is_trivially_copy_assignable_v<typename std::iterator_traits<Iter>::value_type>, Iter>
 {
-	return fast_copy(first, last, target);
+	return fast_copy_check_alias(first, last, target);
 }
 
 
@@ -256,7 +292,7 @@ auto fast_move_backward(T* first, T* last, T* target) -> T*
 }
 
 template <bit_size_t N, typename CB, typename B> inline
-auto fast_copy(bit_iterator<N, CB> first, bit_iterator<N, CB> last, bit_iterator<N, B> target)
+auto fast_copy_check_alias(bit_iterator<N, CB> first, bit_iterator<N, CB> last, bit_iterator<N, B> target)
 	-> bit_iterator<N, B>
 	requires(std::is_same_v<B, typename std::remove_const<CB>::type >)
 {
@@ -276,8 +312,8 @@ auto fast_copy(bit_iterator<N, CB> first, bit_iterator<N, CB> last, bit_iterator
 
 	if (target.nr_elem() == 0)
 	{
-		// first and target are in phase; fast_copy the full block data
-		currTargetBlock = fast_copy(currSourceBlock, lastSourceBlock, currTargetBlock);
+		// first and target are in phase; copy the full block data
+		currTargetBlock = fast_copy_check_alias(currSourceBlock, lastSourceBlock, currTargetBlock);
 
 		// copy the remaining bits of the incomplete last block; phase equality guarantees that this doesnt cross a block boundary in the target range
 		if (last.nr_elem())
@@ -337,7 +373,7 @@ template <int N, typename B> inline
 auto fast_move(bit_iterator<N, B> first, bit_iterator<N, B> last, bit_iterator<N, B> target)
 	-> bit_iterator<N, B>
 {
-	return fast_copy(first, last, target);
+	return fast_copy_check_alias(first, last, target);
 }
 
 template <int N, typename CB, typename B> inline
@@ -361,7 +397,7 @@ auto fast_copy_backward(bit_iterator<N, CB> first, bit_iterator<N, CB> last, bit
 
 	if (target.nr_elem() == 0)
 	{
-		// first and target are in phase; fast_copy the full block data
+		// first and target are in phase; copy the full block data
 		currTargetBlock = fast_copy_backward(firstSourceBlock, lastSourceBlock, currTargetBlock);
 
 		// copy the remaining bits of the incomplete last block; phase equality guarantees that this doesnt cross a block boundary in the target range
@@ -412,7 +448,7 @@ auto fast_move_backward(bit_iterator<N, B> first, bit_iterator<N, B> last, bit_i
 }
 
 template <int N, typename CB, typename Iter> inline
-Iter fast_copy(bit_iterator<N, CB> first, bit_iterator<N, CB> last, Iter target)
+Iter fast_copy_check_alias(bit_iterator<N, CB> first, bit_iterator<N, CB> last, Iter target)
 {
 	for (; first != last; ++target, ++first)
 		*target = typesafe_cast<bit_value<N>>(*first);
@@ -427,15 +463,29 @@ Iter fast_copy_backward(bit_iterator<N, CB> first, bit_iterator<N, CB> last, Ite
 	return targetEnd;
 }
 
+// fast_copy_no_alias for every source but a const T* of trivially copy assignable elements: what
+// fast_copy_check_alias does, after asserting that two pointer ranges are disjoint. Defined after every
+// overload of fast_copy_check_alias, as a call with pointers to fundamental types finds only those declared
+// before it.
+template <typename Iter, typename CIter> inline
+Iter fast_copy_no_alias(CIter first, CIter last, Iter target)
+{
+	if constexpr (std::is_pointer_v<CIter> && std::is_pointer_v<Iter>)
+		assert(ranges_are_disjoint(first, std::size_t(last - first), target)); // use fast_copy_check_alias where the ranges may overlap
+
+	return fast_copy_check_alias(first, last, target);
+}
+
 //----------------------------------------------------------------------
 // Section      : raw_copy
+//	copy-constructs in uninitialised storage, which cannot overlap a source that is alive
 //----------------------------------------------------------------------
 
 template <typename Iter, typename CIter> inline
-Iter raw_copy(CIter first, CIter last, Iter target) 
+Iter raw_copy(CIter first, CIter last, Iter target)
 	requires(raw_copyable< typename std::iterator_traits<Iter>::value_type >::value)
 {
-	return fast_copy(first, last, target);
+	return fast_copy_no_alias(first, last, target);
 }
 
 template <typename Iter, typename CIter> inline
@@ -489,7 +539,7 @@ template <typename Iter, typename CIter>
 Iter raw_move(CIter first, CIter last, Iter target)
 	requires (raw_movable_v<typename std::iterator_traits<Iter>::value_type>)
 {
-	return raw_copy(first, last, target);
+	return fast_copy_check_alias(first, last, target); // erase moves the tail into the gap it leaves, so the ranges may overlap
 }
 
 template <typename Iter, typename CIter> inline

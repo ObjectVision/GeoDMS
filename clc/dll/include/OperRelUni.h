@@ -283,7 +283,7 @@ void make_subindex(
 	UInt32 size = resDataEnd - resDataBegin;
 	ConstIndexIter prevIndexEnd = prevIndexBegin + size;
 	ConstOrderIter prevOrderEnd = prevOrderBegin + size;
-	fast_copy(prevIndexBegin, prevIndexEnd, resDataBegin);
+	fast_copy_no_alias(prevIndexBegin, prevIndexEnd, resDataBegin);
 
 	ConstOrderIter prevOrderRangeBegin = prevOrderBegin;
 	while (true)

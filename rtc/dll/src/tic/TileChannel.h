@@ -262,7 +262,7 @@ struct tile_write_channel
 			SizeT nrToWrite = Min<SizeT>(nrWritable, nrElems);
 			CIter oldFirst = first;
 			first += nrToWrite; // std::advance(first, nrToWrite);
-			fast_copy(oldFirst, first, Curr());
+			fast_copy_no_alias(oldFirst, first, Curr());
 			nrElems -= nrToWrite;
 			if (!nrElems)
 			{
@@ -457,7 +457,7 @@ struct tile_appender
 				NextTile();
 			SizeT m = std::min<SizeT>(n, m_TileSize - m_Pos);
 			if constexpr (std::is_same_v<S, V>)
-				fast_copy(first, first + m, m_Curr.begin() + m_Pos);
+				fast_copy_no_alias(first, first + m, m_Curr.begin() + m_Pos);
 			else
 			{
 				auto out = m_Curr.begin() + m_Pos;
@@ -579,7 +579,7 @@ struct row_queue
 			if (m_WritePos == block_size)
 				AddBlock();
 			SizeT m = std::min<SizeT>(n, block_size - m_WritePos);
-			fast_copy(first, first + m, m_WriteData + m_WritePos);
+			fast_copy_no_alias(first, first + m, m_WriteData + m_WritePos);
 			first += m; n -= m; m_WritePos += m;
 		}
 	}

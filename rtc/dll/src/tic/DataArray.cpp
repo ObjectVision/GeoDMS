@@ -622,7 +622,7 @@ void DataArrayBase<V>::AdoptTile(tile_id t, std::shared_ptr<tile<V>> srcTile)
 	MG_CHECK(dst.size() == src.size());
 	if constexpr (!has_fixed_elem_size_v<V>)
 		dst.get_sa().data_reserve(srcTile->actual_data_size() MG_DEBUG_ALLOCATOR_SRC("AdoptTile")); // one pool of the right size, no growth by doubling
-	fast_copy(src.begin(), src.end(), dst.begin());
+	fast_copy_no_alias(src.begin(), src.end(), dst.begin());
 }
 
 template <class V>

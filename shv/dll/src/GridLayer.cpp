@@ -74,7 +74,7 @@ struct PasteHandler
 		UInt32 size = reinterpret_cast<SelValuesData*>(selValuesLock.GetDataPtr())->m_Size;
 		m_SelValuesData = OwningPtrSizedArray<BYTE>(size, dont_initialize MG_DEBUG_ALLOCATOR_SRC("PasteHandler"));
 		const BYTE* dataPtr = reinterpret_cast<BYTE*>(selValuesLock.GetDataPtr());
-		fast_copy(dataPtr, dataPtr + size, m_SelValuesData.begin());
+		fast_copy_no_alias(dataPtr, dataPtr + size, m_SelValuesData.begin());
 
 		m_SelValues  = reinterpret_cast<SelValuesData*>(m_SelValuesData.begin());
 	}
@@ -811,7 +811,7 @@ void GridLayer::CopySelValues()
 		SizeT i = Range_GetIndex_naked(gridRange, shp2dms_order(IPoint(selRect.first.Col(), row)));
 		const ClassID* dataPtr = colorArray + i;
 		ClassID* oldPtr = ptr;
-		ptr = fast_copy(dataPtr, dataPtr + selWidth, ptr);
+		ptr = fast_copy_no_alias(dataPtr, dataPtr + selWidth, ptr);
 		undefine_if_not(oldPtr, ptr, selArray + i);
 	}
 

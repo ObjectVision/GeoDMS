@@ -381,7 +381,7 @@ SharedStr PersistentObject::GetFullName() const
 		auto nameLen = nameToken.GetStrLen();
 		nameConcatBufferPtr -= nameLen;
 		auto range = nameToken.AsStrRangeLock();
-		fast_copy(range.m_CharPtrRange.begin(), range.m_CharPtrRange.end(), nameConcatBufferPtr);
+		fast_copy_no_alias(range.m_CharPtrRange.begin(), range.m_CharPtrRange.end(), nameConcatBufferPtr);
 		*--nameConcatBufferPtr = DELIMITER_CHAR;
 		item = parent;
 	}
@@ -428,7 +428,7 @@ SharedStr PersistentObject::GetRelativeName(const PersistentObject* context) con
 		TokenID nameToken= item->GetNameID();
 		auto nameLen = nameToken.GetStrLen();
 		nameConcatBufferPtr -= nameLen;
-		fast_copy(nameToken.GetStrLock().c_str(), nameToken.GetStrEndLock().c_str(), nameConcatBufferPtr);
+		fast_copy_no_alias(nameToken.GetStrLock().c_str(), nameToken.GetStrEndLock().c_str(), nameConcatBufferPtr);
 		item = item->GetParent();
 		if (item == context)
 			break;

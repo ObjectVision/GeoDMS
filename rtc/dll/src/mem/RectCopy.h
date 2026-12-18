@@ -27,7 +27,7 @@ struct fast_copier
 
 	void operator() (const_pointer first, const_pointer last, pointer target) const
 	{
-		fast_copy(first, last, target);
+		fast_copy_no_alias(first, last, target);
 	}
 };
 
@@ -41,7 +41,7 @@ struct fast_copier_and_const_adder
 
 	void operator() (const_pointer first, const_pointer last, pointer target) const
 	{
-		auto targetEnd = fast_copy(first, last, target);
+		auto targetEnd = fast_copy_no_alias(first, last, target);
 		for (; target != targetEnd; ++target)
 			if (IsDefined(*target))
 				*target += increment;

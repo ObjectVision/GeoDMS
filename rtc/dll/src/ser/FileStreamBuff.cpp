@@ -164,7 +164,7 @@ void MappedFileInpStreamBuff::ReadBytes(Byte* data, streamsize_t size) const
 		size = restSize;
 	}
 	CharPtr next = m_Curr + size;
-	fast_copy(m_Curr, next, data);
+	fast_copy_no_alias(m_Curr, next, data);
 	m_Curr = next;
 }
 

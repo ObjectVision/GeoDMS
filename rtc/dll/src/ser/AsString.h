@@ -143,7 +143,7 @@ inline bool AsCharArray(CharPtr value, char* buffer, SizeT bufLen, FormattingFla
 inline bool AsCharArray(WeakStr value, char* buffer, SizeT bufLen, FormattingFlags)
 { 
 	SizeT size = value.ssize();
-	buffer = fast_copy(value.begin(), value.begin()+Min<SizeT>(size, bufLen), buffer);
+	buffer = fast_copy_no_alias(value.begin(), value.begin()+Min<SizeT>(size, bufLen), buffer);
 	if (size >= bufLen)
 		return false;
 	*buffer = char(0);

@@ -359,7 +359,7 @@ struct SA_Reference : private SequenceArray_Base<T>
 		assert(startPtr <= end() - n);
 
 		std::copy_backward(startPtr, end() - n, end()); // shift the elements from startPtr n to the right
-		fast_copy(first, last, startPtr);
+		fast_copy_no_alias(first, last, startPtr);
 	}
 
 	template <typename InIter>
@@ -373,7 +373,7 @@ struct SA_Reference : private SequenceArray_Base<T>
 		iterator startPtr = begin() + oldSize;
 		assert(startPtr + n == end());
 
-		fast_copy(first, last, startPtr);
+		fast_copy_no_alias(first, last, startPtr);
 	}
 
 	template <std::ranges::range Range>

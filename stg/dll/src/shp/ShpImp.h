@@ -349,7 +349,7 @@ void ShpImp::PointSet_AddPoints(InIter first, InIter last)
 
 	m_Points.resize(nrOrgPoints + (last - first) );
 
-	fast_copy(first, last, m_Points.begin() + nrOrgPoints);
+	fast_copy_no_alias(first, last, m_Points.begin() + nrOrgPoints);
 }
 
 

@@ -142,7 +142,7 @@ private:
 		if (sz > m_Size)
 		{
 			OwningPtrSizedArray local(sz, Internal_tag() MG_DEBUG_ALLOCATOR_SRC_PARAM);
-			auto localIter = fast_copy(begin(), end(), local.begin());
+			auto localIter = fast_copy_no_alias(begin(), end(), local.begin());
 			if (mustClear)
 				std::uninitialized_value_construct(localIter, local.end());
 			else

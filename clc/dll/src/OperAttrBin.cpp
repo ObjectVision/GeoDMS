@@ -74,7 +74,7 @@ struct StrConcatOperator : BinaryAttrOper<SharedStr, SharedStr, SharedStr>
 			if (a1Defined && a2Defined)
 			{
 				ri->resize_uninitialized(a1Size + a2Size MG_DEBUG_ALLOCATOR_SRC("Concat string result"));
-				fast_copy(a2Begin, a2End, fast_copy(a1Begin, a1End, ri->begin()));
+				fast_copy_no_alias(a2Begin, a2End, fast_copy_no_alias(a1Begin, a1End, ri->begin()));
 			}
 			else
 				Assign(*ri, Undefined());
@@ -197,7 +197,7 @@ void Repeat(StringRef& res, const StringCRef& arg, strpos_t count)
 		res.resize_uninitialized(arg.size()*count MG_DEBUG_ALLOCATOR_SRC("Repeat result"));
 		StringRef::iterator i = res.begin();
 		for (; count; --count)
-			i = fast_copy(arg.begin(), arg.end(), i);
+			i = fast_copy_no_alias(arg.begin(), arg.end(), i);
 	}
 }
 

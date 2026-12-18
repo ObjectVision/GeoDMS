@@ -362,7 +362,7 @@ TileSize AlignedArray_Init(AlignedArray<A>* self, UPoint& zeroInfo, const UGrid<
 	while (true)
 	{
 		auto src1 = src + nrOrgCols;
-		fast_copy(src, src1, bufferPtr);
+		fast_copy_no_alias(src, src1, bufferPtr);
 		src = src1;
 		if (++nrRows == nrOrgRows)
 			break;
@@ -408,7 +408,7 @@ void AlignedArray_InitReversed(AlignedArray<A>* self, const UGrid<const T>& data
 	while (nrOrgRows)
 	{
 		const T* srcKernelDataRowBegin = srckernelDataEnd - nrOrgCols;
-		resultBufferPtr = fast_copy(srcKernelDataRowBegin, srckernelDataEnd, resultBufferPtr);
+		resultBufferPtr = fast_copy_no_alias(srcKernelDataRowBegin, srckernelDataEnd, resultBufferPtr);
 		srckernelDataEnd = srcKernelDataRowBegin;
 		if (--nrOrgRows)
 		{

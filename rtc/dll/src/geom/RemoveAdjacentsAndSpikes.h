@@ -102,7 +102,7 @@ Iter remove_adjacents_and_spikes(Iter first, Iter last)
 	}
 #endif
 	if (first != begin)
-		curr = fast_copy(first, last, begin);
+		curr = fast_copy_check_alias(first, last, begin);
 	//*/
 
 

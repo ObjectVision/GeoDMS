@@ -335,7 +335,7 @@ namespace range_impl
 		if (range.first)
 			increment(first, last, outIter, range.first);
 		else
-			fast_copy(first, last, outIter);
+			fast_copy_no_alias(first, last, outIter);
 	}
 
 	//	specialization for Bool (function overloading)
@@ -343,7 +343,7 @@ namespace range_impl
 	inline void Range_Index2Value_naked(const Range<UInt32>& range,InIter first, InIter last, bit_iterator<N, B> outIter, const bool_type_tag*)
 	{
 		assert(range.first == 0);
-		fast_copy(first, last, outIter);
+		fast_copy_no_alias(first, last, outIter);
 	}
 
 	template <typename InIter, typename OutIter, typename T>
@@ -414,14 +414,14 @@ namespace range_impl
 		if (range.first)
 			decrement(first, last, outIter, range.first);
 		else
-			fast_copy(first, last, outIter);
+			fast_copy_no_alias(first, last, outIter);
 	}
 
 	template <int N, typename C, typename OutIter>
 	inline void Range_Value2Index_naked(const Range<UInt32>& range, bit_iterator<N, C> first, bit_iterator<N, C> last, OutIter outIter, const bool_type_tag*)
 	{
 		assert(range.first == 0);
-		fast_copy(first, last, outIter);
+		fast_copy_no_alias(first, last, outIter);
 	}
 
 	template <typename InIter, typename OutIter, typename T>

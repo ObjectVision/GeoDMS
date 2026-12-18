@@ -1174,7 +1174,7 @@ void WriteZonalResults(const NetworkInfo<NodeType, ZoneType, ImpType>& ni
 		if (res.od_ImpData)
 		{
 			dms_assert(zonalResultCount <= ni.nrDstZones);
-			fast_copy(nzc.m_ResImpPerDstZone.begin(), nzc.m_ResImpPerDstZone.begin() + zonalResultCount, res.od_ImpData + resultCountBase);
+			fast_copy_no_alias(nzc.m_ResImpPerDstZone.begin(), nzc.m_ResImpPerDstZone.begin() + zonalResultCount, res.od_ImpData + resultCountBase);
 		}
 		if (res.od_DstZoneIds)
 		{

@@ -174,7 +174,7 @@ auto GetCountsDirect(typename sequence_traits<V>::cseq_t data, tile_offset index
 		size = bufferPtr - buffer;
 	}
 	else
-		fast_copy(pi, pi + size, buffer);
+		fast_copy_no_alias(pi, pi + size, buffer);
 	// Postcondition: when valueMustBeDefined, all buffer ... buffer+size-1 are defined
 	if (size == 0)
 		return {};

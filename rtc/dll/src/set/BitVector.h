@@ -534,7 +534,7 @@ struct BitVector : bit_info<N, Block>
 
 		if (first.m_NrElems == 0) 	// if first.elem_offset == 0, direct insertion into m_Bits prevents double passing it. 
 		{
-			fast_copy(first.m_BlockData, first.m_BlockData + m_bits.size(), begin_ptr( m_bits ));
+			fast_copy_no_alias(first.m_BlockData, first.m_BlockData + m_bits.size(), begin_ptr( m_bits ));
 			clear_unused_bits();
 		}
 		else
@@ -673,7 +673,7 @@ struct BitVector : bit_info<N, Block>
 
 	void erase(iterator b, iterator e)
 	{
-		m_NrElems = fast_copy(e, end(), b) - begin();
+		m_NrElems = fast_copy_check_alias(e, end(), b) - begin();
 		m_bits.resize(bit_info_t::calc_nr_blocks(m_NrElems) MG_DEBUG_ALLOCATOR_SRC("BitVector::erase"));
 		clear_unused_bits(); // the last block may still hold erased values, or copies of the moved ones
 	}

@@ -92,7 +92,7 @@ void InitializeResTile(auto& valueSoFarContainer, auto& valueSoFar, typename seq
 		{
 			auto argValues = arg1Data->GetTile(t);
 			assert(argValues.size() == resTile.size());
-			fast_copy(argValues.begin(), argValues.end(), resTile.begin());
+			fast_copy_no_alias(argValues.begin(), argValues.end(), resTile.begin());
 		}
 		valueSoFar = resTile; // write directly to resTile;
 	}
@@ -461,7 +461,7 @@ namespace concat_impl
 			for (SizeT rowEnd : block.m_RowEnds)
 			{
 				ri->resize_uninitialized(rowEnd - rowStart MG_DEBUG_ALLOCATOR_SRC("concat"));
-				fast_copy(begin_ptr(block.m_Text) + rowStart, begin_ptr(block.m_Text) + rowEnd, ri->begin());
+				fast_copy_no_alias(begin_ptr(block.m_Text) + rowStart, begin_ptr(block.m_Text) + rowEnd, ri->begin());
 				rowStart = rowEnd;
 				++ri;
 			}
@@ -573,8 +573,8 @@ namespace concat_impl
 		for (auto ti = texts.begin(), te = texts.end(); ti != te; ++ti)
 		{
 			if (ti != texts.begin())
-				outPtr = fast_copy(begin_ptr(sep), end_ptr(sep), outPtr);
-			outPtr = fast_copy(begin_ptr(*ti), end_ptr(*ti), outPtr);
+				outPtr = fast_copy_no_alias(begin_ptr(sep), end_ptr(sep), outPtr);
+			outPtr = fast_copy_no_alias(begin_ptr(*ti), end_ptr(*ti), outPtr);
 			vos_buffer_type().swap(*ti);
 		}
 		assert(outPtr == end_ptr(output));

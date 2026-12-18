@@ -47,7 +47,7 @@ struct SharedArray : SharedBase
 		dms_assert(pos >= begin());
 		dms_assert((pos-begin())+c <= size());
 
-		pos = fast_copy(pos+c, end(), pos);
+		pos = fast_copy_check_alias(pos+c, end(), pos);
 		ShrinkTo (pos - begin() );
 	}
 	void erase(size_t pos, size_t c=1) { erase(begin()+pos, c); }
@@ -56,7 +56,7 @@ struct SharedArray : SharedBase
 		dms_assert(begin() <= first);
 		dms_assert(first <= last);
 		dms_assert(last <= end());
-		last = fast_copy(last, end(), first);
+		last = fast_copy_check_alias(last, end(), first);
 		ShrinkTo(last - begin());
 	}
 	void pop_back()

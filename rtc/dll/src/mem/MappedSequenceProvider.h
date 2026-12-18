@@ -53,7 +53,7 @@ public:
 		m_FileView.allocAndMapChunk(size_calculator<V>::nr_bytes(newCapacity), m_FileView.m_TileID); // updates m_FileView.m_ViewSpec
 
 		if (m_FileView.m_ViewSpec.offset != oldViewSpec.offset)
-			fast_copy(currBegin, currEnd, m_FileView.begin());
+			fast_copy_no_alias(currBegin, currEnd, m_FileView.begin());
 		else
 			assert(std::equal(currBegin, currEnd, m_FileView.begin(), m_FileView.begin() + (currEnd - currBegin)));
 

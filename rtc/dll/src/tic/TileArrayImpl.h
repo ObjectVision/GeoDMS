@@ -628,7 +628,7 @@ void FileTileArray<V>::SealSequences()
 					file.compact_to(dstElems, newIndices[t].data());
 				}
 				else
-					fast_copy(file.data_begin(), file.data_end(), dstElems);
+					fast_copy_no_alias(file.data_begin(), file.data_end(), dstElems);
 			}
 		);
 		m_SeqFile->ReplaceByAndClose(tmpFileName);

@@ -729,7 +729,7 @@ void sequence_array<T>::allocateSequenceRange(typename base_type::seq_iterator s
 	}
 	else // delta <= 0
 	{
-		fast_copy(first, last, m_Values.begin() + seqPtr->first);
+		fast_copy_check_alias(first, last, m_Values.begin() + seqPtr->first);
 		cut_seq(seqPtr, newSize);
 	}
 	assert(newSize == seqPtr->size());
@@ -765,7 +765,7 @@ void sequence_array<T>::compact_to(T* dst, seq_t* dstIndices) const
 		data_size_type size = i->size();
 		if (size)
 		{
-			fast_copy(srcData + i->first, srcData + i->second, dst + dataEnd);
+			fast_copy_no_alias(srcData + i->first, srcData + i->second, dst + dataEnd);
 			*dstIndices = seq_t(dataEnd, dataEnd + size);
 			dataEnd += size;
 		}
@@ -780,7 +780,7 @@ void sequence_array<T>::set_indices(const seq_t* indices)
 	MGD_CHECKDATA(!m_Indices.IsLocked());
 
 	SeqLock<seq_vector_t> lock(m_Indices, dms_rw_mode::read_write);
-	fast_copy(indices, indices + m_Indices.size(), m_Indices.begin());
+	fast_copy_no_alias(indices, indices + m_Indices.size(), m_Indices.begin());
 }
 
 template <typename T>

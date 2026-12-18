@@ -201,9 +201,9 @@ SharedStr DelimitedConcat(CharPtr a, CharPtr b)
 	SharedCharArray* aPtr = SharedCharArray::CreateUninitialized(aLen + bLen + 2 MG_DEBUG_ALLOCATOR_SRC("DelimitedConcat"));
 	SharedStr aStr(aPtr);
 
-	char* ptr = fast_copy(a, a + aLen, aPtr->begin());
+	char* ptr = fast_copy_no_alias(a, a + aLen, aPtr->begin());
 	*ptr++ = DELIMITER_CHAR;
-	ptr = fast_copy(b, b + bLen, ptr);
+	ptr = fast_copy_no_alias(b, b + bLen, ptr);
 	*ptr = char(0);
 	dms_assert(ptr == aStr.csend());
 
@@ -227,9 +227,9 @@ SharedStr DelimitedConcat(CharPtrRange a, CharPtrRange b)
 	SharedCharArray* aPtr = SharedCharArray::CreateUninitialized(a.size() + b.size() + 2 MG_DEBUG_ALLOCATOR_SRC("DelimitedConcat"));
 	SharedStr aStr(aPtr);
 
-	char* ptr = fast_copy(a.first, a.second, aPtr->begin());
+	char* ptr = fast_copy_no_alias(a.first, a.second, aPtr->begin());
 	*ptr++ = DELIMITER_CHAR;
-	ptr = fast_copy(b.first, b.second, ptr);
+	ptr = fast_copy_no_alias(b.first, b.second, ptr);
 	*ptr = char(0);
 	dms_assert(ptr == aStr.csend());
 

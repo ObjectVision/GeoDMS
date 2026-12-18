@@ -1864,7 +1864,7 @@ public:
 				{
 					auto resArc = *ri;
 					resArc.resize_uninitialized(arcPlanIter->size MG_DEBUG_ALLOCATOR_SRC("Connect cut arc"));
-					auto resPtr = fast_copy(begin_ptr(arc), begin_ptr(arc) + (arcPlanIter->size - 1), resArc.begin());
+					auto resPtr = fast_copy_no_alias(begin_ptr(arc), begin_ptr(arc) + (arcPlanIter->size - 1), resArc.begin());
 					*resPtr = *arcPlanIter->last;
 					++arcPlanIter;
 				}
@@ -1900,7 +1900,7 @@ public:
 					*tailPtr++ = tp.ci->cutPoint;
 
 				auto arc = arg1Data[tp.ci->arcIndex];
-				tailPtr = fast_copy(begin_ptr(arc) + (tp.ci->segmIndex + 1), begin_ptr(arc) + (tp.arcSize - 1), tailPtr);
+				tailPtr = fast_copy_no_alias(begin_ptr(arc) + (tp.ci->segmIndex + 1), begin_ptr(arc) + (tp.arcSize - 1), tailPtr);
 				*tailPtr = *tp.last;
 
 				nrOrgEntityData[tailIndex] = tp.ci->arcIndex;
