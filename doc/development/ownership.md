@@ -210,7 +210,7 @@ What the pointer-safety review left alone on purpose, as of its last round (2026
   kind-2 DC does not co-own them either (the comment at `m_KeptArgUnits` in `OperationContext.h`
   describes the window for kind 1). Owning the producing DataController instead of the root, which
   the handoff of 2026-06-29 deferred, would cover the case in which that DataController dies, not
-  an invalidation. No failure has been reported; section 9.6 proposes a remedy.
+  an invalidation. No failure has been reported; section 9.6 proposes a remedy (#1435).
 - Two `// TODO ownership` comments of the six of July remain, at `UsingCache.cpp` (`UpdateCache`)
   and `stg/dll/src/AbstrStreamManager.cpp`. Neither marks a gap: both are owning locals that
   ae5fecde5 introduced when `GetReferredItem()` and `GetCurrRangeItem()` started to return a
@@ -246,7 +246,8 @@ The code audit of 2026-09-27 (`doc/code-audit-2026-09-27.md`, PLN-A05) found tha
 reference-counting systems coexist and that the in-repo `WeakPtr<T>` was a raw pointer spelled like
 `std::weak_ptr`. Three directions were weighed on 2026-12-18: a rename, closing the specific gaps on
 the intrusive side, and retiring one of the two systems. Retiring a system is not proposed, for the
-reasons in section 5. Step 9.1 is done; the others are proposals that are not yet decided.
+reasons in section 5. Step 9.1 is done. The steps 9.2 to 9.8 were accepted on 2026-12-18 and are in progress; for 9.8 that
+means option (a) of `doc/development/save-load-desktop-findings.md`.
 Sections 9.6 to 9.8 work out three points of section 8.
 
 ### 9.1 Rename `WeakPtr<T>` to `ObserverPtr<T>` (done 2026-12-18)
@@ -268,7 +269,7 @@ of other sessions, compiled and linked every module without errors, and the test
 gave 661 cases with 0 bad. The Debug build and the two round-trip batteries had not yet run with the
 rename when it was committed.
 
-### 9.2 Debug checks of the intrusive count (proposed)
+### 9.2 Debug checks of the intrusive count (accepted 2026-12-18)
 
 Restore the three Debug checks that edd256437 relaxed on 2026-06-28. At that time a TreeItem was a
 `SharedActor` and was managed by `std::shared_ptr` as well, so its intrusive count could be 0 while it
@@ -282,26 +283,36 @@ a new object. The first Debug battery may fire in several places at once; each h
 a counting error that now goes unnoticed. `doc/code-audit-2026-09-27.md` lists `MG_DEBUG_REFCOUNT` as
 open in its section 4.1.
 
-### 9.3 The getters of a Theme behind `std::weak_ptr` (proposed)
+### 9.3 The getter that `HistogramLayer` kept (decided 2026-12-18: the small fix)
 
-`HistogramLayer::m_ValueGetter` holds an `ObserverPtr<const AbstrThemeValueGetter>` that its own
-`DoInvalidate` resets, but the Theme replaces the getter it owns (`m_ValueGetterPtr`) in
-`Theme::DoInvalidate`, which runs inside any `GetValueGetter()` call, independent of the layer. The
-layer can then read a freed getter. Fix: `Theme::m_ValueGetterPtr` becomes a
-`std::shared_ptr<const AbstrThemeValueGetter>`, `GetValueGetter()` returns it, and the layers and their
-caches keep a `std::weak_ptr` that they `lock()` for the duration of a draw. That closes the gap in
-`HistogramLayer` and the same window of the `FeatureLayer` caches, and replaces the 25 lines with
-`ObserverPtr<const AbstrThemeValueGetter>` (11 files). It costs a control block per getter, and a
-getter is made only when a Theme recomputes.
+`HistogramLayer::m_ValueGetter` holds an `ObserverPtr<const AbstrThemeValueGetter>` that only the layer's
+own `DoInvalidate` resets, while the Theme replaces the getter it owns (`m_ValueGetterPtr`) in
+`Theme::DoInvalidate`, which any `GetValueGetter()` call can run. The gap is latent: every use of the
+member is guarded by `m_BinsReady`, which is set and cleared together with it, and only the layer itself
+asks its private Theme for a getter. The fix chosen on 2026-12-18 drops the member, so that `Draw` and
+`SelectBins` ask the active Theme for its getter where they use it; it is written but not yet committed.
 
-The risk: a getter can live until the end of the draw that locked it, also when the Theme has made a
-new one meanwhile. A getter holds interest (`m_DisplayInterest`), so the data of its attribute stays
-resident that long. It also holds raw pointers: to the palette attribute (`m_PaletteAttr`), which the
-Theme itself keeps (`SharedDataItemInterestPtr m_PaletteAttr` in `Theme.h`), to a nested palette
-getter, and in `ConstVarGetter` to a value in a GraphicObject (`m_ValuePtr`). Before this step it must
-be checked that these stay valid while a draw holds a getter whose Theme is gone or has a new one.
+The general change that was weighed, `Theme::m_ValueGetterPtr` as a `std::shared_ptr` and a
+`std::weak_ptr` in every layer and cache that keeps a getter, is larger than the 25 lines with
+`ObserverPtr<const AbstrThemeValueGetter>` suggest, and is not taken up:
 
-### 9.4 Owning snapshots instead of raw borrows from `DcRef` (proposed, lowest priority)
+- `PenIndexCache`, `FontIndexCache` and `ResourceIndexCache` read their getters per element
+  (`GetKeyIndex`, `GetWidth`), so each `DrawImpl` and `LabelDrawer` would lock them once per draw step,
+  and an expired getter would have to rebuild the cache, whose keys are then stale, rather than read as
+  "no getter". `m_CompatibleTheme` would become an index into the cache's own getters.
+- `DataItemColumn::SetOrgColor` changes a `ConstVarGetter` through `m_ValueGetterPtr`, so the member
+  stays non-const and only `GetValueGetter()` returns a pointer to const.
+- `ArrayValueGetter::s_ArrayMap` shares class-index arrays between getters under a key of two raw item
+  addresses, and erases an entry only when its last getter dies. A getter that outlives the Theme's
+  replacement would hand its class indices to the new getter. Two live Themes with the same theme
+  attribute and classification, as in two views of one attribute, can do that already; this is derived
+  from the code and not reproduced, and reported as #1438.
+- A getter that dies on another thread would touch that unsynchronised map, so its destructor would
+  need a main-thread check.
+
+The caches are safe in practice for the same reason as the histogram is: every use is inside `Draw`,
+after the layer has checked its change timestamp.
+### 9.4 Owning snapshots instead of raw borrows from `DcRef` (accepted 2026-12-18, lowest priority)
 
 Replace the raw pointers that `GetOld()` and `GetCurrUlt()` take from a temporary (section 8) by an
 owning `GetCurr()` snapshot where the arm can be weak (arm 3, an old config item, and arm 4, a
@@ -315,7 +326,7 @@ on 2026-12-18 runs per tile or per element; they run once per operation. The 61 
 that the operator sets again on every call from live arguments, and the other 6, in
 `MetaFuncApply.cpp`, keep the DataController alive with a `LifetimeProtector`.
 
-### 9.5 Two possible defects to report as issues (proposed)
+### 9.5 Two possible defects, reported as #1437
 
 - `OperationContext::GetFuncDC()` makes an owner of `m_FuncDC` under `cs_ThreadMessing` with the
   constructor for a new object, which calls `AdoptRef`, and not with `no_zombies` (`DuplRef`), which
@@ -327,7 +338,7 @@ that the operator sets again on every call from live arguments, and the other 6,
   wrong selection in the GUI, not crash, because the data comes from elsewhere; whether it occurs is
   not verified.
 
-### 9.6 Keep the kept units with the cache root (proposed)
+### 9.6 Keep the kept units with the cache root (accepted 2026-12-18, #1435)
 
 Section 8 describes the window in which a kind-2 holder has the cache root but not the units that a
 UnitCreator made for it. Two remedies close it. The list of kept units can move from the kind-1
@@ -339,7 +350,7 @@ such an argument too; `Set` now gets only the item, and a cache root keeps no la
 DataController that made it, so this needs one of the two. The first remedy is the one the handoff
 of 2026-06-29 named; where on a TreeItem the list lives, and who clears it, is not yet worked out.
 
-### 9.7 `UsingCache` and `AbstrStreamManager` (proposed)
+### 9.7 `UsingCache` and `AbstrStreamManager` (accepted 2026-12-18)
 
 `UsingCache` serves the name lookup of an item. It is owned by that item (`TreeItem::m_UsingCache`, a
 `std::unique_ptr`), which destroys it in `~TreeItem` before its sub-items. The items it found stay
@@ -359,7 +370,7 @@ The line with `// TODO ownership` holds the current range item as a `SharedTreeI
 plain one, and an `MG_CHECK(uti)` follows it, because in Release `dms_assert` is `CC_ASSUME`, so an
 empty pointer on the next lines is undefined behaviour (two lines).
 
-### 9.8 What retiring `GraphicObject::Sync` involves (item 15.4 of the migration plan)
+### 9.8 What retiring `GraphicObject::Sync` involves (item 15.4 of the migration plan, #1436)
 
 `GraphicObject::Sync` and its 18 overrides do three things: in load mode they read the state of a
 view from TreeItems under its view context, in save mode they write that state there, and in both
