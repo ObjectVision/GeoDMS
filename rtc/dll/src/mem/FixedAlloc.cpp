@@ -307,12 +307,9 @@ struct VirtualAllocChunk
 		VmSysCallScope scope(s_DecommitCount, s_DecommitTicks);
 		VirtualFree(objectPtr, objectSize, MEM_DECOMMIT);
 #else
-		// Not on Linux: a freed store of 2 MB or more stays resident there, outside s_FreeStackDeadBytes,
-		// until the same class takes it again; neither the drain nor ReleaseFreeStackMemory reaches it.
-		// madvise(MADV_DONTNEED) here would hand it back as VirtualFree does on Windows, but on the
-		// allocation path of every large tile, which needs an A/B on Linux of its own (row B4 of
-		// doc/continuations-2026-10-06.md).
-//		madvise(objectPtr, objectSize, MADV_DONTNEED);
+		// Not on Linux. No store gets here while MG_CACHE_ALLOC_ONLY_SPECIALSIZE is defined: the free
+		// stacks then hold stores of 8 KB to 1 MB only, and a larger request goes to the CRT (see the
+		// note at recommit). Without that define, madvise(MADV_DONTNEED) would be the counterpart here.
 #endif
 	}
 
@@ -711,7 +708,7 @@ struct FreeStackAllocator
 	SizeT drain_cold_stores_lockHeld(SizeT& sweepBudget)
 	{
 		if (inner.objectStoreSize >= VirtualAllocChunk::DECOMMIT_MIN_SIZE)
-			return 0; // release() decommits these at free (on Linux not at all, see there): never gate-relevant
+			return 0; // release() decommits these at free: never gate-relevant
 		// Standing (RAM-pressure) drainage keeps HALF of each stack committed, floored at
 		// KEEP_HOT_STORES: the stack is LIFO, so the retained half is exactly the band reuse
 		// comes from, and draining to the floor for a whole run is what turned §8.1.30 into
@@ -738,7 +735,7 @@ struct FreeStackAllocator
 	SizeT drain_all_free_stores_lockHeld()
 	{
 		if (inner.objectStoreSize >= VirtualAllocChunk::DECOMMIT_MIN_SIZE)
-			return 0; // release() decommits these at free (on Linux not at all, see there)
+			return 0; // release() decommits these at free
 		SizeT nrDead = 0;
 		for (; nr_deallocated < freeStack.size(); ++nr_deallocated, ++nrDead)
 			VirtualAllocChunk::decommit_free_store(freeStack[nr_deallocated], inner.objectStoreSize);
