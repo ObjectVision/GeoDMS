@@ -63,12 +63,4 @@ double_linked_tree<BT>::DelSub(this_type_ptr subItem)
 	}
 }
 
-template <typename BT> void
-double_linked_tree<BT>::Reorder(this_type_ptr* first, this_type_ptr* last)
-{
-	m_FirstSub = nullptr;
-	for (; first != last; ++first)
-		AddSub(*first);
-}
-
 #endif // __RTC_MCI_DOUBLELINKEDTREE_INC

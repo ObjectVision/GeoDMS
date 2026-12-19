@@ -251,7 +251,6 @@ public:
 	const TreeItem* _GetFirstSubItem() const noexcept { return m_FirstSub.get(); }
 	      TreeItem* GetNextItem()            noexcept { return m_Next.get(); }
 	const TreeItem* GetNextItem()      const noexcept { return m_Next.get(); }
-	TIC_CALL void Reorder(TreeItem** first, TreeItem** last); // exported: shv GraphicContainer::SaveOrder calls it
 
 	// GetFirstSubItem may return nullptr; Curr variants do not trigger UpdateMetaInfo.
 	TIC_CALL const TreeItem*   GetFirstSubItem() const  noexcept;

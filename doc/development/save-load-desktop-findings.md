@@ -1,13 +1,14 @@
 # Save/Load Desktop (collection of Views) — findings & effort estimate
 
-*Status (2026-12-18): option (a), phasing out, was chosen on 2026-12-18. No configuration is assumed
-to define views in TreeItems. `GraphicObject::Sync` gives way to a bind step, and with it go the load and
-save branches, `SHV_DataView_StoreDesktopData` and `TreeItem::Reorder`; section 9.8 of
-`doc/development/ownership.md` and issue #1436 describe the work, which has not started. Option (b) and its estimate
-below are kept as the record of what was weighed. Moved from the repository root on 2026-10-06; the code
-anchors of section 7 are re-pinned to HEAD of that date.*
+*Status (2026-12-19): option (a), phasing out, was chosen on 2026-12-18 and is carried out (#1436). No
+configuration is assumed to define views in TreeItems. Commit 4b615f835 replaced `GraphicObject::Sync` by a
+bind step, `BindContext`, and removed the load and save branches and `SHV_DataView_StoreDesktopData`; a second
+commit for #1436 removed `TreeItem::Reorder` and `GraphicGrid`, which that left without a use. Option (b) and
+its estimate below are kept as the record of what was weighed. Moved from the repository root on 2026-10-06;
+the code anchors of section 7 are pinned to HEAD of that date, and those on `Sync`, `SM_Save`, `SM_Load` and
+`SHV_DataView_StoreDesktopData` name code that #1436 removed.*
 
-_Date: 2026-06-13 · Branch: refactor_linux_gui · Status: investigation; option (a) chosen on 2026-12-18_
+_Date: 2026-06-13 · Branch: refactor_linux_gui · Status: investigation; option (a) chosen on 2026-12-18 and carried out in #1436_
 
 Context: deciding whether to (a) phase out the Desktop save/load internals completely, or
 (b) re-add explicit GUI actions to **save and load desktop definitions in `.dms` syntax**,

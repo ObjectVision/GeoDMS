@@ -29,8 +29,6 @@ public:
 	this_type_cptr GetNextItem() const { return m_Next; }
 	this_type_cptr GetPrevItem() const { return m_Prev; }
 
-	void Reorder(this_type_ptr* first, this_type_ptr* last); // client is responsible that 
-
 protected: // implemented in mci/DoubleLinkedList.inc; include from instantiating code-unit.
 	void AddSub(this_type_ptr subItem);
 	void DelSub(this_type_ptr subItem);

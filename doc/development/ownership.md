@@ -3,7 +3,8 @@
 *Status (2026-12-19): reference for the ownership model. The code audit of 2026-09-27 found that two
 reference-counting systems coexist and that the in-repo `WeakPtr<T>` was a raw pointer named like a weak
 pointer (PLN-A05). On 2026-12-18 `WeakPtr<T>` was renamed `ObserverPtr<T>` (section 9.1), and on
-2026-12-19 steps 9.2, 9.3, 9.4 and 9.7 landed in 3cdb7a868 and step 9.6 in 82be8317d; section 5
+2026-12-19 steps 9.2, 9.3, 9.4 and 9.7 landed in 3cdb7a868, step 9.6 in 82be8317d, and step 9.8 in
+4b615f835 and a second commit for #1436; section 5
 records why the intrusive count stays, section 8 why sections 15.1, 15.2 and 15.7 of the migration
 plan are not taken up, and section 9 the steps and what is left of them. The TreeItem family moved
 from the intrusive `SharedPtr`/`WeakPtr` to `std::shared_ptr`/`std::weak_ptr` on 2026-06-28
@@ -227,10 +228,8 @@ What the pointer-safety review left alone on purpose, as of its last round (2026
   are open, and section 9.4 describes them: `GetItem` in `MoreDataControllers.cpp` (line 72), and the
   data race on the variant inside `DcRef`.
 - Of the follow-ups in section 15 of the migration plan, 15.3, the temporary instrumentation
-  (bae0848ce), and 15.5, the wrappers (70c3f9422), are done. Open are 15.4, retiring
-  `GraphicObject::Sync`, the only reason `TreeItem::Reorder` is exported
-  (`GraphicContainer::SaveOrder` still calls it; section 9.8 describes what retiring it involves),
-  and 15.6, a keyed sub-item map. Three items rest
+  (bae0848ce), 15.4, retiring `GraphicObject::Sync` (section 9.8, #1436), and 15.5, the wrappers
+  (70c3f9422), are done. Open is 15.6, a keyed sub-item map. Three items rest
   on premises that no longer hold and are not taken up:
   - 15.1, flatten `DataController` into `TreeItemDualRef` and drop its `Actor` base, assumes a DC
     does no invalidation; `DataController` overrides `DoInvalidate` and `DoUpdate`, and `FuncDC`
@@ -250,10 +249,10 @@ reference-counting systems coexist and that the in-repo `WeakPtr<T>` was a raw p
 `std::weak_ptr`. Three directions were weighed on 2026-12-18: a rename, closing the specific gaps on
 the intrusive side, and retiring one of the two systems. Retiring a system is not proposed, for the
 reasons in section 5. Step 9.1 is done. The steps 9.2 to 9.8 were accepted on 2026-12-18; 9.2, 9.3,
-9.4 and 9.7 landed on 2026-12-19 in 3cdb7a868 and 9.6 in 82be8317d, and 9.8 is in progress; for 9.8
-that means option (a) of `doc/development/save-load-desktop-findings.md`.
-Section 9.8 works out a point of section 8; 9.6 and 9.7 worked out two others, which are gone from
-it.
+9.4 and 9.7 landed on 2026-12-19 in 3cdb7a868, 9.6 in 82be8317d, and 9.8, option (a) of
+`doc/development/save-load-desktop-findings.md`, in 4b615f835 and a second commit for #1436.
+Sections 9.6 to 9.8 worked out three points of section 8; section 8 lists that of 9.8, item 15.4 of
+the migration plan, among the follow-ups that are done, and the other two are gone from it.
 
 ### 9.1 Rename `WeakPtr<T>` to `ObserverPtr<T>` (done 2026-12-18)
 
@@ -399,34 +398,39 @@ The line with `// TODO ownership` holds the current range item as a `SharedTreeI
 plain one, and an `MG_CHECK(uti)` follows it, because in Release `dms_assert` is `CC_ASSUME`, so an
 empty pointer on the next lines is undefined behaviour (two lines).
 
-### 9.8 What retiring `GraphicObject::Sync` involves (item 15.4 of the migration plan, #1436)
+### 9.8 Retiring `GraphicObject::Sync` (item 15.4 of the migration plan, done 2026-12-19, 4b615f835, #1436)
 
-`GraphicObject::Sync` and its 18 overrides do three things: in load mode they read the state of a
-view from TreeItems under its view context, in save mode they write that state there, and in both
-they bind the GraphicObject to its view context (`m_ViewContext`, set only in `GraphicObject::Sync`).
-`Theme::Sync` and `ThemeSet::SyncThemes` do the same for themes.
+`GraphicObject::Sync` and its 18 overrides did three things: in load mode they read the state of a
+view from TreeItems under its view context, in save mode they wrote that state there, and in both
+they bound the GraphicObject to its view context (`m_ViewContext`, set only in `GraphicObject::Sync`).
+`Theme::Sync` and `ThemeSet::SyncThemes` did the same for themes.
 
 The load branches read nothing that a user configuration provides once no configuration defines
 views in TreeItems, which is option (a) of `doc/development/save-load-desktop-findings.md`: the Qt
 GUI makes a new, empty view context under `/Desktops/Default` for every view it opens
 (`MainWindow::createView`). It does not reach the palette editor that way: Default View on a
-class-break attribute that cannot be shown on a map asks for `tvsClassificationEdit`, but
+class-break attribute that cannot be shown on a map asked for `tvsClassificationEdit`, but
 `SHV_DataView_Create` makes an `EditPaletteView` only when the view context is a data item, which the
-context that `createView` makes is not, so such a request presumably ends in the error "Cannot create
-view" (derived from the code, not run). The save branches run, contrary to PLN-A15 of the code
-audit of 2026-09-27, which calls them unreachable: every `InsertEntry`, `InsertEntryAt` and
-`ReplaceEntryAt` of a `GraphicContainer` goes through `ConnectObject` to `Sync(..., SM_Save)`, and
-so do the palette-editor views and some setters. What they write (visibility, sizes, the references
-to the attributes of the themes, the columns of a table) only the load branches read back; a user
-sees it as items in the TreeView and on the Configuration detail page.
+context that `createView` makes is not, so such a request ended in the error "Cannot create view";
+since #1440 it opens a table. The save branches ran, contrary to PLN-A15 of the code audit of
+2026-09-27, which calls them unreachable: every `InsertEntry`, `InsertEntryAt` and `ReplaceEntryAt`
+of a `GraphicContainer` went through `ConnectObject` to `Sync(..., SM_Save)`, and so did the
+palette-editor views and some setters. What they wrote (visibility, sizes, the references to the
+attributes of the themes, the columns of a table) only the load branches read back; a user saw it as
+items in the TreeView and on the Configuration detail page.
 
 The binding stays needed: `ViewPort` (its region of interest and world unit), `ItemSchemaView`, the
 selections, the GroupBy of a table and the export find their items under `GetContext()`. On an empty
-view context the load branches also create what a new view needs: the items ViewPort, Overview and
+view context the load branches also created what a new view needs: the items ViewPort, Overview and
 Contents and the world unit of a `ChartControl`. (The break column that `EditPaletteControl::Sync`
-adds in load mode is not reached from the Qt GUI, see above.) Retiring
-`Sync` therefore means a bind step that creates the view context item, sets `m_ViewContext` and keeps
-that creation, called where `ConnectObject` and `DataView::SetContents` call `Sync` now. Then the
-load and save branches of the 19 `Sync` functions and the two theme syncs can go, with the helpers in
-`ShvSync.cpp`, the `ShvSyncMode` enum and the parameter that carries it, `SHV_DataView_StoreDesktopData`,
-`GraphicContainer::SaveOrder`, and `TreeItem::Reorder` with its export. None of this is written yet.
+added in load mode was not reached from the Qt GUI, see above.)
+
+4b615f835 replaced `Sync` by a bind step, `GraphicObject::BindContext`, which sets `m_ViewContext` and
+creates the items that a new view needs; a `GraphicContainer` creates the view context item of each
+entry that it inserts and binds the entry to it, and `DataView::SetContents` binds the contents. The load and save branches of
+the 19 `Sync` functions and the two theme syncs went, with the helpers in `ShvSync.cpp` and
+`ShvUtils.cpp`, the `ShvSyncMode` enum and the parameter that carried it, `SHV_DataView_StoreDesktopData`,
+and `GraphicContainer::ConnectObject` and `SaveOrder`; the palette branch of `SHV_DataView_Create` adds
+the break column itself. A second commit for #1436 removed `TreeItem::Reorder` with its export,
+`double_linked_tree::Reorder`, which had no caller before either, and `GraphicGrid`, which only
+`CreateFromContext` could create.

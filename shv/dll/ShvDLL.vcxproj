@@ -95,7 +95,6 @@
     <ClCompile Include="src\FontIndexCache.cpp" />
     <ClCompile Include="src\GraphDataView.cpp" />
     <ClCompile Include="src\GraphicContainer.cpp" />
-    <ClCompile Include="src\GraphicGrid.cpp" />
     <ClCompile Include="src\GraphicLayer.cpp" />
     <ClCompile Include="src\GraphicObject.cpp" />
     <ClCompile Include="src\GraphicRect.cpp" />
@@ -180,7 +179,6 @@
     <ClInclude Include="src\GeoTypes.h" />
     <ClInclude Include="src\GraphDataView.h" />
     <ClInclude Include="src\GraphicContainer.h" />
-    <ClInclude Include="src\GraphicGrid.h" />
     <ClInclude Include="src\GraphicLayer.h" />
     <ClInclude Include="src\GraphicObject.h" />
     <ClInclude Include="src\GraphicPoint.h" />

@@ -717,26 +717,6 @@ auto TreeItem::ExtractSub(TreeItem* subItem) -> SharedMutableTreeItem
 	return extracted;                                       // owns only `subItem` (and its own subtree); m_Next null
 }
 
-void TreeItem::Reorder(TreeItem** first, TreeItem** last)
-{
-	// Recover the owning shared_ptrs from the current list, keyed by raw pointer, then re-append
-	// in the requested order. (GraphicContainer::SaveOrder passes the children's raw pointers.)
-	std::vector<SharedMutableTreeItem> owned;
-	while (m_FirstSub)
-	{
-		SharedMutableTreeItem node = std::move(m_FirstSub);
-		m_FirstSub = std::move(node->m_Next); // advance, clearing node->m_Next
-		owned.push_back(std::move(node));
-	}
-	for (; first != last; ++first)
-	{
-		auto i = std::find_if(owned.begin(), owned.end(),
-			[&](const SharedMutableTreeItem& p) { return p.get() == *first; });
-		dms_assert(i != owned.end() && *i);
-		AddSub(std::move(*i));
-	}
-}
-
 void TreeItem::AddItem(SharedMutableTreeItem child)
 {
 	assert(child);
