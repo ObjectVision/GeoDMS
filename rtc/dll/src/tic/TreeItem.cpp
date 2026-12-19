@@ -552,6 +552,24 @@ void TreeItem::SetIsCacheItem() // does not call UpdateMetaInfo
 	} while(walker);
 }
 
+void TreeItem::KeepUnitAlive(std::shared_ptr<const TreeItem> unit)
+{
+	assert(IsCacheRoot());
+	if (!unit)
+		return;
+	// A unit in this root's own subtree, the root included, is owned through the tree already. Keeping it here as
+	// well would let it outlive the body of ~TreeItem, detached from its parent, and costs the allocation.
+	for (SharedTreeItem walker = unit; walker; walker = walker->GetTreeParent())
+		if (walker.get() == this)
+			return;
+	if (!m_KeptUnits)
+		m_KeptUnits = std::make_unique<std::vector<std::shared_ptr<const TreeItem>>>();
+	for (const auto& kept : *m_KeptUnits)
+		if (kept == unit)
+			return; // CaptureResultUnits offers again the units that a UnitCreator site already handed over
+	m_KeptUnits->push_back(std::move(unit));
+}
+
 // Copy the template/cache/passor/keep-data flags down from parent into this freshly-linked child.
 void TreeItem::InheritParentState(TreeItem* parent)
 {

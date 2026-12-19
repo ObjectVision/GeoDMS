@@ -52,6 +52,7 @@
 #include <memory>
 #include <optional>
 #include <utility>
+#include <vector>
 
 class AbstrPropDef;  // was: <mci/PropDef.h>; only AbstrPropDef* is used here
 // OutStreamBase (was: <xml/XMLOut.h>) is forward-declared in RtcBase.h
@@ -347,6 +348,13 @@ public:
 	void SetIsCacheItem();
           bool IsCacheItem() const { return GetTSF(TSF_IsCacheItem); }
 
+	// #1435: a cache root owns the units that its cache items refer to only weakly (m_DomainUnit and
+	// m_ValuesUnit of AbstrDataItem) and that no tree owns, such as a values unit that a UnitCreator made
+	// for the result. Every owner of the root therefore owns them too: the DataController that made the
+	// result, a DataController that holds one of its sub-items, and an OperationContext that uses either.
+	// Called on the meta thread while the result is built (TreeItemDualRef::KeepAlive, CaptureResultUnits).
+	TIC_CALL void KeepUnitAlive(std::shared_ptr<const TreeItem> unit);
+
 //	Getting Data into or out of memory
 
 	// Data lifecycle: prepare, commit, cleanup. Some may suspend via Actor mechanisms.
@@ -601,6 +609,11 @@ public:
 	// (SetReferredItem nulls the old refItem's m_BackRef; ~TreeItem calls SetReferredItem(nullptr)),
 	// so it is always either valid or null and never dangles.
 	mutable std::weak_ptr<const TreeItem> m_BackRef; // only used by CacheRoots
+
+	// Only used by CacheRoots (#1435, see KeepUnitAlive): owning refs to the units this root keeps alive,
+	// each once and never the root itself; allocated with the first one. As a member it is released after
+	// the body of ~TreeItem has released the sub-items, so no item of the subtree outlives a unit it uses.
+	std::unique_ptr<std::vector<std::shared_ptr<const TreeItem>>> m_KeptUnits;
 
 	// Subitems manage insertion in a non-refcounted set; child holds counted-ref to parent.
 	// Non-owning weak back-pointer to the parent. Ownership is downward: the parent owns its

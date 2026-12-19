@@ -45,23 +45,19 @@ enum DataControllerFlags
 // and it breaks the retain cycle (config item -> mc_DC -> DC graph -> m_Data -> ... -> root).
 struct DcRef
 {
-	// kind 1: IsNew -- the DualRef is the primary owner of a freshly created cache RESULT. Element [0] is the
-	// cache root result; the following elements own the domain/value units of the result's cache items that
-	// must be kept alive (the weak m_DomainUnit/m_ValuesUnit on cache result items would otherwise expire once
-	// the operator's unit locals drop -- those units have no other owner). The DcRef owns unit-liveness, not
-	// the cache items themselves.
-	// TODO: split kind 1 into 1a (single value), 1b (specific domain + default values unit),
-	//       1c ({attribute, domain unit, value unit}) and 1d (generic: multiple attributes/units) so the
-	//       common cases avoid the vector allocation.
+	// kind 1: IsNew -- the DualRef is the primary owner of a freshly created cache RESULT, the cache root.
+	// The domain and values units of the result's cache items that no tree owns (the weak
+	// m_DomainUnit/m_ValuesUnit would otherwise expire once the operator's unit locals drop) are kept by
+	// the root itself (TreeItem::KeepUnitAlive, #1435), not here, so that every owner of the root owns them.
 	struct NewResult
 	{
 		std::shared_ptr<TreeItem> m_Root; // the cache root result; mutable: freshly created, primary-owned here
-		std::vector<std::shared_ptr<const TreeItem>> m_KeptUnits; // kept-alive domain/values units
 		const TreeItem* root() const noexcept { return m_Root.get(); }
 	};
 	// kind 2: IsOld -- a reference to a cache SUB-ITEM. Owns the sub-item's cache ROOT (which owns the whole
-	// subtree via parent-owns-child, so the sub-item AND its ancestor domain unit stay alive) plus a borrowed
-	// pointer to the sub-item itself (kept alive by m_Root).
+	// subtree via parent-owns-child and the units it keeps, so the sub-item, its ancestor domain unit and a
+	// unit that a UnitCreator made for the result stay alive) plus a borrowed pointer to the sub-item itself
+	// (kept alive by m_Root).
 	struct OldCacheSubItem
 	{
 		std::shared_ptr<const TreeItem> m_Root;              // owning: keeps the cache subtree (and its units) alive
@@ -70,7 +66,7 @@ struct DcRef
 
 	std::variant<
 		std::monostate,                   // 0: empty
-		NewResult,                        // 1: IsNew  -- cache root result + kept-alive units
+		NewResult,                        // 1: IsNew  -- cache root result (which keeps its units)
 		OldCacheSubItem,                  // 2: IsOld  -- cache sub-item; owns its cache root
 		std::weak_ptr<const TreeItem>,    // 3: IsOld  -- config item; the tree owns it; .lock() to use
 		std::weak_ptr<TreeItem>           // 4: IsTmp  -- instantiation borrow at the calling site; .lock() to use
@@ -94,21 +90,13 @@ struct DcRef
 	int             kind()       const noexcept { return int(m_Holder.index()); } // 0 empty,1 new,2 oldCache,3 oldConfig,4 tmp
 	void            clear()            noexcept { m_Holder.emplace<std::monostate>(); }
 
-	// Append an owning ref to a unit (or other component) that the kind-1 cache result must keep alive.
-	// Deduplicated: KeepResultUnitsAlive runs both at SetNew and (re-)from FuncDC_CreateResult once the
-	// subtree is complete, so the same unit may be offered twice.
+	// Have the kind-1 cache root keep a unit that its cache items refer to only weakly; a no-op for the other
+	// arms. The root deduplicates: CaptureResultUnits runs from FuncDC_CreateResult once the subtree is
+	// complete and offers again the units that a UnitCreator site already handed over with KeepAlive.
 	void keepAlive(std::shared_ptr<const TreeItem> comp)
 	{
 		if (comp && m_Holder.index() == 1)
-		{
-			auto& nr = std::get<1>(m_Holder);
-			if (comp == nr.m_Root)
-				return;
-			for (const auto& e : nr.m_KeptUnits)
-				if (e == comp)
-					return;
-			nr.m_KeptUnits.push_back(std::move(comp));
-		}
+			std::get<1>(m_Holder).m_Root->KeepUnitAlive(std::move(comp));
 	}
 
 	// Arm-set STATE check (is a result holder present) -- NOT a transient liveness probe. Mirrors
@@ -218,31 +206,31 @@ struct DMS_TYPE_VISIBLE TreeItemDualRef : SharedActor
 		return item ? item->GetSourceName() + " " : SharedStr();
 	}
 
-	// kind 1: own the result subtree's cache units (called after the operator finished building the result).
+	// kind 1: have the root keep the cache units of the result subtree (called after the operator finished
+	// building the result).
 	void CaptureResultUnits();
 
-	// Snapshot of the kind-1 owned refs ([0]=root, [1..]=kept-alive units); empty for other kinds. Lets a
-	// scheduled OperationContext co-own the result units for its whole run, so a meta-thread
-	// DoInvalidate->Clear() cannot free them while a worker still computes with raw borrows.
+	// The owning ref to the cache root of the result, for kind 1 and kind 2; empty for the other kinds. The
+	// root owns its subtree and the units it keeps (#1435), so a scheduled OperationContext that holds it
+	// co-owns everything the result refers to for its whole run, and a meta-thread DoInvalidate->Clear()
+	// cannot free any of it while a worker still computes with raw borrows.
 	auto GetOwnedSnapshot() const -> std::vector<std::shared_ptr<const TreeItem>>
 	{
-		if (m_Data.kind() != 1)
-			return {};
-		auto& nr = std::get<1>(m_Data.m_Holder);
-		std::vector<std::shared_ptr<const TreeItem>> result;
-		result.reserve(1 + nr.m_KeptUnits.size());
-		result.push_back(nr.m_Root);
-		result.insert(result.end(), nr.m_KeptUnits.begin(), nr.m_KeptUnits.end());
-		return result;
+		switch (m_Data.kind())
+		{
+		case 1: return { std::get<1>(m_Data.m_Holder).m_Root };
+		case 2: return { std::get<2>(m_Data.m_Holder).m_Root };
+		default: return {};
+		}
 	}
 
-	// Have this (kind-1) cache result take an owning ref to a component it references only weakly (e.g. a
-	// UnitCreator-produced domain/values unit) that would otherwise be ownerless once the operator's local drops.
+	// Have the (kind-1) cache root take an owning ref to a unit that its items reference only weakly (e.g. a
+	// UnitCreator-produced domain/values unit) and that would otherwise be ownerless once the operator's local drops.
 	void KeepAlive(std::shared_ptr<const TreeItem> comp) { m_Data.keepAlive(std::move(comp)); }
 
 protected:
 	void Set(const TreeItem* newTI, bool isNew);
-	void KeepResultUnitsAlive(const TreeItem* root); // kind 1: own the result subtree's cache units (liveness)
+	void KeepResultUnitsAlive(const TreeItem* root); // kind 1: have the root keep the result subtree's cache units
 
 //	override Actor virtuals
 	void StartInterest() const override;

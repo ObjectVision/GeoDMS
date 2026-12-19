@@ -412,15 +412,16 @@ public:
 	FutureSuppliers                        m_KeptArgInterests; // arg DCs of-interest for our lifetime
 	std::vector<SharedTreeItemInterestPtr> m_KeptArgItems;     // arg result items: keep data ready
 
-	// Calc path: co-own the FuncDC's kind-1 owned refs (cache root + kept-alive units) for this OC's
-	// whole run. m_Result owns only the root; without this, a meta-thread DoInvalidate->Clear() during
-	// the calculation frees the kept-alive units while a worker still reaches them through weak
+	// Calc path: co-own the cache root of the FuncDC's result (GetOwnedSnapshot, kind 1 or 2) for this
+	// OC's whole run; the root owns its subtree and the units it keeps (#1435). For a kind-2 result
+	// m_Result owns only the sub-item; without this, a meta-thread DoInvalidate->Clear() during the
+	// calculation can free the root and the units that a worker still reaches through weak
 	// m_DomainUnit/m_ValuesUnit members (which then lock null).
 	std::vector<std::shared_ptr<const TreeItem>> m_KeptResultUnits;
 
 	// Same window for the ARG DCs: m_KeptArgInterests owns the DC objects (and their interest) but a
-	// meta-thread DoInvalidate->Clear() on an arg DC still drops its kind-1 kept-alive units mid-compute
-	// (nothing on the invalidation path is consumer-aware). Snapshot each arg's owned refs too.
+	// meta-thread DoInvalidate->Clear() on an arg DC still drops its result root mid-compute (nothing on
+	// the invalidation path is consumer-aware). Co-own the cache root of each arg's result (kind 1 or 2).
 	std::vector<std::shared_ptr<const TreeItem>> m_KeptArgUnits;
 };
 

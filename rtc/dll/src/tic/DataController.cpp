@@ -80,10 +80,12 @@ TreeItemDualRef::~TreeItemDualRef()
 	dbg_assert(!m_State.Get(DCFD_DataCounted));
 }
 
-// Walk a freshly-created cache RESULT subtree and append owning refs to its cache items' domain/values units
-// to the kind-1 holder, so those units (parentless cache results with no other owner once the operator's unit
-// locals drop) stay alive while the result is referenced. Config units (IsCacheItem()==false) are tree-owned
-// and skipped (owning one would re-form the config-root retain cycle); the root itself is skipped.
+// Walk a freshly-created cache RESULT subtree and have its cache root keep owning refs to its cache items'
+// domain/values units (TreeItem::KeepUnitAlive, through the kind-1 holder), so those units (parentless cache
+// results with no other owner once the operator's unit locals drop) stay alive as long as the root does, also
+// when a sub-item is all that another DataController holds (#1435). Config units (IsCacheItem()==false) are
+// tree-owned and skipped (owning one would re-form the config-root retain cycle); KeepUnitAlive skips the units
+// of the root's own subtree, the root included, which the tree owns already.
 static void CollectCacheUnitsToKeepAlive(const TreeItem* root, const TreeItem* item, DcRef& dc)
 {
 	if (IsDataItem(item))
@@ -106,8 +108,8 @@ void TreeItemDualRef::KeepResultUnitsAlive(const TreeItem* root)
 }
 
 // Called from FuncDC_CreateResult right after the operator finished building the result subtree: walk the
-// (now complete) cache result and have the kind-1 holder own its cache items' domain/value units, which are
-// still alive at this point (they are sub-items of the cache root, or held by the operator's args).
+// (now complete) cache result and have its root own its cache items' domain/value units, which are still
+// alive at this point (they are sub-items of the cache root, or held by the operator's args).
 void TreeItemDualRef::CaptureResultUnits()
 {
 	if (m_Data.kind() == 1)
@@ -144,9 +146,9 @@ void TreeItemDualRef::Set(const TreeItem* ti, bool isNew)
 				DcRef::NewResult nr;
 				nr.m_Root = std::static_pointer_cast<TreeItem>(const_cast<TreeItem*>(ti)->shared_from_this()); // the cache root result
 				m_Data.m_Holder = std::move(nr);
-				// The cache result's domain/values units are kept alive by their producer: each UnitCreator site
-				// calls resultHolder.KeepAlive(v) on the unit it makes (else it is ownerless -- stored only weakly
-				// as m_DomainUnit/m_ValuesUnit), and FuncDC_CreateResult calls CaptureResultUnits() for the rest.
+				// The cache result's domain/values units are kept alive by the cache root (#1435): each UnitCreator
+				// site calls resultHolder.KeepAlive(v) on the unit it makes (else it is ownerless -- stored only
+				// weakly as m_DomainUnit/m_ValuesUnit), and FuncDC_CreateResult calls CaptureResultUnits() for the rest.
 				// (Non-FuncDC NumbDC/StringDC param results have void/default units owned statically by the unit class.)
 			}
 			else if (ti->IsCacheItem())
