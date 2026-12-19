@@ -1,0 +1,12 @@
+// EXPECT-FAILURE: unknown entity reference '&amb;'
+// #1442: an entity reference that the reader does not know, here a typo for '&amp;' in element text, is a
+// read error that stops the load, as XML calls it a well-formedness error. It used to be kept as written,
+// so the Descr read 'auto &amb; vrachtauto' without a word. The attribute case is xml_attr_entity_neg.dms.
+container xml_entity_unknown_neg
+{
+	container xmlpart { #include <../data/xml_entity_unknown.xml> }
+	container checks
+	{
+		parameter<string> d := PropValue(xmlpart/xu, 'Descr'), IntegrityCheck = "d == 'auto & vrachtauto'";
+	}
+}

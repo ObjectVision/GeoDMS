@@ -1,0 +1,12 @@
+// EXPECT-FAILURE: term expected after '+'
+// #1442: the calculation rule '1+*1' in an XML fragment is read as text, as Expr = "1+*1" is in the DMS
+// notation, and fails when an item uses it, not while the fragment is read; ':= 1+*1' in the DMS notation
+// is a syntax error that stops the load. See xml_value_deferred.dms.
+container xml_value_deferred_neg
+{
+	container xmlpart { #include <../data/xml_value_deferred.xml> }
+	container checks
+	{
+		parameter<uint32> b := xmlpart/xv/broken, IntegrityCheck = "b == 0";
+	}
+}

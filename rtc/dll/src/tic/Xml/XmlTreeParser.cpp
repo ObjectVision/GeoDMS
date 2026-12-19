@@ -12,7 +12,6 @@
 #include "XmlTreeParser.h"
 
 #include "dbg/debug.h"
-#include "dbg/DmsCatch.h"
 #include "stg/StorageInterface.h"
 #include "utl/IncrementalLock.h"
 #include "utl/StrFormat.h"
@@ -25,17 +24,10 @@
 
 XmlTreeParser::XmlTreeParser(InpStreamBuff* inpBuff)
 	: XmlParser(inpBuff)
-	, m_CurrItemLevel(0)
-	, m_CurrElemLevel(0) 
 {}
 
 XmlTreeParser::~XmlTreeParser()
-{
-	if (m_CurrElemLevel != 0)
-	{
-		MG_TRACE(("XMLTreeParser did not meet required close tags"));
-	}
-}
+{}
 
 
 #include "mci/ValueClass.h"
@@ -79,27 +71,36 @@ SharedMutableTreeItem XmlTreeParser::ReadTree(TreeItem* root, bool rootIsFirstIt
 	m_EnclosingItems.clear(); // the outermost element pushes root as its enclosing item
 	m_PendingFunctionSpecs.clear();
 	m_RootIsFirstItem = rootIsFirstItem;
-	[[maybe_unused]] bool readToTheEnd = false; // read by an assert only
 
-	DMS_CALL_BEGIN
-
+	// #1442: a read error is passed on to the caller, as ConfigProd::ParseFile does, so that it stops the
+	// load in both notations. The reader throws only for what the DMS notation rejects while reading:
+	// malformed XML, an unknown element or attribute, and the encodings of DMS syntax (FunctionSpec,
+	// DataBlock). A calculation rule, a unit name or another value is stored as text and checked when
+	// it is used. An error of the markup names file, line and column in its message. Any other error,
+	// such as one of a FunctionSpec or a property value, gets them added to its message here: the
+	// context handle adds them to the context of the error only, and an #include passes on the message
+	// alone, as DataBlockProd::DoArrayAssignment notes.
+	try
+	{
 		MG_LOCKER_NO_UPDATEMETAINFO
 
 		XmlContextHandle xmlContext(this);
 
-		XmlRead(); 
-		readToTheEnd = true;
-
-	DMS_CALL_END
+		XmlRead();
+	}
+	catch (DmsException& x)
+	{
+		auto errMsg = x.AsErrMsg();
+		SharedStr fileName = Buffer().FileName();
+		if (!strstr(errMsg->m_Why.c_str(), fileName.c_str()))
+			errMsg->m_Why = mgFormat2SharedStr("{}\nin {}({}, {})", errMsg->m_Why, fileName, GetLineNr(), GetColNr());
+		throw;
+	}
 	if (!root)
 	{
 		// brand-new root: ownership lives in m_RootHolder, hand it to the caller.
 		// A null holder (empty / rootless document) yields a null result, which the caller handles.
-		// #1434: an error inside the tree is reported above and the part read so far is handed back, as
-		// it is when the document is included, but the walk stopped at the element that failed, so only a
-		// read to the end is back at the root. Asserting it after a failure stopped a Debug build with
-		// exit 3 on every reading error in an .xml that was read as the configuration itself.
-		assert(!m_RootHolder || !readToTheEnd || (m_RootHolder.get() == m_CurrItem && m_RootHolder.get() == m_CurrItem->GetRoot()));
+		assert(!m_RootHolder || (m_RootHolder.get() == m_CurrItem && m_RootHolder.get() == m_CurrItem->GetRoot()));
 		assert(!m_RootHolder || m_RootHolder.get() == m_RootHolder->GetRoot());
 		return m_RootHolder;
 	}
@@ -110,7 +111,6 @@ SharedMutableTreeItem XmlTreeParser::ReadTree(TreeItem* root, bool rootIsFirstIt
 // called when all attributes of elem has been read
 void XmlTreeParser::ReadAttrCallback(XmlElement& element)
 {
-	++m_CurrElemLevel;
 	TreeItem* thisItem = nullptr;
 
 	MetaClass* cls = MetaClass::Find(element.m_NameID);
@@ -172,8 +172,6 @@ void XmlTreeParser::ReadAttrCallback(XmlElement& element)
 // called when all sub-element have been read
 bool XmlTreeParser::ReadElemCallback(XmlElement& element)
 {
-	--m_CurrElemLevel;
-
 	TreeItem* thisItem = reinterpret_cast<TreeItem*>(element.m_ClientData);
 	if (thisItem)
 	{

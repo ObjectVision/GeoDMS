@@ -45,9 +45,6 @@ private:
 	// that is closing is the last.
 	std::vector<std::pair<TreeItem*, SharedStr>> m_PendingFunctionSpecs;
 
-	UInt32 m_CurrItemLevel;
-	UInt32 m_CurrElemLevel;
-
 	friend struct XmlContextHandle; // must get access to protected inherited FormmatedInpStream
 };
 

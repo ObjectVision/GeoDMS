@@ -11,6 +11,7 @@
 
 
 #include <ctype.h>
+#include <optional>
 
 #include "xml/XmlParser.h"
 #include "xml/XmlConst.h"
@@ -128,16 +129,43 @@ bool XmlParser::ReadElemCallback(XmlElement& )
 	return true; // keep element for the parent.
 }
 
+// What an entity reference stands for, its name given without '&' and ';', appended to out. A predefined
+// XML entity gives its character; a numeric character reference (&#169;, &#xA9;) and &nbsp; give their
+// UTF-8 bytes, as HtmlDecode decodes them. Answers false for any other name, which the reader reports as a
+// read error: XML calls an unknown entity a well-formedness error, and it is nearly always a typo or a bare
+// '&' that should have been written '&amp;'. Element text and attribute values decode alike (#1442).
+static bool DecodeEntityName(CharPtrRange name, std::string& out)
+{
+	if (name.empty())
+		return false;
+	SharedStr nameStr(name);
+	if (char ch = SymbolGetChar(nameStr.c_str()))
+	{
+		out.push_back(ch);
+		return true;
+	}
+	SharedStr reference = mgFormat2SharedStr("&{};", nameStr);
+	SharedStr decoded = HtmlDecode(reference);
+	if (decoded == reference)
+		return false;
+	out.append(decoded.begin(), decoded.send());
+	return true;
+}
+
+// reference: as written, from its '&' up to and including its ';', or to the end of the value that lacks one
+static auto UnknownEntityMsg(WeakStr reference) -> SharedStr
+{
+	return mgFormat2SharedStr("unknown entity reference '{}'; a '&' in text or in an attribute value is written '&amp;'", reference);
+}
+
 // An entity reference in element text, the stream on its '&': appends what it stands for to elementText and
 // leaves the stream ON the ';', the last character the reference consumed (ReadText advances once per
 // iteration at the bottom of its loop; consuming the ';' here as well ate the character that followed the
 // entity: 'a &amp; b' decoded to 'a &b', #1260). The name between '&' and ';' goes into a stack buffer; it
 // comes from the file, so its length is checked before every store, and the loop stops at the end of the
 // input as AtEnd() reports it (NextChar() is then 0, never EOF).
-// A predefined XML entity gives its character; a numeric character reference (&#169;, &#xA9;) and &nbsp;
-// give their UTF-8 bytes, as HtmlDecode decodes them; any other reference, and one the input ends inside,
-// is kept as it stands, as an attribute value keeps it. All of these used to give a '\0' byte, at which
-// every c_str() consumer of the text, a Descr or an expression, silently ended it (code audit INF-A05).
+// A reference that the input ends inside is kept as it stands; the element it is in then fails to close,
+// which says where. Any other reference that DecodeEntityName does not know is a read error (#1442).
 void XmlParser::AppendEntity(XmlElement::TextType& elementText)
 {
 	char nextToken[MAX_TOKEN_LEN+1], *nextTokenPtr = nextToken;
@@ -153,26 +181,16 @@ void XmlParser::AppendEntity(XmlElement::TextType& elementText)
 	}
 	*nextTokenPtr = 0;
 	bool isTerminated = !AtEnd(); // the stream is on the ';'
-	if (isTerminated && nextTokenPtr != nextToken)
+	if (!isTerminated)
 	{
-		if (char ch = SymbolGetChar(nextToken))
-		{
-			elementText.push_back(ch);
-			return;
-		}
-		SharedStr reference = mgFormat2SharedStr("&{};", nextToken);
-		SharedStr decoded = HtmlDecode(reference);
-		if (decoded != reference)
-		{
-			elementText.insert(elementText.end(), decoded.begin(), decoded.send());
-			return;
-		}
+		elementText.push_back('&');
+		elementText.insert(elementText.end(), nextToken, nextTokenPtr);
+		return;
 	}
-	// a reference this reader does not know: the text as it stands
-	elementText.push_back('&');
-	elementText.insert(elementText.end(), nextToken, nextTokenPtr);
-	if (isTerminated)
-		elementText.push_back(';');
+	std::string decoded;
+	if (!DecodeEntityName(CharPtrRange(nextToken, nextTokenPtr), decoded))
+		ThrowXmlErr(UnknownEntityMsg(mgFormat2SharedStr("&{};", SharedStr(CharPtrRange(nextToken, nextTokenPtr)))).c_str());
+	elementText.insert(elementText.end(), decoded.begin(), decoded.end());
 }
 
 void XmlParser::SkipMarkupDeclaration()
@@ -359,18 +377,19 @@ bool XmlParser::ReadElem(XmlElement& element)
 	return false;
 }
 
-// In place, over the five entities of XmlConstMap only; unrelated to the exported HtmlDecode(WeakStr)
-// of utl/Encodes.h, which has its own table.
+// In place, with the entities that element text decodes (DecodeEntityName). Answers the first reference it
+// does not know as written, a '&' without a ';' after it included, so that the caller reports it as a read
+// error with the position; no answer means the whole value decoded.
 //
-// It scans forward once and keeps an unknown entity as it stands. It used to restart its search for
-// '&' from the beginning after every entity and to leave an unknown one in place, so a '&' that did
-// not decode, with a ';' anywhere after it, was found again forever; and since CompCharPtr matched no
-// ';'-terminated name, that was every entity: an attribute value with '&amp;' hung the load.
-static void HtmlDecodeInPlace(SharedStr& token)
+// It scans forward once. It used to restart its search for '&' from the beginning after every entity and to
+// leave an unknown one in place, so a '&' that did not decode, with a ';' anywhere after it, was found again
+// forever; and since CompCharPtr matched no ';'-terminated name, that was every entity: an attribute value
+// with '&amp;' hung the load.
+static auto HtmlDecodeInPlace(SharedStr& token) -> std::optional<SharedStr>
 {
 	CharPtr curr = token.cbegin(), end = token.csend();
 	if (std::find(curr, end, '&') == end)
-		return;
+		return {};
 
 	std::string result;
 	result.reserve(end - curr);
@@ -381,19 +400,12 @@ static void HtmlDecodeInPlace(SharedStr& token)
 		if (ampPos == end)
 			break;
 		CharPtr semicolPos = std::find(ampPos + 1, end, ';');
-		char ch = (semicolPos != end) ? SymbolGetChar(ampPos + 1) : 0; // SymbolGetChar stops at the ';'
-		if (ch)
-		{
-			result.push_back(ch);
-			curr = semicolPos + 1;
-		}
-		else
-		{
-			result.push_back('&');
-			curr = ampPos + 1;
-		}
+		if (semicolPos == end || !DecodeEntityName(CharPtrRange(ampPos + 1, semicolPos), result))
+			return SharedStr(CharPtrRange(ampPos, semicolPos == end ? end : semicolPos + 1));
+		curr = semicolPos + 1;
 	}
 	token = SharedStr(CharPtrRange(result.data(), result.data() + result.size()));
+	return {};
 }
 
 // The characters that end a name inside a tag. Anything else that is not white space belongs to
@@ -464,7 +476,8 @@ SharedStr XmlParser::ReadAttrValue(TokenID tagNameID, WeakStr attrName)
 	// word reader ran it past ReadDQuote, which swallows a backslash and rewrites the character
 	// after it, so a StorageName spelled as an attribute lost its path separators; and it left the
 	// entities encoded, unlike element text, which AppendEntity decodes.
-	HtmlDecodeInPlace(result);
+	if (auto unknown = HtmlDecodeInPlace(result))
+		ThrowXmlErr(UnknownEntityMsg(*unknown).c_str());
 	return result;
 }
 

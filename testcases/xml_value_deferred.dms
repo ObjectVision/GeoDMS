@@ -1,0 +1,20 @@
+// #1442: only a read error stops the load. A calculation rule that does not parse and a unit that does not
+// exist are values, checked when an item uses them, in the XML notation as in the DMS one, so that a
+// configuration can be developed top-down. The fragment and the container dmspart each hold such items; the
+// checks use only the item next to them, so the load and the run must succeed. xml_value_deferred_neg.dms
+// uses the broken rule.
+container xml_value_deferred
+{
+	container xmlpart { #include <../data/xml_value_deferred.xml> }
+	container dmspart
+	{
+		parameter<uint32> broken : Expr = "1+*1";
+		attribute<km_uur> nounit (wegvakken) := 1;
+		parameter<uint32> ok := 7;
+	}
+	container checks
+	{
+		parameter<uint32> x := xmlpart/xv/ok, IntegrityCheck = "x == 7";
+		parameter<uint32> d := dmspart/ok   , IntegrityCheck = "d == 7";
+	}
+}

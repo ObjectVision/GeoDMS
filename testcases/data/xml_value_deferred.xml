@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TreeItem name="xv">
+	<DATAITEM name="broken" ValuesUnit="uint32"><CalcRule>1+*1</CalcRule></DATAITEM>
+	<DATAITEM name="nounit" ValuesUnit="km_uur" DomainUnit="wegvakken"><CalcRule>1</CalcRule></DATAITEM>
+	<DATAITEM name="ok" ValuesUnit="uint32"><CalcRule>7</CalcRule></DATAITEM>
+</TreeItem>

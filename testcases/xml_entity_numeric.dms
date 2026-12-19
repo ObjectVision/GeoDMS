@@ -1,16 +1,16 @@
-// Code audit INF-A05: in XML element text a numeric character reference (&#65;, &#x42;, &#169;) and an unknown
-// entity (&unknown;) each gave a '\0' byte, at which the Descr ended: 'x'. Numeric references now give their
-// UTF-8 bytes (the copyright sign is two) and an unknown entity is kept as it stands, as in an attribute value.
-// The text of data/xml_entity_numeric.xml is 'x&#65;y&#x42;z&unknown;w&#169;v': 'xAyBz&unknown;w' (15 bytes),
-// the copyright sign (2) and 'v', 18 bytes.
+// Code audit INF-A05: in XML element text a numeric character reference (&#65;, &#x42;, &#169;) gave a '\0'
+// byte, at which the Descr ended: 'x'. Numeric references now give their UTF-8 bytes (the copyright sign is
+// two). An unknown entity is a read error (#1442), see xml_entity_unknown_neg.dms.
+// The text of data/xml_entity_numeric.xml is 'x&#65;y&#x42;zw&#169;v': 'xAyBzw' (6 bytes), the copyright
+// sign (2) and 'v', 9 bytes.
 container xml_entity_numeric
 {
 	container xmlpart { #include <../data/xml_entity_numeric.xml> }
 	container checks
 	{
 		parameter<string> d   := PropValue(xmlpart/xn, 'Descr');
-		parameter<uint32> len := strlen(d)  , IntegrityCheck = "len == 18";
-		parameter<string> l15 := left(d, 15), IntegrityCheck = "l15 == 'xAyBz&unknown;w'";
+		parameter<uint32> len := strlen(d)  , IntegrityCheck = "len == 9";
+		parameter<string> l6  := left(d, 6) , IntegrityCheck = "l6 == 'xAyBzw'";
 		parameter<string> r1  := right(d, 1), IntegrityCheck = "r1 == 'v'";
 	}
 }
