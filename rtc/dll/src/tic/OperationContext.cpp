@@ -1292,7 +1292,7 @@ task_status OperationContext::Schedule(TreeItem* item, const FutureSuppliers& al
 		{
 			if (!fut)
 				continue;
-			auto argUnits = fut->GetOwnedSnapshot(); // co-own each arg's kind-1 root + kept-alive units (see m_KeptArgUnits)
+			auto argUnits = fut->GetOwnedSnapshot(); // co-own the cache root of each arg's kind-1 or kind-2 result, which owns its units (see m_KeptArgUnits)
 			m_KeptArgUnits.insert(m_KeptArgUnits.end(), std::make_move_iterator(argUnits.begin()), std::make_move_iterator(argUnits.end()));
 			auto supplierItem = fut->GetCurr();
 			if (supplierItem)

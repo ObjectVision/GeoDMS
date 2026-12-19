@@ -3,9 +3,9 @@
 *Status (2026-12-19): reference for the ownership model. The code audit of 2026-09-27 found that two
 reference-counting systems coexist and that the in-repo `WeakPtr<T>` was a raw pointer named like a weak
 pointer (PLN-A05). On 2026-12-18 `WeakPtr<T>` was renamed `ObserverPtr<T>` (section 9.1), and on
-2026-12-19 steps 9.2, 9.3, 9.4 and 9.7 landed in 3cdb7a868; section 5 records why the intrusive count
-stays, section 8 why sections 15.1, 15.2 and 15.7 of the migration plan are not taken up, and section 9
-the steps and what is left of them. The TreeItem family moved
+2026-12-19 steps 9.2, 9.3, 9.4 and 9.7 landed in 3cdb7a868 and step 9.6 in 82be8317d; section 5
+records why the intrusive count stays, section 8 why sections 15.1, 15.2 and 15.7 of the migration
+plan are not taken up, and section 9 the steps and what is left of them. The TreeItem family moved
 from the intrusive `SharedPtr`/`WeakPtr` to `std::shared_ptr`/`std::weak_ptr` on 2026-06-28
 (3f17a26e5 to ae5fecde5), the transitional wrappers went on 2026-07-02 (70c3f9422), and the
 pointer-safety review was fixed in 36aa718b8, 55a3968ba and 3d5d95f96. This page replaces four
@@ -111,7 +111,7 @@ The boundary between the two systems is `TreeItemDualRef::m_Data`, a `DcRef`
 | arm | state | holds |
 |---|---|---|
 | 0 | empty | nothing |
-| 1 | IsNew | `NewResult`: owns the fresh cache root result, plus `m_KeptUnits`, owning refs to the domain and values units of the result's cache items, which have no other owner |
+| 1 | IsNew | `NewResult`: owns the fresh cache root result, which owns in turn the units that its cache items refer to only weakly and that no tree owns (`TreeItem::m_KeptUnits`) |
 | 2 | IsOld, cache | `OldCacheSubItem`: owns the cache root of a sub-item, and borrows the sub-item itself |
 | 3 | IsOld, config | `std::weak_ptr<const TreeItem>`: the tree owns the config item |
 | 4 | IsTmp | `std::weak_ptr<TreeItem>`: an instantiation borrow at the calling site |
@@ -120,10 +120,16 @@ Accessors: `GetCurr()` returns an owning snapshot and is the safe way to read an
 `GetNew()` returns a mutable raw pointer and is `MG_CHECK`ed against the IsOld arms in Release too.
 `GetOld()`, `operator->` and `GetCurrUlt()` return raw borrows (section 8). `operator bool`,
 `IsNew()`, `IsOld()` and `IsTmp()` report which arm is set, not whether a weak arm is still alive.
-Units that an operator creates through a unit creator are handed to the kind-1 holder with
-`KeepAlive`; `CaptureResultUnits` collects the rest after `CreateResultCaller`; and
-`GetOwnedSnapshot()` lets an `OperationContext` co-own them (`m_KeptResultUnits`, `m_KeptArgUnits`),
-so a meta-thread `DoInvalidate` cannot free them under a running worker.
+A data item refers to its domain and values units only weakly, so the cache root of a result owns
+the units that its items use and that no tree owns, in `TreeItem::m_KeptUnits`. Units that an
+operator creates through a unit creator are handed to the kind-1 holder with `KeepAlive`, which
+passes them on to `TreeItem::KeepUnitAlive` of the root; `CaptureResultUnits` collects the rest after
+`CreateResultCaller`. `KeepUnitAlive` keeps each unit once and skips a unit in the root's own
+subtree, which the tree owns already. Every owner of the root therefore owns the units, a kind-2
+holder included, and `Clear()` on an invalidation drops only the DataController's own reference.
+`GetOwnedSnapshot()` returns the cache root for arms 1 and 2, so that an `OperationContext` co-owns
+it, with its subtree and its units, for its whole run (`m_KeptResultUnits`, `m_KeptArgUnits`), and a
+meta-thread `DoInvalidate` cannot free them under a running worker.
 
 Supplier interest crosses the boundary the same way: `SupplInterestListElem` holds a TreeItem
 supplier through a weak `InterestPtr<std::weak_ptr<const Actor>>`, and a DataController supplier
@@ -200,18 +206,16 @@ What the pointer-safety review left alone on purpose, as of its last round (2026
 
 ## 8. Open
 
-- `DcRef` kind 1 could split `NewResult` into 1a (single value), 1b (domain plus default values
-  unit), 1c (attribute with its two units) and 1d (general), so the common cases avoid the vector
-  allocation (the TODO on `DcRef::NewResult`).
-- A kind-2 `DcRef` owns the cache root and borrows the sub-item (`DataController.cpp:152-159`). A
-  unit that a UnitCreator made and that does not hang in the cache tree is kept alive only by the
-  `m_KeptUnits` of the kind-1 `DcRef` of the DataController that made the result. A meta-thread
-  `DoInvalidate` of that DataController clears them while a kind-2 holder still has the root, and
-  `GetOwnedSnapshot()` returns nothing for kind 2, so an `OperationContext` whose argument is a
-  kind-2 DC does not co-own them either (the comment at `m_KeptArgUnits` in `OperationContext.h`
-  describes the window for kind 1). Owning the producing DataController instead of the root, which
-  the handoff of 2026-06-29 deferred, would cover the case in which that DataController dies, not
-  an invalidation. No failure has been reported; section 9.6 proposes a remedy (#1435).
+- A UnitCreator site can hand `KeepAlive` a unit from the configuration: `plus` and `minus` return
+  the values unit of an argument (`compatible_values_unit_creator_func`). `CollectCacheUnitsToKeepAlive`
+  skips such a unit, because owning it closes a cycle through the config tree: the cache root owns the
+  unit, the unit its sub-items, a sub-item its DataController, and that DataController the root.
+  `KeepUnitAlive` does not skip it, and neither did the list in the kind-1 `DcRef` that it replaced in
+  82be8317d, so the cycle is older than that commit. If nothing breaks it, the config unit with its
+  subtree, the DataController and the cache root are never freed. A Debug `GeoDmsRun` on such a
+  configuration (`attribute<zone> b := a + a` inside a unit `zone` of the configuration) reported no
+  leaked TreeItems at exit; whether something breaks the cycle or the leak reports miss it is not
+  known. #1441 proposes that `KeepUnitAlive` skips such a unit too.
 - Raw borrows from temporaries remain. `GetOld()` is `m_Data.get().get()`, a raw pointer taken from a
   temporary owning snapshot, valid only while another owner holds the item. After 3cdb7a868 (section
   9.4) 33 code lines outside `TreeItemDualRef.h` call it, 61 use `resultHolder->` (which is
@@ -246,10 +250,10 @@ reference-counting systems coexist and that the in-repo `WeakPtr<T>` was a raw p
 `std::weak_ptr`. Three directions were weighed on 2026-12-18: a rename, closing the specific gaps on
 the intrusive side, and retiring one of the two systems. Retiring a system is not proposed, for the
 reasons in section 5. Step 9.1 is done. The steps 9.2 to 9.8 were accepted on 2026-12-18; 9.2, 9.3,
-9.4 and 9.7 landed on 2026-12-19 in 3cdb7a868, and 9.6 and 9.8 are in progress; for 9.8 that
-means option (a) of `doc/development/save-load-desktop-findings.md`.
-Sections 9.6 and 9.8 work out two points of section 8, and 9.7 worked out a third, which is gone
-from it.
+9.4 and 9.7 landed on 2026-12-19 in 3cdb7a868 and 9.6 in 82be8317d, and 9.8 is in progress; for 9.8
+that means option (a) of `doc/development/save-load-desktop-findings.md`.
+Section 9.8 works out a point of section 8; 9.6 and 9.7 worked out two others, which are gone from
+it.
 
 ### 9.1 Rename `WeakPtr<T>` to `ObserverPtr<T>` (done 2026-12-18)
 
@@ -354,17 +358,26 @@ Two points are open:
   wrong selection in the GUI, not crash, because the data comes from elsewhere; whether it occurs is
   not verified.
 
-### 9.6 Keep the kept units with the cache root (accepted 2026-12-18, #1435)
+### 9.6 Keep the kept units with the cache root (done 2026-12-19, 82be8317d, #1435)
 
-Section 8 describes the window in which a kind-2 holder has the cache root but not the units that a
-UnitCreator made for it. Two remedies close it. The list of kept units can move from the kind-1
-`DcRef` of the producing DataController to the cache root item itself, so that every owner of the
-root, a kind-2 holder included, also owns its units, and `Clear()` on an invalidation only drops the
-DataController's own reference. Or `DcRef::Set` copies the producer's `GetOwnedSnapshot()` into the
-kind-2 arm, and `GetOwnedSnapshot()` returns it for kind 2 as well, so that `m_KeptArgUnits` covers
-such an argument too; `Set` now gets only the item, and a cache root keeps no lasting link to the
-DataController that made it, so this needs one of the two. The first remedy is the one the handoff
-of 2026-06-29 named; where on a TreeItem the list lives, and who clears it, is not yet worked out.
+A kind-2 holder owned the cache root but not the units that a UnitCreator made for it and that hang
+in no tree, such as the values unit that the `cog_div` operator makes for the sub-items `RRC` and
+`LRC` of a `canyon` result (`geo/dll/src/Canyon.cpp`; the testcases `canyon_segment_rel` and
+`oper_canyon_equal_rc` read them). Only the list of kept units in the kind-1 `DcRef` of the
+producing DataController owned them, a meta-thread `DoInvalidate` of that DataController cleared the
+list, and `GetOwnedSnapshot()` returned nothing for kind 2. Of the two remedies, the one that the
+work log of 2026-06-29 (`doc/archive/stdptr-migration-handoff.md`) named was taken: the list moved
+to the cache root itself, as `TreeItem::m_KeptUnits`, a pointer to a vector that is allocated with
+the first unit and released after the body of `~TreeItem` has released the sub-items.
+`GetOwnedSnapshot()` returns the root for kind 2 as well, and `DcRef::NewResult` holds only the
+root, which retired the plan to split it into four arms to avoid the vector allocation. The other
+remedy, copying the producer's snapshot into the kind-2 arm, needed a link from a cache root to the
+DataController that made it, which does not exist. The cost is one pointer per TreeItem. No new
+ownership cycle comes with it: every unit that a root keeps was kept before by the DataController
+that made the result, and every other owner of the root owns that DataController through its
+arguments. A unit from the configuration can still be kept, as it could before; section 8 describes
+that cycle (#1441). The failure itself was not reproduced; no testcase can invalidate the producer
+while a sub-item holder is in use.
 
 ### 9.7 `UsingCache` and `AbstrStreamManager` (done 2026-12-19, 3cdb7a868)
 
