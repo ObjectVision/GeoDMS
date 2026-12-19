@@ -550,8 +550,8 @@ void DataView::SetCaretsVisible(bool visibility, HDC dc)
 	DBG_START("DataView", "SetCaretsVisible", MG_DEBUG_CARET);
 	DBG_TRACE(("Curr {}", m_State.Get(DVF_CaretsVisible)));
 	DBG_TRACE(("Req  {}", visibility));
-	DBG_TRACE(("HDC  {:x}", dc));
-	DBG_TRACE(("HWND {:x}", m_hWnd));
+	DBG_TRACE(("HDC  {}", dc));
+	DBG_TRACE(("HWND {}", m_hWnd));
 
 	if (m_State.Get(DVF_CaretsVisible) != visibility)
 	{

@@ -22,9 +22,9 @@
 
 
 template<typename ...Args>
-void MG_TRACE(CharPtr msg, Args&&... args)
+void MG_TRACE(mg_format_string<Args...> msg, Args&&... args)
 {
-	DBG_TraceStr(mgVFormat2string(msg, std::forward<Args>(args)...).c_str());
+	DBG_TraceStr(mgVFormat2string(msg.get(), std::forward<Args>(args)...).c_str());
 }
 
 #	define  DMS_START(cls, fnc, act) CDebugContextHandle debugContext(cls, fnc, act)
@@ -33,7 +33,7 @@ void MG_TRACE(CharPtr msg, Args&&... args)
 
 #if defined( MG_DEBUG )
 #	define  DBG_START(cls, fnc, act) DMS_START(cls, fnc, act)
-#	define  MGD_TRACE(s)             MG_TRACE(s)
+#	define  MGD_TRACE(s)             MG_TRACE s
 #	define  DBG_TRACE(s)             DMS_TRACE(s)
 #	define  DBG_TEST(name, cond)     DMS_TEST(name, cond) 
 #else

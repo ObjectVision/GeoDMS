@@ -103,7 +103,7 @@ CaretHider::CaretHider(DataView* view, HDC hdc)
 { 
 	DBG_START("CaretHider", "CONSTRUCTOR", MG_DEBUG_CARET);
 	DBG_TRACE(("WasVisible {}", m_WasVisible));
-	DBG_TRACE(("HDC        {:x}", hdc));
+	DBG_TRACE(("HDC        {}", hdc));
 
 	view->SetCaretsVisible(false, hdc); 
 }

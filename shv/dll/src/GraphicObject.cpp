@@ -229,7 +229,7 @@ void GraphicObject::OnVisibilityChanged()
 void GraphicObject::OnSizeChanged()
 {
 	DBG_START("GraphObject", "OnSizeChanged", MG_DEBUG_VIEWINVALIDATE);
-	DBG_TRACE(("{} {:x}: {:x}", GetDynamicClass()->GetName().c_str(), this, &*(GetOwner().lock())));
+	DBG_TRACE(("{} {}: {}", GetDynamicClass()->GetName().c_str(), this, &*(GetOwner().lock())));
 
 	assert(!m_State.HasInvalidationBlock());
 

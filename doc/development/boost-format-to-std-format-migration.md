@@ -1,13 +1,13 @@
 # Getting Boost.Format out of the universal prelude: migration analysis to std::format
 
-*Status (2026-10-06): stages 0, 1 and 3 are done: no `boost/format` include is left, `ser/format.h`
+*Status (2026-12-19): stages 0, 1, 2 and 3 are done: no `boost/format` include is left, `ser/format.h`
 became `utl/MgFormat.h`, and the sinks format through `std::vformat`. Stage 2, a
-`std::format_string` parameter that makes a mismatch a compile error, is under way (2026-12-18,
-INF-A03): the throw sinks and `reportF` take an `mg_format_string` since the commit "Throw and
-report sinks check their format at compile time (INF-A03)", which also checks that every argument
-is used, since `std::format_string` allows a surplus one; the string, buffer and system-error
-sinks followed in "String, buffer and system-error sinks check their format (INF-A03)", with
-`mg_runtime_format` as the way out for a format chosen at run time; `MG_TRACE` follows. Stage 4 (`std::ostrstream` in `FixedBufferFormat.h`) is open. Until stage 2, `tools/check-format-args.ps1`
+format parameter that makes a mismatch a compile error, was done on 2026-12-18 and 2026-12-19
+(INF-A03): every sink takes an `mg_format_string`, which also checks that every argument is used,
+since `std::format_string` allows a surplus one. The throw sinks and `reportF` got it in aa8e5dba3,
+the string, buffer and system-error sinks in af47c914f, with `mg_runtime_format` as the way out for
+a format chosen at run time, and `MG_TRACE`, and with it `DBG_TRACE` and `MGD_TRACE`, in the commit
+"Trace sinks check their format (INF-A03)". Stage 4 (`std::ostrstream` in `FixedBufferFormat.h`) is open. Until stage 2, `tools/check-format-args.ps1`
 (run by `batch/run_source_checks.bat`) checks every call with a literal format; its first run
 found eight calls that lost text, among them two `throwDmsErrF` calls written in the
 `(context, format, args...)` convention of `throwErrorF`, whose message was just the context.

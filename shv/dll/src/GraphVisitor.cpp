@@ -178,7 +178,7 @@ GraphVisitor::GraphVisitor(const GRect& clipDeviceRect, DPoint scaleFactors)
 GraphVisitState GraphVisitor::Visit(GraphicObject* obj)
 {
 	DBG_START(typeid(*this).name(), "Visit", MG_DEBUG_VIEWINVALIDATE);
-	DBG_TRACE(("{} {:x}: {:x}", obj->GetDynamicClass()->GetName().c_str(), obj, &*(obj->GetOwner().lock())));
+	DBG_TRACE(("{} {}: {}", obj->GetDynamicClass()->GetName().c_str(), obj, &*(obj->GetOwner().lock())));
 	DBG_TRACE(("Cliprect     : {}", AsString(m_ClipDeviceRect).c_str()));
 
 	assert(obj);
@@ -534,7 +534,7 @@ GraphDrawer::GraphDrawer(DrawContext* dc, const Region&  rgn, DataView* dv, GdMo
 GraphVisitState GraphDrawer::Visit(GraphicObject* go)
 {
 	DBG_START("GraphDrawer", "Visit", MG_DEBUG_VIEWINVALIDATE);
-	DBG_TRACE(("{} {:x}: {:x}", go->GetDynamicClass()->GetName().c_str(), go, &*(go->GetOwner().lock())));
+	DBG_TRACE(("{} {}: {}", go->GetDynamicClass()->GetName().c_str(), go, &*(go->GetOwner().lock())));
 	DBG_TRACE(("ClipRect     : {}", AsString(m_ClipDeviceRect).c_str()));
 
 	bool suspendible = IsSuspendible();

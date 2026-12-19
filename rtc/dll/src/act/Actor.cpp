@@ -1187,7 +1187,7 @@ void Actor::IncInterestCount() const // NO UpdateMetaInfo, Just work on existing
 
 #if defined(MG_DEBUG_INTERESTSOURCE_LOGGING)
     DBG_START("IncInterestCount", "Actor", MG_DEBUG_INTERESTSOURCE_VALUE);
-    DBG_TRACE(("Ptr {:x} Inc {} HasSuppl {}", this, GetInterestCount(), DoesHaveSupplInterest()));
+    DBG_TRACE(("Ptr {} Inc {} HasSuppl {}", this, GetInterestCount(), DoesHaveSupplInterest()));
     dbg_assert(!sd_DecInterestCount);
 #endif
 
@@ -1293,7 +1293,7 @@ garbage_can Actor::DecInterestCount() const noexcept // nothrow, JUST LIKE destr
 
 #if defined(MG_DEBUG_INTERESTSOURCE_LOGGING)
     DBG_START("DecInterestCount", "Actor", MG_DEBUG_INTERESTSOURCE_VALUE);
-    DBG_TRACE(("Ptr {:x} Dec {} HasSuppl {}", this, GetInterestCount(), DoesHaveSupplInterest()));
+    DBG_TRACE(("Ptr {} Dec {} HasSuppl {}", this, GetInterestCount(), DoesHaveSupplInterest()));
 #endif
 
     garbage_can garbage;

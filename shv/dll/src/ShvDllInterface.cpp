@@ -192,8 +192,8 @@ MsgResult DMS_CONV SHV_DataView_DispatchMessage(DataView* dv, HWND hWnd, UINT ms
 		DBG_TRACE(("msg = {:x}",  msg));
 		DBG_TRACE(("WP  = {:x}",  wParam));
 		DBG_TRACE(("LP  = {:x}",  lParam));
-		DBG_TRACE(("dv  = {:x}",  dv));
-		DBG_TRACE(("hWnd= {:x}",  hWnd));
+		DBG_TRACE(("dv  = {}",  dv));
+		DBG_TRACE(("hWnd= {}",  hWnd));
 
 		assert(hWnd != 0);
 
