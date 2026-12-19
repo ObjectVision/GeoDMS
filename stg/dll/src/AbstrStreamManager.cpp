@@ -136,7 +136,8 @@ bool AbstrStreamManager::WriteUnitRange(StorageMetaInfoPtr&& smi)
 	if (!f)
 		return false; // or throw since there seems to be a problem and not a suspension
 
-	SharedTreeItem uti = storageHandle.MetaInfo()->CurrRI()->GetCurrRangeItem(); // TODO ownership: was raw const TreeItem*; held as shared to outlive the temporary across uses below
+	SharedTreeItem uti = storageHandle.MetaInfo()->CurrRI()->GetCurrRangeItem(); // owned for the uses below; GetCurrRangeItem() can return an empty pointer
+	MG_CHECK(uti); // not a dms_assert: in Release that is an assumption, and an empty uti below would be undefined behaviour
 	dms_assert(uti->GetInterestCount());
 	dms_assert(IsCalculatingOrReady(uti.get()));
 	ItemReadLock lock(uti.get()); // or return false when Wait is requested.

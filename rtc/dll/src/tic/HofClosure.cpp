@@ -371,7 +371,8 @@ StaticTokenID t_Dot(".");
 					errorHolder->ThrowFail(dc.get());
 				throwErrorF("ExprParser", "{}: the domain cannot be calculated", foldSig);
 			}
-			auto domainUnit = AsUnit(fd->GetOld());
+			auto domainItem = fd->GetCurr(); // owning snapshot: the result arm can be weak
+			auto domainUnit = AsUnit(domainItem.get());
 			auto vc = domainUnit->GetValueType();
 			if (domainUnit->GetNrDimensions() != 1 || !vc->IsIntegral())
 				throwErrorF("ExprParser", "{}: the domain must be a unit of integers, whose elements can be counted; it has values of type {}"
@@ -430,7 +431,8 @@ StaticTokenID t_Dot(".");
 					errorHolder->ThrowFail(dc.get());
 				throwErrorF("ExprParser", "{}: {} cannot be calculated", sig, what);
 			}
-			auto resAdi = AsDataItem(fd->GetOld());
+			auto resItem = fd->GetCurr(); // owning snapshot: the result arm can be weak, and the lock can calculate
+			auto resAdi = AsDataItem(resItem.get());
 			PreparedDataReadLock lock(resAdi, "hof::fold_c");
 			return resAdi->GetRefObj()->GetValueAsFloat64(0);
 		}

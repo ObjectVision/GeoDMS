@@ -1104,7 +1104,7 @@ static ActorVisitState TreeItem_ValidateFoldedBodyChecks(const TreeItem* self)
 				self->Fail(condDC.get());
 				return AVS_Ready;
 			}
-			SharedDataItem condResult = make_shared_tree(AsDynamicDataItem(condDC->GetOld()), existing_obj{});
+			SharedDataItem condResult = std::dynamic_pointer_cast<const AbstrDataItem>(condDC->GetCurr());
 			if (condResult)
 			{
 				std::shared_ptr<const TreeItem> adiCondResult = condResult->GetCurrUltimateItem();
@@ -1226,7 +1226,7 @@ static ActorVisitState TreeItem_ValidateIntegrity(const TreeItem* self)
 				return AVS_Ready;
 			}
 
-			SharedDataItem iCheckerResult = make_shared_tree(AsDynamicDataItem(iCheckerDC->GetOld()), existing_obj{});
+			SharedDataItem iCheckerResult = std::dynamic_pointer_cast<const AbstrDataItem>(iCheckerDC->GetCurr());
 			if (iCheckerResult)
 			{
 				assert(iCheckerResult->GetInterestCount());

@@ -1013,11 +1013,11 @@ static SharedTreeItem GetFencedErrorSource(const TreeItem* cacheItem)
 
 SharedTreeItem DataController_GetErrorSource(const DataController* dc, UInt32 searchLevel, bool mustVisitSubTree)
 {
-	auto ti = dc->GetOld();
+	auto ti = dc->GetCurr(); // owning snapshot: the result arm can be weak
 	if (ti && !ti->IsCacheItem())
 	{
 		if (ti->WasFailed())
-			return make_shared_tree(ti, existing_obj{});
+			return ti;
 		if (mustVisitSubTree)
 		{
 			TreeItemSet visitedSet;
@@ -1034,7 +1034,7 @@ SharedTreeItem DataController_GetErrorSource(const DataController* dc, UInt32 se
 					return true;
 				}
 			);
-			TreeItem_VisitConstVisibleSubTree(ti, std::move(visitor), visitedSet);
+			TreeItem_VisitConstVisibleSubTree(ti.get(), std::move(visitor), visitedSet);
 			if (foundErrorSource)
 				return foundErrorSource;
 		}
@@ -1042,7 +1042,7 @@ SharedTreeItem DataController_GetErrorSource(const DataController* dc, UInt32 se
 	else if (ti && ti->WasFailed())
 	{
 		// Failed cache item: follow SupplCache to find original source through FenceContainer
-		auto fencedSrc = GetFencedErrorSource(ti);
+		auto fencedSrc = GetFencedErrorSource(ti.get());
 		if (fencedSrc)
 			return fencedSrc;
 	}
@@ -1072,10 +1072,10 @@ SharedTreeItem DataController_GetErrorSource(const DataController* dc, UInt32 se
 			// there, as the calculation does (FuncDC in MoreDataControllers.cpp), and stop when it is not: a diagnosis
 			// calculates nothing. This line used to call CalcCertainResult on dc, the failed function itself, which
 			// recalculated it and read its result, a container for for_each, as the string argument (TIC-A28).
-			auto firstArg = args->m_DC->GetOld();
-			if (!firstArg || !IsDataItem(firstArg) || firstArg->WasFailed(FailType::Data) || !IsDataReady(firstArg->GetCurrUltimateItem().get()))
+			auto firstArg = args->m_DC->GetCurr(); // owning snapshot: the result arm can be weak
+			if (!firstArg || !IsDataItem(firstArg.get()) || firstArg->WasFailed(FailType::Data) || !IsDataReady(firstArg->GetCurrUltimateItem().get()))
 				return {};
-			firstArgValue = const_array_cast<SharedStr>(DataReadLock(AsDataItem(firstArg)))->GetIndexedValue(0);
+			firstArgValue = const_array_cast<SharedStr>(DataReadLock(AsDataItem(firstArg.get())))->GetIndexedValue(0);
 		}
 
 		args = args->m_Next.get();

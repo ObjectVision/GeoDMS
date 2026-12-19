@@ -1042,7 +1042,7 @@ void TRecordSet::Init() // keep statement handle?
 
 TRecordSet::~TRecordSet()							
 {	
-	dms_assert(!GetRefCount()); // Only Release can destroy
+	dms_assert(!IsOwned()); // Only Release can destroy; GetRefCount would fail on the dangling marker that DecRef left in Debug
 	if (DatabasePtr() != nullptr) 
 	{
 		if (IsLocked())

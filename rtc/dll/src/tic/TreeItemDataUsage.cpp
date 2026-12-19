@@ -201,11 +201,12 @@ static how_to_proceed PrepareDataCalc(std::shared_ptr<const TreeItem> self, cons
 	}
 	dms_assert(!SuspendTrigger::DidSuspend()); // Postcondition when CreateResultingTreeItem returns a result
 
-	if (dc && dc->GetOld() != self.get() && !dc->GetOld()->IsCacheItem()) // could be config item that can be read from external source
+	// one owning snapshot: the result arm can be weak, and an expired one is skipped instead of dereferenced
+	if (auto old = dc ? dc->GetCurr() : SharedTreeItem(); old && old.get() != self.get() && !old->IsCacheItem()) // could be config item that can be read from external source
 	{
-		bool res = dc->GetOld()->PrepareDataUsageImpl(drlFlags);
-		if (dc->GetOld()->IsFailed())
-			self->Fail(dc->GetOld());
+		bool res = old->PrepareDataUsageImpl(drlFlags);
+		if (old->IsFailed())
+			self->Fail(old.get());
 
 		if (!res)
 			return how_to_proceed::suspended_or_failed;

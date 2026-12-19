@@ -697,7 +697,7 @@ auto DataController::CallCalcResult(std::shared_ptr<Explain::Context> context) c
 	MakeResult();
 	assert(!SuspendTrigger::DidSuspend());
 
-	auto resultItem = this->GetOld();
+	auto resultItem = this->GetCurr(); // owning snapshot: keeps the item and its mc_DC alive through the nested call
 	if (resultItem && resultItem->mc_DC)
 	{
 		resultHolder = resultItem->mc_DC->CallCalcResult(context);

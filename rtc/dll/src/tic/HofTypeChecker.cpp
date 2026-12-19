@@ -481,7 +481,8 @@ namespace hof {
 			FutureData fd = dc->CalcCertainResult();
 			if (!fd || fd->WasFailed())
 				return std::nullopt;
-			auto adi = AsDataItem(fd->GetOld());
+			auto fdItem = fd->GetCurr(); // owning snapshot: the result arm can be weak
+			auto adi = AsDataItem(fdItem.get());
 			if (!adi || !adi->HasVoidDomainGuarantee()
 				|| adi->GetAbstrValuesUnit()->GetValueType()->GetValueClassID() != ValueClassID::VT_SharedStr)
 				return std::nullopt;
@@ -531,7 +532,8 @@ namespace hof {
 			FutureData fd = dc->CalcCertainResult();
 			if (!fd || fd->WasFailed())
 				return std::nullopt;
-			auto adi = AsDataItem(fd->GetOld());
+			auto fdItem = fd->GetCurr(); // owning snapshot: the result arm can be weak
+			auto adi = AsDataItem(fdItem.get());
 			if (!adi || adi->GetAbstrValuesUnit()->GetValueType()->GetValueClassID() != ValueClassID::VT_SharedStr)
 				return std::nullopt;
 			DataReadLock lock(adi);

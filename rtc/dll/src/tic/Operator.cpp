@@ -231,9 +231,12 @@ TIC_CALL auto Operator::EstimatePerformance(TreeItemDualRef& resultHolder, const
 	// Never GetNew() here: it MG_CHECKs !IsOld(), so it throws for every operator whose result is an
 	// EXISTING item (oper_policy::existing -- subitem and friends), which silently cost those their
 	// whole estimate. GetCurrUlt() is also the item RunOperator measures, so estimate and actual agree.
-	auto resultItem = resultHolder.GetCurrUlt();
-	if (!resultItem)
-		resultItem = resultHolder.GetOld();
+	// One owning snapshot, held for the whole estimate: the result arm can be weak.
+	auto curr = resultHolder.GetCurr();
+	SharedTreeItem ult = curr ? curr->GetCurrUltimateItem() : SharedTreeItem();
+	if (!ult)
+		ult = curr;
+	const TreeItem* resultItem = ult.get();
 	if (!resultItem || !IsDataItem(resultItem))
 	{
 		result.regime = materialization::meta;

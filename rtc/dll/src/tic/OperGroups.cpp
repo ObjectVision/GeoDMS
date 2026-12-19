@@ -523,8 +523,7 @@ ConstUnitRef AbstrOperGroup::CreateValuesUnit(const ArgSeqType& dataArgs) const
 
 	oper->CreateResultCaller(*resultRef, unitSeq, LispPtr());
 
-	dms_assert(resultRef->GetOld());
-	ConstUnitRef u = make_shared_tree(debug_cast<const AbstrUnit*>(resultRef->GetOld()), existing_obj{});
+	ConstUnitRef u = debug_pointer_cast<const AbstrUnit>(resultRef->GetCurr());
 	dms_assert(u);
 	return u;
 }

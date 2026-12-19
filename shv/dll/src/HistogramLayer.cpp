@@ -88,7 +88,6 @@ void HistogramLayer::DoInvalidate() const
 {
 	base_type::DoInvalidate();
 	m_BinsReady = false;
-	m_ValueGetter = nullptr;
 	const_cast<HistogramLayer*>(this)->InvalidateDraw();
 }
 
@@ -201,7 +200,6 @@ void HistogramLayer::DoUpdateView()
 		for (SizeT k = 0; k != nrBins; ++k)
 			m_Colors[k] = paletteGetter->GetColorValue(k);
 
-	m_ValueGetter = vg;
 	m_BinsReady = true;
 
 	SizeT maxCount = 1;
@@ -257,8 +255,10 @@ bool HistogramLayer::Draw(GraphDrawer& d) const
 
 	SizeT focusBin = UNDEFINED_VALUE(SizeT);
 	SizeT focusElem = GetFocusElemIndex();
-	if (IsDefined(focusElem) && m_ValueGetter && focusElem < m_ValueGetter->GetCount())
-		focusBin = m_ValueGetter->GetClassIndex(focusElem);
+	if (IsDefined(focusElem))
+		if (auto theme = GetActiveTheme())
+			if (auto vg = theme->GetValueGetter(); vg && focusElem < vg->GetCount()) // asked here, not kept: the Theme can replace its getter at any GetValueGetter call
+				focusBin = vg->GetClassIndex(focusElem);
 
 	auto barDeviceRect = [&w2d](CrdRect barRect) -> GRect
 	{
@@ -302,7 +302,10 @@ void HistogramLayer::SelectBins(const std::vector<bool>& pickedBins, EventID eve
 {
 	if (!m_BinsReady)
 		return;
-	auto vg = m_ValueGetter;
+	auto theme = GetActiveTheme();
+	if (!theme)
+		return;
+	auto vg = theme->GetValueGetter(); // asked here, not kept: the Theme can replace its getter at any GetValueGetter call
 	if (!vg)
 		return;
 

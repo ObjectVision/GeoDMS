@@ -153,7 +153,7 @@ void OperatorContextHandle::GenerateDescription()
 
 	for (auto argi = m_FuncDC->GetArgList(); argi; argi = argi->m_Next.get())
 	{
-		auto arg = argi->m_DC->GetOld();
+		auto arg = argi->m_DC->GetCurr(); // owning snapshot: the result arm can be weak
 		msg += mySSPrintF(
 			"arg{}: {} of type {}\n",
 			++c,
@@ -1081,7 +1081,7 @@ OperationContext::OperationContext(const FuncDC* self)
 {
 	assert(m_PhaseNumber);
 
-	m_Result = make_shared_tree(self->GetOld(), existing_obj{});
+	m_Result = self->GetCurr();
 	m_ResultInterest = m_Result;
 	reserveReleaseRoomForHolders();
 
@@ -1258,7 +1258,7 @@ task_status OperationContext::Schedule(TreeItem* item, const FutureSuppliers& al
 	if (item)
 		m_Result = make_shared_tree(item, existing_obj{});
 	else
-		m_Result = make_shared_tree(m_FuncDC->GetOld(), existing_obj{});
+		m_Result = m_FuncDC->GetCurr();
 	m_ResultInterest = m_Result;
 	MG_CHECK(m_Result); // a null result (expired weak DcRef arm) must fail the schedule, not crash a worker later
 	assert(m_Result->HasInterest());
@@ -3430,7 +3430,10 @@ void OperationContext::RunOperator(ArgRefs argRefs, std::vector<ItemReadLock> re
 			if (measure)
 			{
 				auto elapsedMSec = timer.ElapsedMSec();
-				auto resultItem = resultHolder.GetCurrUlt();
+				// hold the result and its ultimate item across the report: the result arm can be weak
+				auto curr = resultHolder.GetCurr();
+				auto ult = curr ? curr->GetCurrUltimateItem() : SharedTreeItem();
+				const TreeItem* resultItem = ult.get();
 				// op->GetGroup(), NOT GetOperGroup(): CalcResult may complete the operation and clear
 				// m_FuncDC (see ScheduleCalcResult's "RunImpl() may destroy this" note), and
 				// GetOperGroup() derefs that member -- which turned a SUCCESSFUL calculation into a
@@ -3451,11 +3454,18 @@ void OperationContext::RunOperator(ArgRefs argRefs, std::vector<ItemReadLock> re
 
 			assert(resultHolder || IsCanceled());
 			assert(actualResult || SuspendTrigger::DidSuspend());
-			assert(!IsDataItem(resultHolder.GetCurrUlt()) || AsDataItem(resultHolder.GetCurrUlt())->m_DataObject
-				|| !actualResult
-				|| CheckCalculatingOrReady(resultHolder.GetCurrUlt())
-				|| resultHolder->WasFailed(FailType::Data)
-			);
+#if defined(MG_DEBUG)
+			{
+				// one owning snapshot of the ultimate result for the three reads below
+				auto curr = resultHolder.GetCurr();
+				auto ult = curr ? curr->GetCurrUltimateItem() : SharedTreeItem();
+				assert(!IsDataItem(ult.get()) || AsDataItem(ult.get())->m_DataObject
+					|| !actualResult
+					|| CheckCalculatingOrReady(ult.get())
+					|| resultHolder->WasFailed(FailType::Data)
+				);
+			}
+#endif
 			for (const auto& argRef : argRefs)
 			{
 				auto item = GetItem(argRef);

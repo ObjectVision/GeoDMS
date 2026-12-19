@@ -63,7 +63,6 @@ private:
 	mutable std::vector<Float64>  m_BinBounds; // ascending, size NrBins()+1
 	mutable std::vector<SizeT>    m_Counts, m_SelCounts;
 	mutable std::vector<DmsColor> m_Colors;
-	mutable ObserverPtr<const AbstrThemeValueGetter> m_ValueGetter; // owned by the active Theme; reset on DoInvalidate
 	mutable bool m_BinsReady = false;
 	bool m_ZoomedOnce = false;
 

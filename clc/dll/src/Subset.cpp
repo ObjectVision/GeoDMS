@@ -1050,8 +1050,9 @@ struct CollectWithAttrOperator : public BinaryOperator
 
 		std::vector<collect_target> candidates;
 		std::set<const TreeItem*> visitedScopes;
-		context_dependency_search dependencySearch(resultHolder.GetOld());
-		EnumCollectCandidates(og, attrContainer, resultHolder.GetOld(), scope, SharedStr(), 0, candidates, visitedScopes, dependencySearch);
+		auto resultItem = resultHolder.GetCurr(); // owning snapshot: outlives dependencySearch, which keeps it raw
+		context_dependency_search dependencySearch(resultItem.get());
+		EnumCollectCandidates(og, attrContainer, resultItem.get(), scope, SharedStr(), 0, candidates, visitedScopes, dependencySearch);
 
 		for (const auto& target : candidates)
 		{

@@ -473,7 +473,7 @@ void UsingCache::UpdateCache() const
 	// computing some item), so this is a no-op; it matters only when a UsingCache is
 	// built COLD -- e.g. the definition-time @checkfunctions audit runs the checker before
 	// the configuration is otherwise resolved.
-	for (SharedTreeItem warmRef = make_shared_tree(m_Context, existing_obj{}); warmRef; warmRef = warmRef->GetReferredItem())
+	for (SharedTreeItem warmRef = m_Context->GetReferredItem(); warmRef; warmRef = warmRef->GetReferredItem()) // m_Context itself was updated above
 		warmRef->UpdateMetaInfo();
 
 	MG_LOCKER_NO_UPDATEMETAINFO
@@ -488,7 +488,9 @@ void UsingCache::UpdateCache() const
 	// Finish the context's complete referred-item chain before merging any Using
 	// namespace (including the context parent). A referred item's own parent/usings
 	// are deliberately not followed: parent.ref is visible, ref.parent is not.
-	SharedTreeItem refItem = make_shared_tree(m_Context, existing_obj{}); // TODO ownership: was raw const TreeItem*; held as shared so the GetReferredItem() chain outlives each loop iteration
+	// m_Context outlives this cache (UsingCache.h); each referred item is owned by refOwner while it is merged.
+	const TreeItem* refItem = m_Context;
+	SharedTreeItem  refOwner;
 	while (true) {
 		assert(refItem->m_State.GetProgress() >= ProgressState::MetaInfo || (refItem->m_State.GetFailType() != FailType::None));
 
@@ -504,7 +506,8 @@ void UsingCache::UpdateCache() const
 		std::sort(tmpSubItems.begin(), tmpSubItems.end(), CompareLtWeakItemId());
 		MG_DEBUGCODE(dms_assert(TestOrder(tmpSubItems.begin(), tmpSubItems.end())); )
 		tmpNameSpace = MergeArrays(tmpNameSpace, tmpSubItems);
-		refItem = refItem->GetReferredItem();
+		refOwner = refItem->GetReferredItem();
+		refItem = refOwner.get();
 		if (!refItem)
 			break;
 	}

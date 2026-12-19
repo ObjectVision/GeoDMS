@@ -578,12 +578,12 @@ BestItemRef AbstrCalculator::GetErrorSource(const TreeItem* context, WeakStr exp
 			if (res->WasFailed())
 				return calculator->FindErrorneousItem();
 
-			auto resItem = res->GetOld();
+			auto resItem = res->GetCurr(); // owning snapshot: the result arm can be weak
 
 			irc.Add(res.get_ptr());
-			irc.Add(resItem);
+			irc.Add(resItem.get());
 
-			const AbstrDataItem* resDataItem = AsDataItem(resItem);
+			const AbstrDataItem* resDataItem = AsDataItem(resItem.get());
 			assert(resDataItem);
 
 			if (WasInFailed(resDataItem))
@@ -668,12 +668,12 @@ SharedStr AbstrCalculator::EvaluateExpr(const TreeItem* context, CharPtrRange ex
 		if (res->WasFailed()) // covers MetaInfo, Data, and Validate failures
 			res->ThrowFail();
 
-		auto resItem = res->GetOld();
+		auto resItem = res->GetCurr(); // owning snapshot: the result arm can be weak
 
 		irc.Add(res.get_ptr());
-		irc.Add(resItem);
+		irc.Add(resItem.get());
 
-		const AbstrDataItem* resDataItem = AsDataItem(resItem);
+		const AbstrDataItem* resDataItem = AsDataItem(resItem.get());
 		assert(resDataItem);
 		if (!resDataItem->WasFailed(FailType::Data))
 			resultStr = GetTheValue<SharedStr>(resDataItem);
@@ -791,8 +791,9 @@ ActorVisitState AbstrCalculator::VisitImplSuppl(SupplierVisitFlag svf, const Act
 		KeepDataOfDirectlyReferredItems(calculator.get());
 
 		auto res = CalledCalcHandle(calculator.get(), DataArray<SharedStr>::GetStaticClass());
+		auto resItem = res->GetCurr(); // owning snapshot: the result arm can be weak
 		irc.Add(res.get_ptr());
-		irc.Add(res->GetOld());
+		irc.Add(resItem.get());
 
 		if (calculator->VisitSuppliers(svf, visitor) == AVS_SuspendedOrFailed)
 			return AVS_SuspendedOrFailed;
@@ -801,7 +802,7 @@ ActorVisitState AbstrCalculator::VisitImplSuppl(SupplierVisitFlag svf, const Act
 		if (res->WasFailed())
 			break; // referenced item missing or data failure: can't evaluate further indirections
 
-		const AbstrDataItem* resDataItem = AsDataItem(res->GetOld());
+		const AbstrDataItem* resDataItem = AsDataItem(resItem.get());
 		assert(resDataItem);
 
 		if (!--nrEvals)

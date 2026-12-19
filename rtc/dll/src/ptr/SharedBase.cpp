@@ -18,16 +18,13 @@
 #include "act/Actor.h"
 #include "act/ActorEnums.h"
 
-// MG_DEBUG_REFCOUNT's dangling-object detector (Abandon() stamps a freed-refcount marker when the
-// intrusive count hits 0) is incompatible with the std::shared_ptr migration: TreeItems' intrusive
-// count now legitimately cycles through 0 (a refcount-0 std-managed item is alive, not dangling, and
-// its intrusive Release() is a no-op), so the marker would be set on a LIVE object and break the next
-// intrusive borrow. Disabled for now; the std control block is the authoritative lifetime owner.
-//#if defined(MG_DEBUG)
-//#define MG_DEBUG_REFCOUNT
-//#else
-//#define MG_DEBUG_REFCOUNT
-//#endif
+// MG_DEBUG_REFCOUNT: Abandon() stamps a marker in the count of an object whose count reached 0, so that
+// a later IncRef, GetRefCount or Release on it fails. It was off while TreeItems were managed by both
+// std::shared_ptr and this count, whose count could then be 0 while they lived; no class is managed by
+// both any more (doc/development/ownership.md, section 5).
+#if defined(MG_DEBUG)
+#define MG_DEBUG_REFCOUNT
+#endif
 
 #if defined(MG_DEBUG_REFCOUNT)
 	static const SharedBase::ref_count_t dangling_object_indicator = -1;
@@ -35,10 +32,7 @@
 
 SharedBase::~SharedBase()
 {
-	// (was assert(!IsOwned()): std::shared_ptr-managed objects (TreeItems) are deleted by the std control
-	// block, at which point the intrusive refcount may still be >0 from non-owning intrusive borrows that
-	// outlive the std owner. Intrusive Release() is a no-op for such objects, so this is not a leak; the
-	// intrusive count no longer governs lifetime. For genuinely intrusively-owned objects the count is 0 here.)
+	assert(!IsOwned()); // an object is destroyed only after its last owner let go
 }
 
 auto SharedBase::GetRefCount() const noexcept -> ref_count_t

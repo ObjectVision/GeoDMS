@@ -10,6 +10,7 @@
 #if !defined(__TIC_USINGCACHE_H)
 #define __TIC_USINGCACHE_H 1
 
+#include "ptr/ObserverPtr.h"
 #include "TreeItemSet.h"
 
 struct UsingCache
@@ -91,13 +92,13 @@ private:
 	mutable CacheStateType               md_PrevState = CacheStateType::UNDEFINED;
 #endif
 
-	const TreeItem*                      m_Context;
+	ObserverPtr<const TreeItem>          m_Context; // the item that owns this cache (TreeItem::m_UsingCache); ~TreeItem destroys the cache before anything else, so the cache never outlives it. A std::weak_ptr would already have expired in ~UsingCache, which still needs m_Context, and would cost a lock() per lookup.
 
 	mutable std::vector<TokenID>         m_UsingUrls;
 	mutable TreeItemCPtrArray            m_Usings; // non-owning: the tree owns these namespaces (parent-owns-child). An owning ref here forms a retain cycle up to the config root (teardown leak). The m_Incoming back-link keeps it consistent: a namespace detaches itself from its incomings on destruction.
 	mutable std::vector<TokenID>         m_UsingSpellings; // #1377: parallel to m_Usings, the url that resolved to each entry, or an empty TokenID for an entry that no url produced
 	mutable TreeItemCPtrArray            m_SortedItemCache;
-	mutable std::vector<UsingCache*>     m_Incoming;
+	mutable std::vector<UsingCache*>     m_Incoming; // non-owning back-links: the caches that have m_Context in their m_Usings. AddIncoming, DelIncoming and ~UsingCache keep both sides symmetric, and since ~TreeItem destroys its cache first, no dead cache stays listed here.
 
 #if defined(MG_DEBUG_DATA)
 	SizeT md_SeqNr;
