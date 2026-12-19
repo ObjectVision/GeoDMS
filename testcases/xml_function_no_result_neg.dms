@@ -1,0 +1,14 @@
+// EXPECT-FAILURE: this function has no such body item
+// #1434: a FunctionSpec without 'result=' and without 'variantset' designates the body item named
+// 'result', as a function declaration in the DMS notation without ':=' does. The function in the
+// fragment has an empty FunctionSpec, written self-closing, and no body item at all, so reading it
+// fails. It used to be read without a word and to fail only when it was called, with "designated
+// result '' not found", while its DMS dump, 'function f() -> container;', did not reload.
+container xml_function_no_result_neg
+{
+	container xmlpart { #include <../data/xml_function_no_result.xml> }
+	container checks
+	{
+		parameter<uint32> r := xmlpart/xfn/f(), IntegrityCheck = "r == 7";
+	}
+}

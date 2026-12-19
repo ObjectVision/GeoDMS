@@ -33,6 +33,7 @@
 
 #include <algorithm>
 #include <bitset>
+#include <cctype>
 #include <tuple>
 #include <vector>
 
@@ -657,6 +658,49 @@ TokenID TreeItem_GetFunctionResultName(const TreeItem* functionItem)
 	return specPtr ? specPtr->resultName : TokenID::GetEmptyID();
 }
 
+TIC_CALL const TreeItem* TreeItem_FindDesignatedBodyItem(const TreeItem* functionItem, UInt32 nrParams, CharPtr nameBegin, CharPtr nameEnd, bool* ambiguous)
+{
+	assert(functionItem);
+	assert(ambiguous);
+	*ambiguous = false;
+
+	// raw child access: both readers call this while the tree is still being built
+	const TreeItem* firstBodyItem = functionItem->_GetFirstSubItem();
+	for (UInt32 k = nrParams; k && firstBodyItem; --k)
+		firstBodyItem = firstBodyItem->GetNextItem();
+
+	TokenID nameID = GetTokenID_mt(nameBegin, nameEnd);
+	for (const TreeItem* sub = firstBodyItem; sub; sub = sub->GetNextItem())
+		if (sub->GetNameID() == nameID)
+			return sub;
+
+	// ':= Result' designates a body item named 'result'
+	auto equalsIgnoringCase = [](CharPtr a, CharPtr aEnd, CharPtr b, CharPtr bEnd)
+	{
+		if (aEnd - a != bEnd - b)
+			return false;
+		for (; a != aEnd; ++a, ++b)
+			if (std::tolower((unsigned char)*a) != std::tolower((unsigned char)*b))
+				return false;
+		return true;
+	};
+	const TreeItem* uniqueMatch = nullptr;
+	for (const TreeItem* sub = firstBodyItem; sub; sub = sub->GetNextItem())
+	{
+		SharedStr subName = SharedStr(sub->GetNameID());
+		if (equalsIgnoringCase(subName.begin(), subName.send(), nameBegin, nameEnd))
+		{
+			if (uniqueMatch)
+			{
+				*ambiguous = true;
+				return nullptr;
+			}
+			uniqueMatch = sub;
+		}
+	}
+	return uniqueMatch;
+}
+
 TIC_CALL void TreeItem_MakeStrictScope(TreeItem* functionItem)
 {
 	assert(functionItem && functionItem->IsFunctionItem());
@@ -913,6 +957,25 @@ TIC_CALL void TreeItem_SetFunctionSpecFromStr(TreeItem* functionItem, CharPtr sp
 		}
 		else
 			functionItem->throwItemErrorF("FunctionSpec: unknown field '{}'", keyStr);
+	}
+
+	// #1434: without a 'result=' field the body item named 'result' is the result, as it is for a
+	// declaration in the DMS notation without ':=' (ConfigProd::OnFunctionDeclEnd). The XML writer
+	// writes 'result=' for every function that has a result, so this is for XML written by hand or by
+	// another program, and for the 'params=0' that the writer gives a function item without a spec of
+	// its own. A variant set has no result of its own. Without such a body item the function used to
+	// be read without a result and failed only when it was called, with "designated result '' not found".
+	if (!resultName && !variantSet)
+	{
+		static constexpr char defaultResultName[] = "result";
+		bool ambiguous = false;
+		auto designated = TreeItem_FindDesignatedBodyItem(functionItem, nrParams
+			, defaultResultName, defaultResultName + sizeof(defaultResultName) - 1, &ambiguous);
+		if (ambiguous)
+			functionItem->throwItemError("FunctionSpec: without a 'result=' field the body item named 'result' is the result, and more than one body item has that name when case is ignored");
+		if (!designated)
+			functionItem->throwItemError("FunctionSpec: without a 'result=' field the body item named 'result' is the result, and this function has no such body item");
+		resultName = designated->GetNameID();
 	}
 
 	// the order of ConfigProd::OnFunctionDeclEnd: the spec first, because SetFunctionSpec replaces

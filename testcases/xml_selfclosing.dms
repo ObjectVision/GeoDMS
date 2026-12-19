@@ -2,9 +2,10 @@
 // '<Descr></Descr>'. The reader took the text of such an element as &*begin() of an empty vector: a Debug
 // build stopped on the iterator check (exit 3), and a Release build read '<Descr/>' as a null Descr instead
 // of an empty one. The XML writer never writes an empty element, so only XML written by hand or by another
-// program has them. '<FunctionSpec/>' and '<DataBlock/>' went through the same code and are left out here:
-// empty, they make a function without a result and a parameter without values, which the DMS writer does
-// not write back in a form that reloads, for the paired empty form as well.
+// program has them. '<FunctionSpec/>' and '<DataBlock/>' go through the same code and are tested elsewhere:
+// empty, they make a function whose result is its body item 'result' (xml_function_implicit_result) or,
+// without one, a reading error (xml_function_no_result_neg), and a parameter without a value array, which
+// is a reading error as well (xml_datablock_empty_neg, #1434).
 container xml_selfclosing
 {
 	container xmlpart { #include <../data/xml_selfclosing.xml> }

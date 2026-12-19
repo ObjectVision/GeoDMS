@@ -30,6 +30,12 @@
 TIC_CALL void    TreeItem_SetFunctionSpec(const TreeItem* functionItem, UInt32 nrParams, TokenID resultName);
 TIC_CALL UInt32  TreeItem_GetFunctionParamCount(const TreeItem* functionItem);
 TokenID TreeItem_GetFunctionResultName(const TreeItem* functionItem);
+// #1434: the body item that the name [nameBegin, nameEnd) designates as the result of a function, by
+// the one rule that both configuration readers apply: the body item with that name or, when there is
+// none, the one body item whose name equals it when case is ignored. The first nrParams sub-items are
+// the parameters and are never designated. Returns null when no body item matches; *ambiguous is then
+// set when more than one body item matches with case ignored.
+TIC_CALL const TreeItem* TreeItem_FindDesignatedBodyItem(const TreeItem* functionItem, UInt32 nrParams, CharPtr nameBegin, CharPtr nameEnd, bool* ambiguous);
 TIC_CALL void    TreeItem_AddFunctionParamSignature(const TreeItem* functionItem, UInt32 paramIndex, const TreeItem* signatureExemplar, std::vector<TokenID> typeArgs = {}, TokenID sourceName = TokenID());
 // #1252: the signature reference AS THE SOURCE WROTE IT ('f: unary_fn'), for a source-faithful
 // config dump; a resolve-then-GetScriptName rendering yields '../unary_fn', which the config

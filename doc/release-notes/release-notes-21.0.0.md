@@ -40,6 +40,10 @@ A pre-release is not published on PyPI; install a wheel from the assets with `pi
   - A direct call is also refused when the check of a body item is an indirect expression (a leading `=`).
   - The names in the check of a body item are resolved when the function is defined, so a misspelled name fails the definition.
 
+## Configurations in the XML notation
+
+- A `FunctionSpec` without `result=` and without `variantset` designates the body item named `result`, as a function definition without `:=` does in the DMS notation. A function that has no such body item, and a `DataBlock` element without text, are errors when the XML is read, reported with the file, line and column. Before, the item failed only when it was used (#1434, [XML configuration syntax](https://github.com/ObjectVision/GeoDMS/wiki/XML-configuration-syntax)).
+
 ## Stability and memory
 
 - When an allocation is refused at the commit limit while a calculation ends or starts, GeoDMS reports the failure and goes on. Before, a worker could end in std::terminate, or leave waiting calculations that were never woken. Releasing the resources of a calculation under the scheduler's lock no longer allocates, and a refused allocation under that lock no longer destroys anything (#1418).
@@ -76,3 +80,4 @@ A pre-release is not published on PyPI; install a wheel from the assets with `pi
 - In a `gdalwrite.vect` layer, a column that is calculated from an item outside that layer that names another column of the layer in its ExplicitSuppliers is now reported as an invalid recursion; 20.31.0 wrote that layer (#1427).
 - A direct call of a function whose body has an IntegrityCheck that is false for the arguments of the call now fails, where it gave a value before. A direct call of a function with an IntegrityCheck on a unit in its body, or with an indirect expression in the check of a body item, is now refused. A function with a name in the check of a body item that does not resolve now fails at its definition (#1431).
 - A configuration that relied on `gdalwrite.vect` calculating a column from a file that was not yet written now gets the column from the file after it is written (#1426).
+- A configuration in the XML notation with a function that has neither `result=` in its `FunctionSpec` nor a body item named `result`, or with a `DataBlock` element without text, now gets an error when the XML is read, also when the item is never used, and the rest of that XML file after the item is not read. A function that has such a body item now gives its value, where it failed before (#1434).

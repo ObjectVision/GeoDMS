@@ -748,44 +748,16 @@ void ConfigProd::OnFunctionDeclEnd(iterator_t first)
 			simpleName = false;
 	if (simpleName)
 	{
-		TokenID exprTok = GetTokenID_mt(b, e);
 		// designation targets BODY items only; the first paramCount sub-items are the
 		// parameters, and a bare parameter name (e.g. the identity ':= x') must become
-		// the result's calculation rule, not designate the expression-less parameter
-		const TreeItem* firstBodyItem = func->_GetFirstSubItem();
-		for (UInt32 k = fs.paramCount; k && firstBodyItem; --k)
-			firstBodyItem = firstBodyItem->GetNextItem();
-		for (const TreeItem* sub = firstBodyItem; sub; sub = sub->GetNextItem())
-			if (sub->GetNameID() == exprTok)
-			{
-				designated = exprTok;
-				break;
-			}
-		if (!designated)
-		{	// allow case-insensitive designation (':= Result' designating sub-item 'result')
-			auto equalsCI = [](CharPtr a, CharPtr aEnd, CharPtr b, CharPtr bEnd) {
-				if (aEnd - a != bEnd - b)
-					return false;
-				for (; a != aEnd; ++a, ++b)
-					if (std::tolower((unsigned char)*a) != std::tolower((unsigned char)*b))
-						return false;
-				return true;
-			};
-			const TreeItem* uniqueMatch = nullptr;
-			for (const TreeItem* sub = firstBodyItem; sub; sub = sub->GetNextItem())
-			{
-				SharedStr subName = SharedStr(sub->GetNameID());
-				if (equalsCI(subName.begin(), subName.send(), b, e))
-				{
-					if (uniqueMatch)
-						throwSemanticError(mgFormat2string("function result '{}' matches multiple sub-items case-insensitively"
-							, SharedStr(CharPtrRange(b, e))).c_str());
-					uniqueMatch = sub;
-				}
-			}
-			if (uniqueMatch)
-				designated = uniqueMatch->GetNameID();
-		}
+		// the result's calculation rule, not designate the expression-less parameter.
+		// #1434: the XML reader designates by the same function.
+		bool ambiguous = false;
+		if (auto bodyItem = TreeItem_FindDesignatedBodyItem(func, fs.paramCount, b, e, &ambiguous))
+			designated = bodyItem->GetNameID();
+		else if (ambiguous)
+			throwSemanticError(mgFormat2string("function result '{}' matches multiple sub-items case-insensitively"
+				, SharedStr(CharPtrRange(b, e))).c_str());
 	}
 
 	if (fs.resultIsFunction)

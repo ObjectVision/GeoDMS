@@ -46,6 +46,9 @@ XmlTreeParser::~XmlTreeParser()
 #include "AbstrCalculator.h"      // #1261: ConstructFromDataBlockStr
 #include "AbstrDataItem.h"
 
+#include <algorithm>
+#include <cctype>
+
 static StaticTokenID functionSpecID(FUNCTIONSPEC_NAME);
 static StaticTokenID dataBlockID(DATABLOCK_NAME);
 
@@ -76,6 +79,7 @@ SharedMutableTreeItem XmlTreeParser::ReadTree(TreeItem* root, bool rootIsFirstIt
 	m_EnclosingItems.clear(); // the outermost element pushes root as its enclosing item
 	m_PendingFunctionSpecs.clear();
 	m_RootIsFirstItem = rootIsFirstItem;
+	[[maybe_unused]] bool readToTheEnd = false; // read by an assert only
 
 	DMS_CALL_BEGIN
 
@@ -84,13 +88,19 @@ SharedMutableTreeItem XmlTreeParser::ReadTree(TreeItem* root, bool rootIsFirstIt
 		XmlContextHandle xmlContext(this);
 
 		XmlRead(); 
+		readToTheEnd = true;
 
 	DMS_CALL_END
 	if (!root)
 	{
 		// brand-new root: ownership lives in m_RootHolder, hand it to the caller.
 		// A null holder (empty / rootless document) yields a null result, which the caller handles.
-		assert(!m_RootHolder || (m_RootHolder.get() == m_CurrItem && m_RootHolder.get() == m_CurrItem->GetRoot()));
+		// #1434: an error inside the tree is reported above and the part read so far is handed back, as
+		// it is when the document is included, but the walk stopped at the element that failed, so only a
+		// read to the end is back at the root. Asserting it after a failure stopped a Debug build with
+		// exit 3 on every reading error in an .xml that was read as the configuration itself.
+		assert(!m_RootHolder || !readToTheEnd || (m_RootHolder.get() == m_CurrItem && m_RootHolder.get() == m_CurrItem->GetRoot()));
+		assert(!m_RootHolder || m_RootHolder.get() == m_RootHolder->GetRoot());
 		return m_RootHolder;
 	}
 	// appended into an existing tree: that tree's owner keeps it alive (share its existing ownership)
@@ -174,8 +184,10 @@ bool XmlTreeParser::ReadElemCallback(XmlElement& element)
 		// that maps to no MetaClass creates no item to point back to either. Reading the parent
 		// element made both of those look like "no parent", which asserted on every .xml fragment
 		// included into a container and, in a headless Debug run, killed the load (#1254).
-		// #1261: the function declaration, now that the parameters and the body are in place. Before
-		// the item is popped, so that a failing specification is reported against the function item.
+		// #1261: the function declaration, now that the parameters and the body are in place, which it
+		// needs for a spec without 'result=' that designates the body item named 'result' (#1434). Before
+		// the item is popped, so that a failing specification is reported against the function item,
+		// and XmlContextHandle adds the file, line and column.
 		if (!m_PendingFunctionSpecs.empty() && m_PendingFunctionSpecs.back().first == thisItem)
 		{
 			auto spec = std::move(m_PendingFunctionSpecs.back());
@@ -217,6 +229,13 @@ bool XmlTreeParser::ReadElemCallback(XmlElement& element)
 				throwErrorF("XML", "{}({}, {}): a DataBlock element is only allowed on a DATAITEM, not on {}"
 					, Buffer().FileName(), GetLineNr(), GetColNr(), parentItem->GetNameID());
 			SharedStr dataBlockText(CharPtrRange(element.EnclText()));
+			// #1434: a value array, even one without values, is written '[ ]'. A DataBlock without any
+			// text holds no value array at all, which the DMS notation cannot express either: it used to
+			// be read without a word and to fail only when the item was used, with "unexpected token(s)",
+			// and the DMS dump wrote it as a ':' with nothing behind it, which does not reload.
+			if (std::all_of(dataBlockText.begin(), dataBlockText.send(), [](char ch) { return std::isspace((unsigned char)ch); }))
+				throwErrorF("XML", "{}({}, {}): the DataBlock element of {} holds no value array; one without values is written '[ ]'"
+					, Buffer().FileName(), GetLineNr(), GetColNr(), parentItem->GetNameID());
 			parentItem->GetOrCreateConfigProperties().mc_Calculator =
 				AbstrCalculator::ConstructFromDataBlockStr(AsDataItem(parentItem), dataBlockText);
 			return false;

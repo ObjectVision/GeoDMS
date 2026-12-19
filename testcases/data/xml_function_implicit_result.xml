@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TreeItem name="xfr">
+	<TreeItem name="seven">
+		<FunctionSpec/>
+		<DATAITEM name="result" ValuesUnit="uint32"><CalcRule>7</CalcRule></DATAITEM>
+	</TreeItem>
+	<TreeItem name="twice">
+		<FunctionSpec>params=1</FunctionSpec>
+		<DATAITEM name="x" ValuesUnit="uint32"></DATAITEM>
+		<DATAITEM name="Result" ValuesUnit="uint32"><CalcRule>x * 2</CalcRule></DATAITEM>
+	</TreeItem>
+</TreeItem>

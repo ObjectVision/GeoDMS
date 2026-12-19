@@ -1,0 +1,13 @@
+// EXPECT-FAILURE: holds no value array
+// #1434: a value array without values is written '[ ]'; a DataBlock element without any text, here
+// written self-closing, holds no value array at all, and reading it fails. It used to be read without
+// a word and to fail only when the item was used, with "unexpected token(s)", while its DMS dump wrote
+// a ':' with nothing behind it, which did not reload.
+container xml_datablock_empty_neg
+{
+	container xmlpart { #include <../data/xml_datablock_empty.xml> }
+	container checks
+	{
+		parameter<uint32> r := xmlpart/xdb/d, IntegrityCheck = "r == 7";
+	}
+}

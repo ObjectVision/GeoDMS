@@ -1,0 +1,15 @@
+// #1434: a FunctionSpec without 'result=' and without 'variantset' designates the body item named
+// 'result', by the rule of the DMS notation for a declaration without ':=': the parameters are never
+// designated. 'seven' has an empty FunctionSpec, written self-closing, and a body item 'result'; 'twice'
+// has one parameter and a body item spelled 'Result', which is the same name, since a name that differs
+// only in case is read as the same token. Both used to be read without a result and to fail when
+// called, with "designated result '' not found", while their DMS dump ran.
+container xml_function_implicit_result
+{
+	container xmlpart { #include <../data/xml_function_implicit_result.xml> }
+	container checks
+	{
+		parameter<uint32> seven := xmlpart/xfr/seven(),   IntegrityCheck = "seven == 7";
+		parameter<uint32> twice := xmlpart/xfr/twice(21), IntegrityCheck = "twice == 42";
+	}
+}
