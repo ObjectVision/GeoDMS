@@ -35,6 +35,14 @@ struct KeptData; // #1364, DataController.h
 // struct SubstitutionBuffer 
 // *****************************************************************************
 
+// #1431: an IntegrityCheck in a function body that a direct call folded into the expression of the calling item
+struct FoldedBodyCheck
+{
+	LispRef   cond;      // the condition, with the arguments of the call substituted
+	SharedStr checkText; // the check as written in the body
+	SharedStr where;     // the item that carries the check, and the call, for the failure message
+};
+
 struct SubstitutionBuffer
 {
 	using TTreeItemSet = std::map<const TreeItem*, UInt32>;
@@ -48,7 +56,8 @@ struct SubstitutionBuffer
 	TTreeItemSet m_SupplierSet;
 	std::shared_ptr<const StructuredFunctionResult> m_StructuredFunctionResult;
 	std::vector<std::shared_ptr<KeptData>> m_KeptData; // #1364: data that the substitution calculated and that the calculator keeps (DataController.h, KeepDataUntilAsked)
-	std::vector<LispRef> m_FoldedBodyChecks; // #1431: the conditions of the IntegrityChecks in function bodies that the substitution folded into the expression
+	std::vector<FoldedBodyCheck> m_FoldedBodyChecks; // #1431: the IntegrityChecks in function bodies that the substitution folded into the expression
+	SharedStr m_FunctionCall; // #1431: the call in the expression whose function body is being reduced, as written, for the failure message of a body check
 
 	bool m_CollectSuppliers;
 
@@ -143,7 +152,7 @@ public:
 	virtual TIC_CALL MetaInfo  GetMetaInfo() const;
 	// #1431: the conditions of the IntegrityChecks in the bodies of the functions that this expression calls directly. GetMetaInfo folds
 	// them into the expression, and the validate phase of the item evaluates them, as it evaluates the checks of an instantiated body.
-	TIC_CALL const std::vector<LispRef>& GetFoldedBodyChecks() const;
+	TIC_CALL const std::vector<FoldedBodyCheck>& GetFoldedBodyChecks() const;
 	virtual LispRef   GetLispExprOrg() const { return m_LispExprOrg; } // overridable, but with default behaviour
 
 	TIC_CALL virtual bool IsSourceRef() const;
@@ -206,7 +215,7 @@ public:
 	mutable BestItemRef m_BestGuessErrorSuppl;
 	mutable std::vector<SharedTreeItem> m_NamedSuppliers;
 	mutable std::vector<std::shared_ptr<KeptData>> m_KeptData; // #1364: data that GetMetaInfo calculated (the final state of a fold_c), kept until it is asked for or this calculator goes
-	mutable std::vector<LispRef> m_FoldedBodyChecks; // #1431: see GetFoldedBodyChecks
+	mutable std::vector<FoldedBodyCheck> m_FoldedBodyChecks; // #1431: see GetFoldedBodyChecks
 
 	friend struct TreeItem;
 	friend struct InterestReporter;

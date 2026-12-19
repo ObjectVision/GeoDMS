@@ -1,4 +1,4 @@
-// EXPECT-FAILURE: IntegrityCheck : 'lt(uint32(10u64 ), uint32(5u64 ))' is not true
+// EXPECT-FAILURE: IntegrityCheck : 'x < 5' of /F/y in the call F(10) is not true
 // #1431: requesting the item that calls F directly must evaluate the check in the body of F, also when nothing else reads the item.
 container fn_test_icheck_body_neg5
 {

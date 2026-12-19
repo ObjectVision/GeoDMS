@@ -711,7 +711,7 @@ using SharedTreeItem = std::shared_ptr<const TreeItem>;
 Utility to handle integrity check failures; iCheckerResult is expected from a checker calculator.
 checkStringGenerator delayed-evaluates error strings to avoid overhead when not needed.
 */
-TIC_CALL bool IntegrityCheckFailure(const TreeItem* self, const AbstrDataItem* iCheckerResult, std::function<SharedStr()> checkStringGenerator);
+TIC_CALL bool IntegrityCheckFailure(const TreeItem* self, const AbstrDataItem* iCheckerResult, std::function<SharedStr()> checkStringGenerator, CharPtr checkWhere = nullptr);
 
 // The function-item specification API (the 'function' keyword machinery)
 // lives in TreeItemFunctionSpec.h.

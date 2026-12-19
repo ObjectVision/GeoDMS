@@ -128,3 +128,4 @@ fn_test_icheck_body_neg5.dms /results/rf
 fn_test_icheck_body_neg6.dms /results/rsum
 fn_test_icheck_body_neg7.dms /results/ra
 stack_release_chain.dms /chain/p7000
+fn_test_icheck_body_neg8.dms /results/rg

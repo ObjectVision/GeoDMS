@@ -570,7 +570,12 @@ namespace hof {
 			LispRef cond = SubstituteBodyExpr(refScope, RewriteExpr(checkCalc->GetLispExprOrg()));
 			key = ExprList(token::integrity_check, key, cond);
 			if (m_SubstBuff)
-				m_SubstBuff->m_FoldedBodyChecks.push_back(cond);
+			{
+				SharedStr where = mySSPrintF("of {}", guardian->GetFullName());
+				if (!m_SubstBuff->m_FunctionCall.empty())
+					where += mySSPrintF(" in the call {}", m_SubstBuff->m_FunctionCall);
+				m_SubstBuff->m_FoldedBodyChecks.push_back({ cond, checkStr, where });
+			}
 		}
 		reductionsBefore[bodyItem] = key;
 		m_Reductions = std::move(reductionsBefore);

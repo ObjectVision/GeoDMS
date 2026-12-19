@@ -1,4 +1,4 @@
-// EXPECT-FAILURE: IntegrityCheck : 'lt(uint32(10u64 ), uint32(5u64 ))' is not true
+// EXPECT-FAILURE: IntegrityCheck : 'x < 5' of /C/inner in the call C(10) is not true
 // #1431: the check on a container in the body of C is violated by a direct call; it must fail as 'instantiate' does.
 container fn_test_icheck_body_neg3
 {

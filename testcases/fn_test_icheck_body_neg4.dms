@@ -1,5 +1,4 @@
-// EXPECT-FAILURE: IntegrityCheck : 'lt(DataArray(
-// EXPECT-FAILURE: , uint32(10u64 ))' is not true at row 1
+// EXPECT-FAILURE: IntegrityCheck : 'v < 10' of /A/w in the call A(Dom, Dom/v) is not true at row 1
 // #1431: the check on an attribute result of A is violated for one element; it must fail as 'instantiate' does.
 container fn_test_icheck_body_neg4
 {

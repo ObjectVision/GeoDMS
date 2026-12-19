@@ -1016,12 +1016,15 @@ void TreeItem::UpdateMetaInfoIfNotAlready() const noexcept
 	UpdateMetaInfo();
 }
 
-bool IntegrityCheckFailure(const TreeItem* self, const AbstrDataItem* iCheckerResult, std::function<SharedStr()> checkStringGenerator)
+// checkWhere, when given, says where the check comes from, after the quoted check (#1431: a check in a function body)
+bool IntegrityCheckFailure(const TreeItem* self, const AbstrDataItem* iCheckerResult, std::function<SharedStr()> checkStringGenerator, CharPtr checkWhere)
 {
 	SizeT nrFailures = iCheckerResult->CountValues<Bool>(false);
 	if (!nrFailures)
 		return false;
 	SharedStr helperText = SingleQuote(checkStringGenerator().c_str());
+	if (checkWhere && *checkWhere)
+		helperText = mySSPrintF("{} {}", helperText, checkWhere);
 	if (iCheckerResult->GetAbstrDomainUnit()->GetCount() == 1)
 	{
 		assert(nrFailures == 1);
@@ -1080,8 +1083,9 @@ static ActorVisitState TreeItem_ValidateFoldedBodyChecks(const TreeItem* self)
 		auto calculator = self->GetCalculator();
 		if (!calculator)
 			return AVS_Ready;
-		for (const LispRef& cond : calculator->GetFoldedBodyChecks())
+		for (const FoldedBodyCheck& check : calculator->GetFoldedBodyChecks())
 		{
+			const LispRef& cond = check.cond;
 			TreeItemContextHandle tich2(self, "IntegrityCheck Evaluation");
 
 			auto condDC = GetOrCreateDataController(cond);
@@ -1131,7 +1135,7 @@ static ActorVisitState TreeItem_ValidateFoldedBodyChecks(const TreeItem* self)
 					self->Fail("Unknown error in IntegrityCheck: ", FailType::MetaInfo);
 				return AVS_Ready;
 			}
-			if (IntegrityCheckFailure(self, condResult.get(), [cond]() { return AsFLispSharedStr(cond, FormattingFlags::None); }))
+			if (IntegrityCheckFailure(self, condResult.get(), [&check]() { return check.checkText; }, check.where.c_str()))
 				return AVS_Ready;
 		}
 	}

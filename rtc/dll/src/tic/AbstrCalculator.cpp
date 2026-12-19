@@ -28,6 +28,7 @@
 #include "utl/IncrementalLock.h"
 #include "utl/StrFormat.h"
 #include "utl/splitPath.h"
+#include "utl/scoped_exit.h"
 #include "xct/DmsException.h"
 #include "xct/ErrMsg.h"
 #include "xml/XMLOut.h"
@@ -59,6 +60,7 @@
 #include "HofClosure.h"
 
 #include <algorithm>
+#include <cctype>
 #include <bitset>
 #include <functional>
 #include <tuple>
@@ -1180,6 +1182,52 @@ auto DeriveSubItem(const AbstrCalculator* ac, SubstitutionBuffer& substBuff, Lis
 	return subItem;
 }
 
+// #1431: the call of the function funcName as written in exprText, for the failure message of an IntegrityCheck
+// in its body. Empty when exprText does not hold exactly one call of that name, so that the caller can fall back
+// to the internal form of the call.
+static SharedStr CallAsWritten(CharPtrRange exprText, CharPtrRange funcName)
+{
+	auto isNameChar = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '/' || c == '.'; };
+	auto sameChar = [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); };
+	SizeT n = exprText.size(), m = funcName.size();
+	CharPtr found = nullptr;
+	for (SizeT i = 0; m && i + m <= n; ++i)
+	{
+		if (i && isNameChar(exprText.first[i - 1]))
+			continue;
+		if (!std::equal(funcName.first, funcName.second, exprText.first + i, sameChar))
+			continue;
+		SizeT j = i + m;
+		while (j < n && std::isspace(static_cast<unsigned char>(exprText.first[j])))
+			++j;
+		if (j == n || exprText.first[j] != '(')
+			continue;
+		if (found)
+			return {}; // more than one call of this name
+		found = exprText.first + i;
+	}
+	if (!found)
+		return {};
+	UInt32 depth = 0;
+	char quote = 0;
+	for (CharPtr p = found; p != exprText.second; ++p)
+	{
+		if (quote)
+		{
+			if (*p == quote)
+				quote = 0;
+			continue;
+		}
+		if (*p == '\'' || *p == '"')
+			quote = *p;
+		else if (*p == '(')
+			++depth;
+		else if (*p == ')' && depth && !--depth)
+			return SharedStr(CharPtrRange(found, p + 1));
+	}
+	return {};
+}
+
 LispRef AbstrCalculator::SubstituteExpr_impl(SubstitutionBuffer& substBuff, LispRef localExpr, metainfo_policy_flags mpf) const
 {
 	LispRef& bufferValue = substBuff.BufferedLispRef(mpf, localExpr);
@@ -1502,6 +1550,12 @@ LispRef AbstrCalculator::SubstituteExpr_impl(SubstitutionBuffer& substBuff, Lisp
 					if (merged.NrHoles() != 0)
 						throwErrorF("ExprParser", "'{}': a partial application can only be passed as an argument, not bound to an item"
 							, head.GetSymbStr().c_str());
+					SharedStr outerCall = substBuff.m_FunctionCall; // a call in an argument is reduced before this one and has restored it
+					SharedStr exprText = GetExpr();
+					substBuff.m_FunctionCall = CallAsWritten(exprText.AsRange(), CharPtrRange(head.GetSymbStr().c_str()));
+					if (substBuff.m_FunctionCall.empty())
+						substBuff.m_FunctionCall = AsFLispSharedStr(localExpr, FormattingFlags::None);
+					auto restoreCall = make_scoped_exit([&substBuff, &outerCall]() { substBuff.m_FunctionCall = outerCall; });
 					bufferValue = ReduceMerged(merged, nullptr, &substBuff, holder
 						, flags(mpf & metainfo_policy_flags::is_root_expr) ? &substBuff.m_StructuredFunctionResult : nullptr);
 					goto exit;
@@ -1852,7 +1906,7 @@ auto AbstrCalculator::GetMetaInfo() const -> MetaInfo
 	return m_LispExprSubst;
 }
 
-const std::vector<LispRef>& AbstrCalculator::GetFoldedBodyChecks() const
+const std::vector<FoldedBodyCheck>& AbstrCalculator::GetFoldedBodyChecks() const
 {
 	GetMetaInfo();
 	return m_FoldedBodyChecks;

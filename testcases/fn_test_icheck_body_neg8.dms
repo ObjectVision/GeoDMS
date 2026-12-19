@@ -1,0 +1,14 @@
+// EXPECT-FAILURE: IntegrityCheck : 'x < 5' of /F/y in the call G(4) is not true
+// #1431: a check in the body of F, which the body of G calls, names the body item of F and the call of G in the expression.
+container fn_test_icheck_body_neg8
+{
+	function F(parameter<uint32> x) -> parameter<uint32> := y
+	{
+		parameter<uint32> y := x + 1, IntegrityCheck = "x < 5";
+	}
+	function G(parameter<uint32> z) -> parameter<uint32> := F(z * 2)
+	container results
+	{
+		parameter<uint32> rg := G(4);
+	}
+}
