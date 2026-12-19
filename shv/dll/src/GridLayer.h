@@ -43,6 +43,7 @@ protected:
 	void  DoUpdateView() override;
 	TRect GetBorderLogicalExtents() const override;
 	bool  Draw(GraphDrawer& d) const override;
+	void  DoInvalidate() const override;
 	GraphVisitState InviteGraphVistor(class AbstrVisitor&) override;
 	bool OnCommand(ToolButtonID id) override;
 

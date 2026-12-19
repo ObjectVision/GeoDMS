@@ -45,7 +45,7 @@ struct IndexCollector : public SharedBase
 	bool HasGeoRel() const { return m_GeoRelAttr != nullptr; }
 	auto GetGeoRel() const { return m_GeoRelAttr; }
 
-	void Release();
+	void Release() const; // const, so that SharedPtr<const IndexCollector> can be the last owner
 
 private:
 	IndexCollector(index_collector_key key);

@@ -1598,6 +1598,16 @@ void GridLayerBase::FillLcMenu(MenuData& menuData)
 }
 
 
+// The caret owns the IndexCollector of its key (#1437), so a caret kept past an invalidation would keep the old
+// collector alive, and GetIndexCollector would then get that collector back from the cache instead of a new one,
+// with the tiling of its domain as it was when it was made. The caret goes first, before the base lets go of the
+// collector; the next Draw makes a new one through CreateSelCaretInfo, with the new collector and its index array.
+void GridLayer::DoInvalidate() const
+{
+	m_SelCaret.reset();
+	base_type::DoInvalidate();
+}
+
 void GridLayer::CreateSelCaretInfo()  const
 {
 	assert( m_Themes[AN_Selections] ); // callers responsibility not to call this when no SelAttr was created

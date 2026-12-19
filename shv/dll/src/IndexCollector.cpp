@@ -106,7 +106,7 @@ IndexCollector::~IndexCollector()
 	s_IndexCollectorMap.erase(index_collector_key(m_ExtKeyAttr.get(), m_GeoRelAttr.get()));
 }
 
-void IndexCollector::Release()
+void IndexCollector::Release() const
 {
 	delete this;
 }

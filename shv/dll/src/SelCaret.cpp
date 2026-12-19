@@ -27,7 +27,7 @@
 
 SelCaret::SelCaret(ViewPort* owner,	const sel_caret_key& key, GridCoordPtr gridCoord)
 	:	m_Owner(owner->shared_from_base<ViewPort>())
-	,	m_EntityIndexCollectorPtr(key.second)
+	,	m_EntityIndexCollectorPtr(key.second, existing_obj{}) // the GridLayer that asks for this caret owns it
 	,	m_EntityIndexCollectorArray(key.second, no_tile)
 	,	m_SelAttr(make_shared_tree(key.first, existing_obj{}))
 	,	m_GridCoords(gridCoord)
@@ -39,7 +39,7 @@ SelCaret::~SelCaret()
 	auto owner = m_Owner.lock(); if (!owner) return;
 
 	ForwardDiff(m_SelCaretRgn);
-	owner->m_SelCaretMap.erase(sel_caret_key(m_SelAttr.get(), m_EntityIndexCollectorPtr));
+	owner->m_SelCaretMap.erase(sel_caret_key(m_SelAttr.get(), m_EntityIndexCollectorPtr.get())); // before the members let go of the key
 }
 
 std::weak_ptr<ViewPort> SelCaret::GetOwner() const

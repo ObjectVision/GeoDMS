@@ -2206,8 +2206,10 @@ void OperationContext::RefreshEstimateForAdmission()
 			return;
 		args = *taskArgs;
 	}
+	// Every OperationContext is made for a FuncDC (#1248), but the lock is free since the test above,
+	// so the context can have ended, or its FuncDC can be in its destructor (#1437): then there is
+	// nothing to estimate.
 	auto funcDC = GetFuncDC();
-	assert(funcDC); // #1248: every OperationContext is FuncDC-bound now that the item writer is gone
 	if (!funcDC || !funcDC->m_Operator)
 		return;
 	TreeItemDualRef& resultHolder = *const_cast<FuncDC*>(funcDC.get_nonnull());
@@ -3492,8 +3494,15 @@ void OperationContext::RunOperator(ArgRefs argRefs, std::vector<ItemReadLock> re
 		}
 	}
 }
+// The context does not own its FuncDC. ~FuncDC clears m_FuncDC through CancelOperContext and
+// resetOperContextImpl, under cs_ThreadMessing, but only after StopSupplInterest, which runs without
+// that lock. In between, the count of the FuncDC is already 0 while m_FuncDC still points at it.
+// no_zombies takes a reference only while the count is above 0 and gives an empty pointer otherwise,
+// as after the reset; the plain conversion of the raw pointer took one with AdoptRef, which made this
+// context an owner of a FuncDC that was being destroyed (#1437). Holding cs_ThreadMessing keeps the
+// memory valid for that test: it is freed only after the reset, which needs the same lock.
 auto OperationContext::GetFuncDC() const -> SharedPtr<const FuncDC>
-{ 
-	leveled_critical_section::scoped_lock octmLock(cs_ThreadMessing); 
-	return m_FuncDC.get(); 
+{
+	leveled_critical_section::scoped_lock octmLock(cs_ThreadMessing);
+	return SharedPtr<const FuncDC>(m_FuncDC.get(), no_zombies{});
 }
