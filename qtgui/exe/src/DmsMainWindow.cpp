@@ -1257,10 +1257,15 @@ void MainWindow::defaultViewOrAddItemToCurrentView() {
 // Kept here rather than inside defaultView because the Default View action's icon is set from it
 // (issue #1220): that entry is an action and not a category, so it shows the icon of the Table or
 // the Map entry beside it -- whichever view it is actually going to create.
+// A palette and a class-break attribute (DialogType "class_breaks") that cannot be shown on a map
+// open in a table. createView gives every view a new, empty view context, and SHV_DataView_Create
+// makes the palette editor (EditPaletteView) only on a view context that is itself a data item, so
+// passing tvsPaletteEdit or tvsClassificationEdit on fails with "Cannot create view" (#1440). The
+// palette editor of a theme opens from the context menu of its layer in the legend of a map.
 auto MainWindow::defaultViewStyleOf(const TreeItem* ti) const -> ViewStyle {
     auto viewstyle = ti ? SHV_GetDefaultViewStyle(ti) : ViewStyle::tvsDefault;
-    if (viewstyle == ViewStyle::tvsPaletteEdit)
-        viewstyle = ViewStyle::tvsTableView; // a palette is edited in a table
+    if (viewstyle == ViewStyle::tvsPaletteEdit || viewstyle == ViewStyle::tvsClassificationEdit)
+        viewstyle = ViewStyle::tvsTableView;
     return viewstyle;
 }
 
