@@ -444,7 +444,7 @@ private:
 //----------------------------------------------------------------------
 
 template <typename ClassIdType>
-std::map<ThemeClassPairType, typename ArrayValueGetter<ClassIdType>::ClassIndexArrayPtrType > 
+std::map<ThemeClassPairType, typename ArrayValueGetter<ClassIdType>::ArrayMapEntry >
 ArrayValueGetter<ClassIdType>::s_ArrayMap;
 
 template <typename ClassIdType>
@@ -456,8 +456,16 @@ ArrayValueGetter<ClassIdType>::ArrayValueGetter(const AbstrDataItem* paletteAttr
 template <typename ClassIdType>
 ArrayValueGetter<ClassIdType>::~ArrayValueGetter()
 {
-	if (m_ClassIndexArrayHolder && m_ClassIndexArrayHolder->GetRefCount() == 2)
-		s_ArrayMap.erase(m_ThemeClassPair);
+	if (!m_ClassIndexArrayHolder)
+		return;
+
+	// Erase the entry only when it still holds this getter's array and no other getter holds that
+	// array: an entry that was refilled after a change belongs to the getters made since.
+	auto entryPtr = s_ArrayMap.find(m_ThemeClassPair);
+	if (entryPtr != s_ArrayMap.end()
+		&& entryPtr->second.m_Array.get() == m_ClassIndexArrayHolder.get()
+		&& m_ClassIndexArrayHolder->GetRefCount() == 2)
+		s_ArrayMap.erase(entryPtr);
 }
 
 template <typename ClassIdType>
@@ -592,25 +600,42 @@ struct ClassifiedGetterCreator : UnitProcessor
 		DBG_TRACE(("Theme {}", m_ThemeClassPair.first ->GetFullName().c_str())); 
 		DBG_TRACE(("Clsfn {}", m_ThemeClassPair.second->GetFullName().c_str())); 
 
-		SharedArrayPtr<typename sequence_traits<ClassIdType>::value_type>& arrayPtrRef = ArrayValueGetter<ClassIdType>::s_ArrayMap[m_ThemeClassPair];
-		if (!arrayPtrRef)
+		// Read the timestamps before the array is filled: a change during the fill then makes the next
+		// getter fill it again, and never lets it reuse an array of older data.
+		TimeStamp themeAttrTS      = m_ThemeClassPair.first ->GetLastChangeTS();
+		TimeStamp classificationTS = m_ThemeClassPair.second->GetLastChangeTS();
+
+		auto& arrayMap = ArrayValueGetter<ClassIdType>::s_ArrayMap;
+		auto entryPtr = arrayMap.find(m_ThemeClassPair);
+		if (entryPtr == arrayMap.end()
+			|| !entryPtr->second.m_Array
+			|| entryPtr->second.m_ThemeAttrTS      != themeAttrTS
+			|| entryPtr->second.m_ClassificationTS != classificationTS)
 		{
 			DBG_TRACE(("New Classification created"));
-			
-			m_ThemeClassPair.first->GetAbstrValuesUnit()->InviteUnitProcessor( 
-				ArrayFiller<ClassIdType>(m_ThemeClassPair, arrayPtrRef) 
+
+			// Fill a new array and leave the old one to the getters that hold it. The map is looked up
+			// again after the fill, which can run data updates that destroy other getters, and the
+			// entry changes only when the fill succeeded.
+			SharedArrayPtr<typename sequence_traits<ClassIdType>::value_type> newArray;
+			m_ThemeClassPair.first->GetAbstrValuesUnit()->InviteUnitProcessor(
+				ArrayFiller<ClassIdType>(m_ThemeClassPair, newArray)
 			);
+			entryPtr = arrayMap.insert_or_assign(m_ThemeClassPair
+			,	typename ArrayValueGetter<ClassIdType>::ArrayMapEntry{ std::move(newArray), themeAttrTS, classificationTS }
+			).first;
 		}
 		else
 		{
 			DBG_TRACE(("Old Classification re-used"));
 		}
+		assert(entryPtr != arrayMap.end() && entryPtr->second.m_Array);
 
-		DBG_TRACE(("Count {}", arrayPtrRef->GetRefCount())); 
+		DBG_TRACE(("Count {}", entryPtr->second.m_Array->GetRefCount()));
 
 		auto resultingGetter = std::make_unique<ArrayValueGetter<ClassIdType>>( m_PaletteAttr);
 
-		resultingGetter->Assign(m_ThemeClassPair, arrayPtrRef.get());
+		resultingGetter->Assign(m_ThemeClassPair, entryPtr->second.m_Array.get());
 
 		m_ResultingGetter = resultingGetter.release();
 	}

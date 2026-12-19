@@ -104,10 +104,20 @@ struct ArrayValueGetter : AbstrThemeValueGetter
 		return m_ClassIndexArrayHolder.size();
 	}
 
-	bool HasSameThemeGuarantee(const AbstrThemeValueGetter* oth) const override; 
+	bool HasSameThemeGuarantee(const AbstrThemeValueGetter* oth) const override;
 	const_pointer GetClassIndexArray() const { return m_ClassIndexArray; }
 
-	static std::map<ThemeClassPairType, ClassIndexArrayPtrType> s_ArrayMap;
+	// The class indices of a theme attribute under a classification, shared by every getter of that
+	// pair (several views, or several aspects of one layer). The entry keeps the change timestamps
+	// of the two items it was filled from, so that a getter made after a change of either one gets
+	// a new array instead of the one that the getters of other Themes still hold (#1438).
+	struct ArrayMapEntry
+	{
+		ClassIndexArrayPtrType m_Array;
+		TimeStamp              m_ThemeAttrTS      = 0;
+		TimeStamp              m_ClassificationTS = 0;
+	};
+	static std::map<ThemeClassPairType, ArrayMapEntry> s_ArrayMap;
 
 private:
 	const_pointer          m_ClassIndexArray;
