@@ -286,6 +286,78 @@ MappedFileHandle::MappedFileHandle()
 MappedFileHandle::~MappedFileHandle()
 {}
 
+//  -----------------------------------------------------------------------
+// #1433: a cloud placeholder is downloaded with ordinary reads before it is mapped
+//  -----------------------------------------------------------------------
+
+// A folder that a sync client keeps as Windows cloud files (OneDrive, Nextcloud, the Stack client of TransIP) can hold
+// placeholders: their size and attributes are on disk, and their content is downloaded when a program asks for it.
+// CreateFileMapping on a placeholder makes Windows ask the sync client for the whole file as one required range. An
+// ordinary read asks only for the range that it reads, unless the sync client registered the hydration policy FULL, under
+// which a read asks for the whole file as well. A sync client failed the request of a mapping with
+// ERROR_CLOUD_FILE_UNSUCCESSFUL (389), where a later ordinary read of the same file made it download the file (#1433).
+// A placeholder is therefore read before it is mapped, block by block, until the file is no longer a placeholder or its
+// end is reached; under FULL the first read brings the whole file. A read that fails is tried again, since a sync client
+// can fail a request and serve the next one: at most CLOUD_PLACEHOLDER_DOWNLOAD_RETRIES times per file, after a wait
+// that starts at CLOUD_PLACEHOLDER_FIRST_RETRY_WAIT_MS and doubles with each retry.
+constexpr DWORD  CLOUD_PLACEHOLDER_ATTRIBUTES = FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_OFFLINE;
+constexpr DWORD  CLOUD_PLACEHOLDER_READ_BLOCK = 1 << 20;          // bytes per read while a placeholder is downloaded
+constexpr UInt32 CLOUD_PLACEHOLDER_DOWNLOAD_RETRIES = 3;          // retries of a failed read, per file
+constexpr UInt32 CLOUD_PLACEHOLDER_FIRST_RETRY_WAIT_MS = 2000;    // wait before the first retry; each next retry waits twice as long
+
+static bool IsCloudPlaceholder(HANDLE hFile)
+{
+	FILE_BASIC_INFO info;
+	if (!GetFileInformationByHandleEx(hFile, FileBasicInfo, &info, sizeof(info)))
+		return false; // the mapping that follows reports what is wrong with the file
+	return (info.FileAttributes & CLOUD_PLACEHOLDER_ATTRIBUTES) != 0;
+}
+
+static void DownloadCloudPlaceholder(HANDLE hFile, WeakStr fileName, dms::filesize_t fileSize)
+{
+	if (!IsCloudPlaceholder(hFile))
+		return;
+
+	reportF(SeverityTypeID::ST_MajorTrace, "{} is a cloud placeholder that is not on this computer yet; downloading its {} bytes before it is mapped"
+		, fileName.c_str(), (UInt64)fileSize);
+	auto startTicks = GetTickCount64();
+	auto buffer = std::make_unique<char[]>(CLOUD_PLACEHOLDER_READ_BLOCK);
+	UInt64 offset = 0;
+	UInt32 nrRetries = 0;
+	while (true)
+	{
+		OVERLAPPED ov = {};
+		ov.Offset     = LoDWORD(offset);
+		ov.OffsetHigh = HiDWORD(offset);
+		DWORD nrRead = 0;
+		if (!ReadFile(hFile, buffer.get(), CLOUD_PLACEHOLDER_READ_BLOCK, &nrRead, &ov))
+		{
+			DWORD lastErr = GetLastError();
+			if (lastErr == ERROR_HANDLE_EOF)
+				break;
+			if (nrRetries < CLOUD_PLACEHOLDER_DOWNLOAD_RETRIES)
+			{
+				UInt32 waitMs = CLOUD_PLACEHOLDER_FIRST_RETRY_WAIT_MS << nrRetries;
+				++nrRetries;
+				reportF(SeverityTypeID::ST_Warning, "{}: the download of this cloud placeholder failed after {} bytes; retry {} of {} in {} s. ErrorCode {}: {}"
+					, fileName.c_str(), offset, nrRetries, CLOUD_PLACEHOLDER_DOWNLOAD_RETRIES, waitMs / 1000, lastErr
+					, platform::GetSystemErrorText(lastErr).c_str());
+				Wait(waitMs);
+				continue;
+			}
+			throwSystemError(lastErr, "FileMapHandle('{}'): the file is a cloud placeholder, whose content a sync client such as OneDrive or Nextcloud "
+				"downloads when it is read, and the download failed after {} bytes and {} retries. Make the folder available on this computer in "
+				"the sync client ('Always keep on this device') and run again"
+				, fileName.c_str(), offset, nrRetries);
+		}
+		if (!nrRead)
+			break;
+		offset += nrRead;
+		if (!IsCloudPlaceholder(hFile))
+			break;
+	}
+	reportF(SeverityTypeID::ST_MajorTrace, "{} downloaded in {} s", fileName.c_str(), (GetTickCount64() - startTicks) / 1000.0);
+}
 
 void MappedFileHandle::MapFile(bool alsoWrite)
 {
@@ -297,6 +369,8 @@ void MappedFileHandle::MapFile(bool alsoWrite)
 	if (m_FileSize == UNDEFINED_FILE_SIZE)
 		throwErrorF("CreateFileMapping", "{}('{}') failed because MappingSize is undefined"
 			, alsoWrite ? "CreateFile" : "OpenFile", m_FileName);
+
+	DownloadCloudPlaceholder(m_hFile, m_FileName, m_FileSize);
 
 	WinHandle fileMapping =
 		CreateFileMapping(
