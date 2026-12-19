@@ -73,6 +73,12 @@
 # may write only in <OutDir>\LocalData and in that export folder, and runs no command line. Every
 # other case runs without either variable, whatever the caller's environment holds.
 #
+# A case with a line '// STACK-HANDOFF: <threshold in KB> <stack size in MB>' in its .dms runs with
+# GEODMS_settings_StackHandoffThresholdKB and GEODMS_settings_HandoffThreadStackSizeMB set to those
+# two numbers (PLN-A02), so that it reaches the hand-off to a new thread without a chain long enough
+# to fill a stack of 64 MB. Every other case runs without either variable. A line of that kind
+# without two numbers fails the case as BAD-STACK-HANDOFF.
+#
 # Each case runs under the limits of case_guard.ps1: at most -MaxCommitGB of commit (default 8)
 # and -TimeoutSec of wall clock (default 300); 0 switches a limit off. A case that reaches one is
 # a failure, LIMIT(commit) or LIMIT(time), whatever its exit code and whether or not it is a
@@ -114,6 +120,10 @@ New-Item -ItemType Directory -Force $exportDir | Out-Null
 $prevRestrictedMode = $env:GEODMS_RestrictedMode
 $prevExportDir = $env:GEODMS_directories_ExportDir
 Remove-Item Env:GEODMS_RestrictedMode, Env:GEODMS_directories_ExportDir -ErrorAction SilentlyContinue
+# the hand-off settings of the cases with a STACK-HANDOFF line; no other case gets them
+$prevHandoffThreshold = $env:GEODMS_settings_StackHandoffThresholdKB
+$prevHandoffStackSize = $env:GEODMS_settings_HandoffThreadStackSizeMB
+Remove-Item Env:GEODMS_settings_StackHandoffThresholdKB, Env:GEODMS_settings_HandoffThreadStackSizeMB -ErrorAction SilentlyContinue
 
 $map = @{}
 $mapFile = Join-Path $here 'fnrun_itemmap.txt'
@@ -140,6 +150,8 @@ $expectPattern = '^\s*//\s*EXPECT-FAILURE:(.*)$'        # a line of a case's .dm
 $restrictedPattern = '^\s*//\s*RESTRICTED-MODE:'         # a line of a case's .dms that runs it in restricted mode
 $removeFirstPattern = '^\s*//\s*REMOVE-FIRST:(.*)$'      # a line of a case's .dms that names a file to remove before it runs
 $needsFilePattern = '^\s*//\s*NEEDS-FILE:(.*)$'          # a line of a case's .dms that names a file the exe folder must hold
+$stackHandoffPattern = '^\s*//\s*STACK-HANDOFF:(.*)$'    # a line of a case's .dms that sets the two hand-off settings
+$stackHandoffValues = '^\s*(\d+)\s+(\d+)\s*$'            # what must follow it: the threshold in KB and the stack size in MB
 $errorPattern  = '^(Failure:|Last ErrMsg:|\[E\])'       # a line of its output that starts a message
 $msgEndPattern = '^(\[|\s*Context:|Update \[\[)'         # a line that ends the lines continuing a message
 $caughtMarker  = 'Caught at Main:'                       # what GeoDmsRun's exception translator writes before an error
@@ -178,10 +190,16 @@ try {
         $out  = Join-Path $OutDir "$stem.out"
         $expects = @()
         $restricted = $false
+        $stackHandoff = $null    # the two numbers of a STACK-HANDOFF line
+        $badStackHandoff = $null # the text of a STACK-HANDOFF line without them
         $missingFiles = @()
         foreach ($l in [IO.File]::ReadAllLines($cfg.FullName, $utf8)) {
             if ($l -cmatch $expectPattern) { $expects += $Matches[1].Trim() }
             elseif ($l -cmatch $restrictedPattern) { $restricted = $true }
+            elseif ($l -cmatch $stackHandoffPattern) {
+                $v = $Matches[1]
+                if ($v -cmatch $stackHandoffValues) { $stackHandoff = @($Matches[1], $Matches[2]) } else { $badStackHandoff = $v.Trim() }
+            }
             elseif ($l -cmatch $needsFilePattern) {
                 $f = $Matches[1].Trim()
                 if (-not $f -or $f -match '[\\/]|\.\.' -or -not (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $Exe) $f))) { $missingFiles += $f }
@@ -196,12 +214,20 @@ try {
             $results += [pscustomobject]@{ config = $stem; verdict = 'skipped'; exit = ''; item = $item; detail = "no $($missingFiles -join ', ') next to the exe" }
             continue
         }
+        if ($null -ne $badStackHandoff) {
+            $results += [pscustomobject]@{ config = $stem; verdict = 'BAD-STACK-HANDOFF'; exit = ''; item = $item; detail = "STACK-HANDOFF needs a threshold in KB and a stack size in MB, not '$badStackHandoff'" }
+            continue
+        }
         if ($restricted) {
             $env:GEODMS_RestrictedMode = '1'
             $env:GEODMS_directories_ExportDir = $exportDir -replace '\\', '/'
         }
+        if ($stackHandoff) {
+            $env:GEODMS_settings_StackHandoffThresholdKB = $stackHandoff[0]
+            $env:GEODMS_settings_HandoffThreadStackSizeMB = $stackHandoff[1]
+        }
         try { $r = Invoke-GuardedRun $Exe (@("/L$log", $cfg.FullName) + $itemArgs) $out $MaxCommitGB $TimeoutSec $stem }
-        finally { Remove-Item Env:GEODMS_RestrictedMode, Env:GEODMS_directories_ExportDir -ErrorAction SilentlyContinue }
+        finally { Remove-Item Env:GEODMS_RestrictedMode, Env:GEODMS_directories_ExportDir, Env:GEODMS_settings_StackHandoffThresholdKB, Env:GEODMS_settings_HandoffThreadStackSizeMB -ErrorAction SilentlyContinue }
         $code = $r.ExitCode
         $isNeg = ($stem -match '_neg\d*(_|$)') -or ($stem -eq 'fn_test_defcheck')
         if ($isNeg) { $negSeen[$stem] = $true }
@@ -262,6 +288,8 @@ finally {
     $env:GEODMS_directories_LocalDataDir = $prevLocalDataDir # leave the caller's session as it was
     $env:GEODMS_RestrictedMode = $prevRestrictedMode
     $env:GEODMS_directories_ExportDir = $prevExportDir
+    $env:GEODMS_settings_StackHandoffThresholdKB = $prevHandoffThreshold
+    $env:GEODMS_settings_HandoffThreadStackSizeMB = $prevHandoffStackSize
 }
 foreach ($stem in $unchecked.Keys | Sort-Object) {
     if (-not $negSeen.ContainsKey($stem)) {

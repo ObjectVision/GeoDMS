@@ -1,8 +1,8 @@
 # Recursion and the stack
 
-*Status (2026-12-18): rewritten as a policy for deep recursion, with the next steps at the end. Of
-step 1 only the testcase `testcases/stack_chain_7000.dms` exists; steps 2 to 5 have not started.
-Step 2 will also give the parser a guard instead of a hand-off (see "The parser").*
+*Status (2026-12-18): steps 1 and 2 done (PLN-A02 on OVSRV10): two settings for the hand-off, its
+counters in GeoDmsRun, the testcase line `// STACK-HANDOFF:`, the hand-off in
+`Actor::IncInterestCount` and the guard of the parser. Steps 3 to 5 have not started.*
 
 GeoDMS recurses as deep as a configuration nests. An iterated calculation, in which step i refers to
 step i-1, nests as deep as it has steps, and it does so in several places: in substituting the
@@ -21,17 +21,17 @@ off the end of the stack, where that is done, and what remains to be done.
 On Windows every other thread gets the size in the header of the executable, so in the Python module
 a worker thread has 3 MB as well; on Linux glibc gives it the `RLIMIT_STACK` of the process start,
 8 MB by default. A thread started by a hand-off, described below, is the exception: it always gets
-`META_THREAD_STACK_SIZE`, 64 MB (`rtc/dll/src/utl/Environment.h`);
-step 1 makes that size a setting with 64 MB as its default.
+the size of the setting `HandoffThreadStackSizeMB`, 64 MB by default.
 
 ## The rule
 
 A nested recursion gets a hand-off. A nested recursion passes through other functions, virtual
 calls, locks or other items before it calls itself again, as updating the meta info of a supplier
 and taking interest in it do. It stays recursive, and where it recurses it asks how much stack is
-left (`RemainingStackSpace()`). When no more than `META_THREAD_HANDOFF_REMAINING_STACK` (320 KB) is
-left, it hands the rest of the call to a new thread with a stack of `META_THREAD_STACK_SIZE`, through
-`RunOnNewThreadWithStack`, and waits for that thread. A hand-off is safer than rewriting the
+left (`StackHandoffDue`, which measures with `RemainingStackSpace()`). When no more than the setting
+`StackHandoffThresholdKB` (default 320 KB) is left, it hands the rest of the call to a new thread with
+a stack of the setting `HandoffThreadStackSizeMB` (default 64 MB), through `RunMetaWorkOnNewThread`
+in `rtc/dll/src/act/MainThread.cpp`, and waits for that thread. A hand-off is safer than rewriting the
 recursion, because nothing on the recursion path changes. The waiting thread keeps its frames and
 its locks. An exception that leaves the work is rethrown on the waiting thread and unwinds its frames
 as it would without a hand-off, so that, for instance, the interest already taken in earlier
@@ -61,10 +61,40 @@ through the hand-off there.
 |---|---|---|
 | `TreeItem::UpdateMetaInfo` (`rtc/dll/src/tic/TreeItemMetaInfo.cpp`) | updating the meta info, including the substitution chain `SubstituteExpr_impl` → `slSupplierExprImpl` → `UpdateMetaInfo` of the supplier, about 5.4 KB a step in the Release build of 2026-11-26 | in place |
 | `TreeItem::SuspendibleUpdate` (same file) | updating an item | in place |
-| `Actor::IncInterestCount` (`rtc/dll/src/act/Actor.cpp`), around `StartInterest()` | taking interest, 1,440 bytes a step (see "Measured" below) | step 2 |
+| `Actor::IncInterestCount` (`rtc/dll/src/act/Actor.cpp`), around `StartInterest()` | taking interest, 1,440 bytes a step (see "Measured" below) | in place |
 | the data phase: `OperationContext_scheduleThis`, `FuncDC::MakeResult`, `FuncDC::CallCalcResultImpl`, the runDirect join through `JoinSupplOrSuspendTrigger` | only where step 3 finds an overflow | step 4 |
 
-Step 2 gives the parser a guard instead of a hand-off; see "The parser" below.
+The parser has a guard instead of a hand-off; see "The parser" below.
+
+## The settings and the counters
+
+The two settings are RegDWord settings (`RegDWordEnum` in `rtc/dll/src/utl/Registry.h`), read once
+and cached (`GetStackHandoffThreshold`, `GetHandoffThreadStackSize` in `rtc/dll/src/utl/Environment.cpp`),
+since the check runs at every `UpdateMetaInfo`. The environment variable `GEODMS_settings_<name>`
+overrides the registry for these two, so that a runner can set them for one process. It is read
+outside `RTC_GetRegDWord`, whose lock ranks above the token registry that formatting the name of the
+variable may take. The threshold is at least 128 KB and the stack size between 1 and 4095 MB; a
+threshold that would leave a hand-off thread less than 256 KB is lowered to leave that much, since
+otherwise every new thread would hand off again at once. A value outside its bounds is clamped, with a
+warning. When the operating system refuses a thread, `RunOnNewThreadWithStack` throws an error
+instead of ending the process: `UpdateMetaInfo` and `IncInterestCount` fail the item with it, and
+`SuspendibleUpdate` passes it on to its caller. No testcase reaches that path. `RaiseMainThreadStackLimit` keeps raising the main thread on Linux to the fixed
+`META_THREAD_STACK_SIZE`, 64 MB: it runs first in `main()`, before any setting can be read, and is the
+counterpart of the fixed `/STACK` of the Windows executables.
+
+`UpdateMetaInfo` hands off only for an item whose meta info is not current. Before, it handed off at
+every call made with little stack left, also when the call had nothing to do, and a chain of 2,000
+steps at a threshold of 63.5 MB started 1,591 threads in `UpdateMetaInfo`.
+
+At the end of a run GeoDmsRun reports to its /L log and to stdout, per place of the check, the number
+of hand-offs and the lowest remaining stack measured there, in three lines of the form
+`Stack hand-offs in UpdateMetaInfo: 0, lowest remaining stack: 26154 KB`, for `UpdateMetaInfo`,
+`SuspendibleUpdate` and `IncInterestCount` (`ReportStackHandoffStatistics`). A place that was never
+reached says `lowest remaining stack: not measured`.
+
+A testcase with a line `// STACK-HANDOFF: <threshold in KB> <stack size in MB>` runs with those two
+settings (AGENTS.md); `testcases/stack_handoff_chain_2000.dms` uses `65024 64`, so that a thread hands
+off once it has used about 0.5 MB.
 
 ## Where a loop is used
 
@@ -154,10 +184,18 @@ The parser gets no hand-off. All parsing runs under one recursive mutex for the 
 (`GetSpiritGrammarMutex` in `stx/dll/src/SpiritTools.h`), and an `#include` or the lifting of a
 function literal (`ConfigProd::ParseNestedDeclaration`) starts a nested parse that takes the mutex
 again. A thread that handed off in the middle of a parse would hold the mutex while it waits, and a
-nested parse on the new thread would wait for that mutex forever. Step 2 therefore adds a guard at
-the places where the grammar nests (the `(` of `element`, the argument list of a call, `itemBlock`)
-that asks `RemainingStackSpace()` and fails the parse when too little is left, so that a nesting too
-deep for the stack gives a parse error instead of a stack overflow.
+nested parse on the new thread would wait for that mutex forever. The parser has a guard instead,
+`stack_guard_p` in `stx/dll/src/SpiritTools.h`, at the start of `element` in the expression grammar,
+which every pair of parentheses, argument list, unary operator and container literal passes, and of
+`itemBlock` in the configuration grammar. When no more than `STACK_GUARD_PARSER_REMAINING` (64 KB) is
+left, it fails the parse with "nesting too deep", so that a nesting too deep for the stack gives a
+parse error instead of a stack overflow. 64 KB lies well below the hand-off threshold, so that a
+calculation rule parsed with just over 320 KB left still has 256 KB for nesting: some 50 nested calls
+at the 4.8 KB a level that a call takes when it is calculated, or some 90 to 120 levels while it is only
+read (2.1 to 2.8 KB a level; measured with the Python module on 2026-12-18). It also leaves
+enough to throw and report the error; on Windows the handlers of an exception run on top of the
+deepest frame. `testcases/parse_nesting_too_deep_neg.dms` reaches the guard with 40,000 pairs of
+parentheses.
 
 ## Next steps
 
@@ -173,6 +211,17 @@ deep for the stack gives a parse error instead of a stack overflow.
    `run_testcases.sh` read, like `// RESTRICTED-MODE:`, so that a chain of 2,000 steps hands off
    every few hundred steps. Without such a line no battery case reaches a hand-off at 64 MB: that
    takes about 46,600 steps, and 30,000 steps already take 158 s against a limit of 300 s.
+   Done on 2026-12-18; see "The settings and the counters". The cases are
+   `stack_handoff_chain_2000.dms`, `stack_fold_large_domain.dms` (a fold over 5,000 elements),
+   `calc_rule_self_cycle_neg.dms`, `calc_rule_two_item_cycle_neg.dms` and
+   `stack_handoff_chain_cycle_neg.dms`. In the Release build of that day the chain of 2,000 steps
+   handed off about 1,500 times in `UpdateMetaInfo` (1,468, 1,491 and 1,493 in three runs; 1,593 on
+   Linux), 12 or 13 times in `IncInterestCount` and 4 times in `SuspendibleUpdate`. That `UpdateMetaInfo` hands off far more often than the 20 or so that the
+   chain needs at about 5 KB a step (the chain with a cycle hands off 22 times before the cycle is
+   found on Windows, 86 times on Linux) means that `UpdateMetaInfo` is called with work to do many times at a low stack, not once per
+   step; why is not known yet, and step 3 or 5 can look at it. In `stack_chain_7000.dms` at the
+   defaults, the lowest remaining stack in `UpdateMetaInfo` was 26,154 KB of 65,536, about 5.6 KB a
+   step, and in `IncInterestCount` 53,825 KB, about 1.7 KB a step.
 2. A hand-off in `Actor::IncInterestCount` around `StartInterest()`, with the scope guard for
    `SetMetaThreadID` of `TreeItem::UpdateMetaInfo`; the `catch` of `DmsException` with
    `DoFailCaller` stays around it. The thread that hands off keeps its own per-item lock and
@@ -181,6 +230,11 @@ deep for the stack gives a parse error instead of a stack overflow.
    `AF_ChangingInterest` flag on that item and throws ("check for recursive dependencies") before its
    per-item lock is taken, and that flag belongs to the item, not to the thread. In the same step the
    parser gets its guard (see "The parser"), with a testcase that nests deep enough to reach it.
+   Done on 2026-12-18. No configuration was found that reaches a cycle through `IncInterestCount`:
+   a cycle through calculation rules or through `ExplicitSuppliers` is found earlier, by
+   `UpdateMetaInfoImpl2` ("Invalid Recursion in UpdateMetaInfo detected"), before any interest is
+   taken. `stack_handoff_chain_cycle_neg.dms` shows that such a cycle is reported across 22 hand-offs (86 on Linux)
+   and does not wait for itself; the reasoning above about `AF_ChangingInterest` is not tested.
 3. Measure again with the probe, in GeoDmsRun with an 8 MB stack and in the Python module, and read
    the new dump with cdb: which path overflows first now, and at how many steps. For a chain of
    30,000 steps not to overflow at 8 MB, every other path would have to stay under 280 bytes a step,

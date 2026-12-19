@@ -966,22 +966,30 @@ void TreeItem::UpdateMetaInfoImpl2() const
 }
 
 // When the stack of the meta thread is nearly used up, a new thread takes the meta work over and this
-// one waits for it. The new thread gets a stack of META_THREAD_STACK_SIZE on every platform (PLN-A03),
-// not the default of the platform, which is 8 MB on Linux and, in the Python module on Windows, the
-// 3 MB of python.exe.
+// one waits for it (RunMetaWorkOnNewThread, PLN-A02). The new thread gets a stack of the setting
+// HandoffThreadStackSizeMB on every platform (PLN-A03), not the default of the platform, which is
+// 8 MB on Linux and, in the Python module on Windows, the 3 MB of python.exe.
 void TreeItem::UpdateMetaInfo() const noexcept
 {
 	assert(IsMetaThread());
-	if (RemainingStackSpace() <= META_THREAD_HANDOFF_REMAINING_STACK)
+	// the test with which UpdateMetaInfoImpl2 starts: an item whose meta info is current needs no
+	// work, and so no thread to do it on, however little stack is left
+	if (m_LastGetStateTS >= UpdateMarker::LastTS())
+		if ((m_State.GetProgress() >= ProgressState::MetaInfo) || WasFailed(FailType::MetaInfo))
+			return;
+	if (StackHandoffDue(stack_check_site::UpdateMetaInfo))
 	{
-		auto takeMetaThreadBack = make_scoped_exit([]() { SetMetaThreadID(); });
-		RunOnNewThreadWithStack(META_THREAD_STACK_SIZE, [this]()
-			{
-				SetMetaThreadID();
-				assert(IsMetaThread());
-				this->UpdateMetaInfoImpl2();
-			}
-		);
+		// UpdateMetaInfoImpl2 catches what its work throws; what comes back here is the failure to
+		// start the thread, which fails this item instead of ending the process.
+		try {
+			RunMetaWorkOnNewThread([this]() { this->UpdateMetaInfoImpl2(); });
+		}
+		catch (...)
+		{
+			if (m_State.GetProgress() <= ProgressState::MetaInfo)
+				m_State.SetProgress(ProgressState::MetaInfo);
+			CatchFail(FailType::MetaInfo);
+		}
 	}
 	else
 		UpdateMetaInfoImpl2();
@@ -990,19 +998,12 @@ void TreeItem::UpdateMetaInfo() const noexcept
 ActorVisitState TreeItem::SuspendibleUpdate() const
 {
 	UpdateMetaInfo();
-	if (RemainingStackSpace() <= META_THREAD_HANDOFF_REMAINING_STACK)
+	if (StackHandoffDue(stack_check_site::SuspendibleUpdate))
 	{
 		ActorVisitState result = AVS_SuspendedOrFailed;
 		// The work can throw (a failed or cancelled update, Actor::UpdateLock), and the exception
-		// comes back here; this thread takes the meta role back in that case too.
-		auto takeMetaThreadBack = make_scoped_exit([]() { SetMetaThreadID(); });
-		RunOnNewThreadWithStack(META_THREAD_STACK_SIZE, [this, &result]()
-			{
-				SetMetaThreadID();
-				assert(IsMetaThread());
-				result = this->base_type::SuspendibleUpdate();
-			}
-		);
+		// comes back here, as does the failure to start the thread.
+		RunMetaWorkOnNewThread([this, &result]() { result = this->base_type::SuspendibleUpdate(); });
 		return result;
 	}
 	return base_type::SuspendibleUpdate();

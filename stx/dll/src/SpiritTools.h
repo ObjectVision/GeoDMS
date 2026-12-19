@@ -12,6 +12,7 @@
 
 #include "StxBase.h"
 #include "utl/IncrementalLock.h"
+#include "utl/Environment.h" // RemainingStackSpace, STACK_GUARD_PARSER_REMAINING for stack_guard_p
 #include "xct/DmsException.h"
 
 #include "TextPosition.h"
@@ -188,10 +189,43 @@ struct syntaxError_gen
 
 template <typename ErrorArgT>
 inline syntaxError_gen
-syntaxError(ErrorArgT errMsg) 
-{ 
+syntaxError(ErrorArgT errMsg)
+{
 	return SharedStr(errMsg);
 }
+
+///////////////////////////////////////////////////////////////////////////////
+//
+//  stack_guard_p: a parse error instead of a stack overflow (PLN-A02)
+//
+//  The grammars recurse once per nesting level (about 2.1 KB of stack for a pair of parentheses when
+//  a configuration is read, 3.7 KB when a calculation rule is parsed to calculate it;
+//  doc/development/recursion-refactor-plan.md, "The parser"). This parser matches nothing and throws
+//  a parse error when no more than STACK_GUARD_PARSER_REMAINING of the stack is left. It is put where
+//  every level of nesting passes: at the start of `element` in the expression grammar and of
+//  `itemBlock` in the configuration grammar. The parse does not hand its work to a new thread: all
+//  parsing holds the Spirit mutex, and a nested parse on such a thread (an #include, the lifting of a
+//  function literal) would wait for that mutex, held by the thread that waits for it.
+//
+///////////////////////////////////////////////////////////////////////////////
+
+struct stack_guard_parser : public boost::spirit::parser<stack_guard_parser>
+{
+	typedef stack_guard_parser self_t;
+
+	template <typename ScannerT>
+	typename boost::spirit::parser_result<self_t, ScannerT>::type
+	parse(ScannerT const& scan) const
+	{
+		if (RemainingStackSpace() <= STACK_GUARD_PARSER_REMAINING)
+			throw boost::spirit::parser_error<error_descr_t, typename ScannerT::iterator_t>(scan.first
+			,	SharedStr("nesting too deep: the stack is nearly used up; reduce the nesting of parentheses, calls or containers")
+			);
+		return scan.empty_match();
+	}
+};
+
+const stack_guard_parser stack_guard_p = stack_guard_parser();
 
 ///////////////////////////////////////////////////////////////////////////////
 //

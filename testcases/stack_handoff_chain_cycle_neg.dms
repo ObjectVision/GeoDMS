@@ -1,0 +1,24 @@
+// STACK-HANDOFF: 65024 64
+// EXPECT-FAILURE: Invalid Recursion in UpdateMetaInfo detected.
+// PLN-A02: a chain of 2000 parameters whose first step refers back to the last, run with the
+// hand-off threshold of stack_handoff_chain_2000, so that the work changes threads several times on
+// its way round the cycle. The cycle must be reported, not end in a wait for a thread that waits for
+// this one. UpdateMetaInfoImpl2 finds it, because the item it comes back to is still updating its meta
+// info, a state of the item and not of the thread. A cycle is found there before any interest is
+// taken, so the hand-off in Actor::IncInterestCount is not on its path; a cycle through
+// ExplicitSuppliers is found in the same place.
+container stack_handoff_chain_cycle_neg
+{
+	container gen
+	{
+		unit<uint32> steps := range(uint32, 0, 2001);
+		attribute<string> itemName (steps) := 'p' + string(id(steps));
+		attribute<string> stepRule (steps) := id(steps) == 0 ? 'p2000 + 1.0' : 'p' + string(int32(id(steps)) - 1i) + ' + 1.0';
+	}
+	container chain := for_each_nedv(gen/itemName, gen/stepRule, void, float64);
+
+	container checks
+	{
+		parameter<float64> chain_end := /chain/p2000, IntegrityCheck = "chain_end == 2000.0";
+	}
+}

@@ -13,6 +13,10 @@
 #   GEODMS_RestrictedMode=1 and GEODMS_directories_ExportDir=<out-dir>/Export; no other case does.
 #   A line '// REMOVE-FIRST: <file name>' removes that file from %LocalDataDir%/GeoDmsTestcases
 #   before the case runs (#1426).
+#   A line '// STACK-HANDOFF: <threshold in KB> <stack size in MB>' runs the case with
+#   GEODMS_settings_StackHandoffThresholdKB and GEODMS_settings_HandoffThreadStackSizeMB set to those
+#   two numbers (PLN-A02); no other case gets them. Such a line without two numbers fails the case as
+#   BAD-STACK-HANDOFF.
 #   A case whose output has a line with 'Caught at Main:', where GeoDmsRun's exception translator
 #   writes an error to stderr and not to the /L log, fails as CAUGHT-AT-MAIN when it would otherwise
 #   pass: until #1384 that was how the Linux engine reported an error caught inside a nested call.
@@ -91,6 +95,8 @@ export GEODMS_directories_LocalDataDir="$OUT_DIR/LocalData"
 # the export folder of the cases that run in restricted mode; no other case gets restricted mode
 mkdir -p "$OUT_DIR/Export"
 unset GEODMS_RestrictedMode GEODMS_directories_ExportDir
+# the hand-off settings of the cases with a STACK-HANDOFF line; no other case gets them
+unset GEODMS_settings_StackHandoffThresholdKB GEODMS_settings_HandoffThreadStackSizeMB
 
 MAX_MEM_KB=$(awk -v g="$MAX_MEM_GB" 'BEGIN { printf "%d", g * 1048576 }')
 TIMEOUT_US=$(awk -v s="$TIMEOUT_SEC" 'BEGIN { printf "%d", s * 1000000 }')
@@ -241,10 +247,21 @@ for name in "${NAMES[@]}"; do
     while IFS= read -r f; do
         [[ -n "$f" && "$f" != */* && "$f" != *\\* && "$f" != *..* ]] && rm -f "$OUT_DIR/LocalData/GeoDmsTestcases/$f"
     done < <(tag_lines REMOVE-FIRST "$cfg")
-    run_env=()
+    run_vars=()
     if (( $(tag_lines RESTRICTED-MODE "$cfg" | wc -l) )); then
-        run_env=(env GEODMS_RestrictedMode=1 "GEODMS_directories_ExportDir=$OUT_DIR/Export")
+        run_vars+=(GEODMS_RestrictedMode=1 "GEODMS_directories_ExportDir=$OUT_DIR/Export")
     fi
+    stack_handoff=$(tag_lines STACK-HANDOFF "$cfg" | head -n 1)
+    if (( $(tag_lines STACK-HANDOFF "$cfg" | wc -l) )); then
+        if [[ "$stack_handoff" =~ ^([0-9]+)[[:space:]]+([0-9]+)$ ]]; then
+            run_vars+=("GEODMS_settings_StackHandoffThresholdKB=${BASH_REMATCH[1]}" "GEODMS_settings_HandoffThreadStackSizeMB=${BASH_REMATCH[2]}")
+        else
+            add_result "$stem" BAD-STACK-HANDOFF "" "$item" "STACK-HANDOFF needs a threshold in KB and a stack size in MB, not '$stack_handoff'"
+            continue
+        fi
+    fi
+    run_env=()
+    (( ${#run_vars[@]} )) && run_env=(env "${run_vars[@]}")
     run_guarded "$out" "${run_env[@]}" "$EXE" "/L$OUT_DIR/$stem.log" "$cfg" "${item_args[@]}"
     code=$RG_CODE
     if (( RG_PEAK_KB > PEAK_KB )); then PEAK_KB=$RG_PEAK_KB; PEAK_CASE=$stem; fi

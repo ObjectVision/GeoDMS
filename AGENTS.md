@@ -65,6 +65,18 @@ output folder of a round is kept for the next one, so a case that reads back a f
 has to write would otherwise pass on the file of an earlier round: `stor_gdalwrite_explicit_suppliers`
 passes that way on a build that never writes the file.
 
+**A case with a line `// STACK-HANDOFF: <threshold in KB> <stack size in MB>` runs with the two
+hand-off settings** (PLN-A02): both runners start its GeoDmsRun with
+`GEODMS_settings_StackHandoffThresholdKB` and `GEODMS_settings_HandoffThreadStackSizeMB` set to those
+numbers, and no other case gets either variable. When no more than the threshold is left of the stack,
+updating the meta info and taking interest hand their work to a new thread with a stack of the given
+size (`doc/development/recursion-refactor-plan.md`). At the defaults, 320 KB and 64 MB, no case of the
+battery reaches a hand-off; with `65024 64`, as in `stack_handoff_chain_2000.dms`, a thread hands off
+once it has used about 0.5 MB, so a chain of a few thousand steps changes threads many times. A line
+without two numbers fails the case as `BAD-STACK-HANDOFF`. GeoDmsRun reports at the end of a run, per
+place, how often it handed off and the lowest remaining stack, in lines that start with
+`Stack hand-offs in `.
+
 A case whose output has a line with `Caught at Main:` fails as `CAUGHT-AT-MAIN`, a positive as well
 as a negative, unless it failed already for another reason. Those words come from GeoDmsRun's
 exception translator (`reportMsg` in `run/exe/src/MainRun.cpp`), which writes the error to stderr

@@ -135,7 +135,8 @@ struct config_grammar : public boost::spirit::grammar<config_grammar>
 
 			//<item block> ::=	<begin block> <items> <end block> | <empty>
 			itemBlock =
-				LBRACE
+				stack_guard_p // PLN-A02: a parse error, not a stack overflow, for containers nested too deep
+			>>	LBRACE
 				[([&cp](...) { cp.DoBeginBlock();})]
 			>> *item
 				>> assert_d("item definition or block terminator '}' expected")[RBRACE]

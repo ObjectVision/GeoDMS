@@ -1,0 +1,12 @@
+// EXPECT-FAILURE: Invalid Recursion in UpdateMetaInfo detected.
+// PLN-A02: two calculation rules that refer to each other.
+container calc_rule_two_item_cycle_neg
+{
+	parameter<float64> a := b + 1.0;
+	parameter<float64> b := a + 1.0;
+
+	container checks
+	{
+		parameter<float64> c := a, IntegrityCheck = "c == 1.0";
+	}
+}

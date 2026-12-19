@@ -66,6 +66,13 @@ RTC_CALL void   SetMainThreadID() noexcept;
 void   SetMetaThreadID() noexcept;
 RTC_CALL bool   IsMainThread() noexcept;
 RTC_CALL bool   IsMetaThread() noexcept;
+
+// The hand-off of PLN-A02 (doc/development/recursion-refactor-plan.md): runs work on a new thread
+// with a stack of GetHandoffThreadStackSize() and waits for it. The new thread is the meta thread
+// while work runs, and the calling thread takes that role back afterwards, also when work throws;
+// an exception that leaves work, or the failure to start the thread, is thrown here. Call it from the
+// meta thread when StackHandoffDue(site) says so.
+void   RunMetaWorkOnNewThread(const std::function<void()>& work);
 bool   NoOtherThreadsStarted();
 bool   IsElevatedThread();
 UInt32 GetCallCount();

@@ -1,0 +1,12 @@
+// EXPECT-FAILURE: Calulation rule would create a circular dependency
+// PLN-A02: a calculation rule that refers to its own item. GeoDMS must report the circular
+// dependency and stop, not recurse until the stack overflows or wait for itself.
+container calc_rule_self_cycle_neg
+{
+	parameter<float64> a := a + 1.0;
+
+	container checks
+	{
+		parameter<float64> b := a, IntegrityCheck = "b == 1.0";
+	}
+}

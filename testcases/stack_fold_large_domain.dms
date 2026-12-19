@@ -1,0 +1,15 @@
+// PLN-A02: fold over a domain of 5000 elements. fold(D, f, x0) applies its step once per element
+// of D by a beta reduction (#1347), so the expression it builds nests as deep as D has elements, and
+// substituting, evaluating and calculating it recurse that deep.
+container stack_fold_large_domain
+{
+	unit<uint32> D : nrofrows = 5000;
+	function AddElem(parameter<uint32> e; parameter<uint32> acc) -> parameter<uint32> := acc + uint32(e);
+	parameter<uint32> total := fold(D, AddElem, 0u);
+
+	container checks
+	{
+		// 0 + 1 + ... + 4999
+		parameter<uint32> sum_of_ids := total, IntegrityCheck = "sum_of_ids == 12497500";
+	}
+}

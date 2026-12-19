@@ -1,0 +1,19 @@
+// EXPECT-FAILURE: nesting too deep
+// PLN-A02: a calculation rule with 40000 nested pairs of parentheses, put together as text during
+// the run and evaluated as an indirect expression. Parsing it to calculate it costs about 3.7 KB of
+// stack per pair, so it would need some 150 MB; the guard of the parser (stack_guard_p in
+// stx/dll/src/SpiritTools.h) fails the parse with "nesting too deep" before the stack of 64 MB runs
+// out. The configuration itself nests nothing deep, so reading and dumping it are not affected.
+container parse_nesting_too_deep_neg
+{
+	unit<uint32> Depth : nrofrows = 40000;
+	parameter<string> opening := AsList(const('(', Depth, string), '');
+	parameter<string> closing := AsList(const(')', Depth, string), '');
+	parameter<string> rule    := opening + '1.0' + closing;
+	parameter<float64> deep := = rule;
+
+	container checks
+	{
+		parameter<float64> x := deep, IntegrityCheck = "x == 1.0";
+	}
+}

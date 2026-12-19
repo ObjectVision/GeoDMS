@@ -23,6 +23,7 @@
 #include "dbg/Diagnostics.h"
 #include "dbg/DmsCatch.h"
 #include "utl/Environment.h"
+#include "utl/scoped_exit.h"
 
 namespace { // local defs
 
@@ -99,6 +100,19 @@ void SetMetaThreadID() noexcept
 {
 	sMetaThreadID = GetThreadID();
 	SetPriority();
+}
+
+void RunMetaWorkOnNewThread(const std::function<void()>& work)
+{
+	assert(IsMetaThread());
+	auto takeMetaThreadBack = make_scoped_exit([]() { SetMetaThreadID(); });
+	RunOnNewThreadWithStack(GetHandoffThreadStackSize(), [&work]()
+		{
+			SetMetaThreadID();
+			assert(IsMetaThread());
+			work();
+		}
+	);
 }
 
 bool IsMainThread() noexcept

@@ -215,6 +215,9 @@ struct expr_grammar : public boost::spirit::grammar<expr_grammar<Prod>>
 					);
 
 			element = // expr4
+				// PLN-A02: every level of nesting -- a pair of parentheses, an argument list, a unary
+				// operator, a container literal -- passes here, so the guard bounds them all
+				stack_guard_p >> (
 				numericValueElement
 				| stringValueElement
 				| scopeCall // requires specific production at html, not for keyExpr generation
@@ -238,7 +241,7 @@ struct expr_grammar : public boost::spirit::grammar<expr_grammar<Prod>>
 				| (PLUS >> element)
 				| (MINUS >> element)[([&](...) { cp.ProdUnaryOper(token::neg);})]
 				| (FENCE >> element)[([&](...) { cp.ProdUnaryOper(token::NrOfRows);})]
-				;
+				);
 
 			numericValueElement // expr4
 				=	unsignedReal  >> !suffix

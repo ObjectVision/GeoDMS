@@ -1215,7 +1215,15 @@ void Actor::IncInterestCount() const // NO UpdateMetaInfo, Just work on existing
 
     dms_assert( !DoesHaveSupplInterest() ); // PRECONDITION: m_InterestCount was 0 when specificSectionLock was obtained, so no supplier interest is registered
     try {
-        StartInterest(); // thread-safe (should leave things unchanged when throwing) ?
+        // PLN-A02 step 2: taking interest in a chain of suppliers recurses once per supplier, 1,440
+        // bytes a step (doc/development/recursion-refactor-plan.md), so near the end of the stack the
+        // rest goes to a new meta thread. This thread keeps its per-item lock and UpdateLock; a
+        // circular dependency back to this item finds AF_ChangingInterest, which belongs to the item,
+        // and throws before it waits for the per-item lock.
+        if (StackHandoffDue(stack_check_site::IncInterestCount))
+            RunMetaWorkOnNewThread([this]() { this->StartInterest(); });
+        else
+            StartInterest(); // thread-safe (should leave things unchanged when throwing) ?
     }
     catch (const DmsException& x)
     {

@@ -151,6 +151,8 @@ enum class RegDWordEnum
 	ResourceAwareScheduling = 4, // 0 = off, 1 = shadow (log what would be refused), 2 = enforce
 	SchedulerBudgetMB = 5,       // 0 = derive from MemoryRAM_MAX_GB x MemoryFlushThreshold
 	MemoryDrainage = 6,          // 1 = give freed <2MB stores back once RAM use passes MemoryFlushThreshold (default), 0 = never
+	StackHandoffThresholdKB = 7, // hand the meta work to a new thread when no more than this is left of the stack (default 320); utl/Environment.h
+	HandoffThreadStackSizeMB = 8,// the stack of such a thread (default 64)
 
 	count
 };

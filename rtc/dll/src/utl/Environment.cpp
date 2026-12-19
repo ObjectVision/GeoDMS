@@ -32,6 +32,7 @@
 #include "utl/splitPath.h"
 #include "LockLevels.h"
 #include <chrono>
+#include <cerrno>
 #include <cstring>
 #include <exception>
 #include <functional>
@@ -70,7 +71,9 @@ namespace {
 		                                        // RAM -- the same threshold that triggers MemoryDrainage --
 		                                        // unless SchedulerBudgetMB (/SB<MB>) overrides it.
 		{ "SchedulerBudgetMB", 0, false },
-		{ "MemoryDrainage", 1, false } // on by default; the trigger is MemoryFlushThreshold (doc SS8.1.32)
+		{ "MemoryDrainage", 1, false }, // on by default; the trigger is MemoryFlushThreshold (doc SS8.1.32)
+		{ "StackHandoffThresholdKB", 320, false }, // PLN-A02; bounds and caching in GetStackHandoffThreshold
+		{ "HandoffThreadStackSizeMB", 64, false }  // PLN-A02; the same as META_THREAD_STACK_SIZE
 	};
 	static_assert(std::size(s_RegDWordAttrs) == UInt32(RegDWordEnum::count)
 	,	"s_RegDWordAttrs needs exactly one row per RegDWordEnum enumerator (utl/Registry.h)");
@@ -3311,6 +3314,129 @@ void SetPerformanceLogging(bool enable)
 {
 	RTC_SetCachedDWord(RegDWordEnum::PerformanceLogging, enable ? 1 : 0);
 	s_PerformanceLoggingState.store(enable ? 2 : 1, std::memory_order_relaxed);
+}
+
+//  -----------------------------------------------------------------------
+// Stack hand-off settings and statistics (PLN-A02, doc/development/recursion-refactor-plan.md)
+
+namespace {
+	// 0 = not yet read; read once, like IsPerformanceLogging: the check runs at every UpdateMetaInfo.
+	std::atomic<SizeT> s_StackHandoffThreshold = 0;
+	std::atomic<SizeT> s_HandoffThreadStackSize = 0;
+
+	struct stack_site_statistics
+	{
+		std::atomic<UInt64> nrHandoffs = 0;
+		std::atomic<SizeT>  lowestRemaining = SizeT(-1); // SizeT(-1): never measured
+	};
+	stack_site_statistics s_StackSiteStatistics[UInt32(stack_check_site::count)];
+
+	CharPtr s_StackSiteNames[] = { "UpdateMetaInfo", "SuspendibleUpdate", "IncInterestCount" };
+	static_assert(std::size(s_StackSiteNames) == UInt32(stack_check_site::count));
+
+	// The environment variable GEODMS_settings_<key> overrides the registry (on POSIX the settings
+	// file), in the form of the string settings (GEODMS_directories_<key>), so that a runner can set
+	// the setting for a single process without touching the registry. Only a decimal number counts;
+	// another value is ignored. Read here and not in RTC_GetRegDWord, whose lock (RegisterAccess)
+	// ranks above the token registry that formatting the name of the variable may take.
+	DWORD GetRegDWordOrEnv(RegDWordEnum i)
+	{
+		SharedStr envValue;
+		if (PlatformInfo::GetEnvString("settings", s_RegDWordAttrs[UInt32(i)].key, envValue) && !envValue.empty())
+		{
+			char* end = nullptr;
+			errno = 0;
+			auto parsed = std::strtoul(envValue.c_str(), &end, 10);
+			if (!errno && end != envValue.c_str() && !*end && parsed <= static_cast<unsigned long>(DWORD(-1)))
+				return DWORD(parsed);
+		}
+		return RTC_GetRegDWord(i);
+	}
+
+	void ReadStackHandoffSettings()
+	{
+		DWORD thresholdKB = GetRegDWordOrEnv(RegDWordEnum::StackHandoffThresholdKB);
+		DWORD stackSizeMB = GetRegDWordOrEnv(RegDWordEnum::HandoffThreadStackSizeMB);
+		DWORD givenThresholdKB = thresholdKB, givenStackSizeMB = stackSizeMB;
+
+		stackSizeMB = Max<DWORD>(stackSizeMB, HANDOFF_THREAD_STACK_SIZE_MIN_MB);
+		stackSizeMB = Min<DWORD>(stackSizeMB, HANDOFF_THREAD_STACK_SIZE_MAX_MB);
+		SizeT stackSize = SizeT(stackSizeMB) << 20;
+
+		thresholdKB = Max<DWORD>(thresholdKB, STACK_HANDOFF_THRESHOLD_MIN_KB);
+		SizeT threshold = SizeT(thresholdKB) << 10;
+		if (threshold + HANDOFF_THREAD_MIN_USABLE_STACK > stackSize)
+		{
+			// the minimum stack size is far above the minimum threshold plus the margin
+			threshold = stackSize - HANDOFF_THREAD_MIN_USABLE_STACK;
+			assert(threshold >= (SizeT(STACK_HANDOFF_THRESHOLD_MIN_KB) << 10));
+		}
+		static_assert((SizeT(HANDOFF_THREAD_STACK_SIZE_MIN_MB) << 20) >= (SizeT(STACK_HANDOFF_THRESHOLD_MIN_KB) << 10) + HANDOFF_THREAD_MIN_USABLE_STACK);
+		static_assert((SizeT(STACK_HANDOFF_THRESHOLD_MIN_KB) << 10) > STACK_GUARD_PARSER_REMAINING);
+
+		s_HandoffThreadStackSize.store(stackSize, std::memory_order_relaxed);
+		s_StackHandoffThreshold.store(threshold, std::memory_order_relaxed);
+
+		if (stackSizeMB != givenStackSizeMB)
+			reportF_without_cancellation_check(MsgCategory::other, SeverityTypeID::ST_Warning
+			,	"HandoffThreadStackSizeMB {} is outside [{}, {}]; {} MB is used"
+			,	givenStackSizeMB, HANDOFF_THREAD_STACK_SIZE_MIN_MB, HANDOFF_THREAD_STACK_SIZE_MAX_MB, stackSizeMB);
+		if (threshold != (SizeT(givenThresholdKB) << 10))
+			reportF_without_cancellation_check(MsgCategory::other, SeverityTypeID::ST_Warning
+			,	"StackHandoffThresholdKB {} is below {} or leaves less than {} KB of a hand-off thread of {} MB; {} KB is used"
+			,	givenThresholdKB, STACK_HANDOFF_THRESHOLD_MIN_KB, HANDOFF_THREAD_MIN_USABLE_STACK >> 10, stackSizeMB, threshold >> 10);
+	}
+}
+
+RTC_CALL SizeT GetStackHandoffThreshold()
+{
+	auto threshold = s_StackHandoffThreshold.load(std::memory_order_relaxed);
+	if (!threshold)
+	{
+		ReadStackHandoffSettings();
+		threshold = s_StackHandoffThreshold.load(std::memory_order_relaxed);
+	}
+	return threshold;
+}
+
+RTC_CALL SizeT GetHandoffThreadStackSize()
+{
+	auto stackSize = s_HandoffThreadStackSize.load(std::memory_order_relaxed);
+	if (!stackSize)
+	{
+		ReadStackHandoffSettings();
+		stackSize = s_HandoffThreadStackSize.load(std::memory_order_relaxed);
+	}
+	return stackSize;
+}
+
+RTC_CALL bool StackHandoffDue(stack_check_site site)
+{
+	auto remaining = RemainingStackSpace();
+	auto& statistics = s_StackSiteStatistics[UInt32(site)];
+	auto lowest = statistics.lowestRemaining.load(std::memory_order_relaxed);
+	while (remaining < lowest && !statistics.lowestRemaining.compare_exchange_weak(lowest, remaining, std::memory_order_relaxed))
+		;
+	if (remaining > GetStackHandoffThreshold())
+		return false;
+	statistics.nrHandoffs.fetch_add(1, std::memory_order_relaxed);
+	return true;
+}
+
+RTC_CALL void ReportStackHandoffStatistics()
+{
+	for (UInt32 i = 0; i != UInt32(stack_check_site::count); ++i)
+	{
+		const auto& statistics = s_StackSiteStatistics[i];
+		auto lowest = statistics.lowestRemaining.load(std::memory_order_relaxed);
+		if (lowest == SizeT(-1))
+			reportF_without_cancellation_check(MsgCategory::other, SeverityTypeID::ST_MajorTrace
+			,	"Stack hand-offs in {}: 0, lowest remaining stack: not measured", s_StackSiteNames[i]);
+		else
+			reportF_without_cancellation_check(MsgCategory::other, SeverityTypeID::ST_MajorTrace
+			,	"Stack hand-offs in {}: {}, lowest remaining stack: {} KB"
+			,	s_StackSiteNames[i], statistics.nrHandoffs.load(std::memory_order_relaxed), lowest >> 10);
+	}
 }
 
 // Same tri-state caching trick: 0 = not yet read, else 1 + the mode.

@@ -679,6 +679,8 @@ int main2(int argc, char** argv)
 	DMS_SE_CALLBACK_BEGIN
 
 		auto result = main2_without_SE(argc, argv);
+		// PLN-A02: "Stack hand-offs in <place>: ..." per place of the check, while the /L log is open
+		ReportStackHandoffStatistics();
 		ProcessMainThreadOpers();
 		return result;
 
