@@ -4,7 +4,8 @@
 reference-counting systems coexist and that the in-repo `WeakPtr<T>` was a raw pointer named like a weak
 pointer (PLN-A05). On 2026-12-18 `WeakPtr<T>` was renamed `ObserverPtr<T>` (section 9.1), and on
 2026-12-19 steps 9.2, 9.3, 9.4 and 9.7 landed in 3cdb7a868, step 9.6 in 82be8317d, and step 9.8 in
-4b615f835 and a second commit for #1436; section 5
+4b615f835 and a second commit for #1436, and the two defects of section 9.5 were fixed in 59a2e46c4
+(#1437); section 5
 records why the intrusive count stays, section 8 why sections 15.1, 15.2 and 15.7 of the migration
 plan are not taken up, and section 9 the steps and what is left of them. The TreeItem family moved
 from the intrusive `SharedPtr`/`WeakPtr` to `std::shared_ptr`/`std::weak_ptr` on 2026-06-28
@@ -177,9 +178,10 @@ holder is a `std::weak_ptr` (for a std-managed object) or an owner. An `Observer
 beyond one call states in a comment why its object outlives every dereference: the object outlives the
 holder by construction (a static registry, an iterator into its container), the holder lives within one
 call while the caller keeps the owner, or named code resets the pointer before the object dies. A review
-on 2026-12-18 sorted the 47 stored `ObserverPtr`s that way: one has a demonstrated gap (section 9.3),
-and two have a possible problem that is not verified (section 9.5). Most of them do not have that comment
-yet; adding it, and removing the two that sit in code nothing uses (`ConstTileIter`,
+on 2026-12-18 sorted the 47 stored `ObserverPtr`s that way: one had a demonstrated gap (section 9.3)
+and two a possible problem (section 9.5). Those three are fixed, and one of them,
+`SelCaret::m_EntityIndexCollectorPtr`, is an owner since 59a2e46c4. Most of the others do not have that
+comment yet; adding it, and removing the two that sit in code nothing uses (`ConstTileIter`,
 `LockedIndexCollectorPtr`), is a small follow-up.
 
 ## 6. The guard
@@ -250,9 +252,10 @@ reference-counting systems coexist and that the in-repo `WeakPtr<T>` was a raw p
 the intrusive side, and retiring one of the two systems. Retiring a system is not proposed, for the
 reasons in section 5. Step 9.1 is done. The steps 9.2 to 9.8 were accepted on 2026-12-18; 9.2, 9.3,
 9.4 and 9.7 landed on 2026-12-19 in 3cdb7a868, 9.6 in 82be8317d, and 9.8, option (a) of
-`doc/development/save-load-desktop-findings.md`, in 4b615f835 and a second commit for #1436.
-Sections 9.6 to 9.8 worked out three points of section 8; section 8 lists that of 9.8, item 15.4 of
-the migration plan, among the follow-ups that are done, and the other two are gone from it.
+`doc/development/save-load-desktop-findings.md`, in 4b615f835 and a second commit for #1436. The two
+possible defects of 9.5 were fixed in 59a2e46c4 (#1437). Sections 9.6 to 9.8 worked out three points
+of section 8; section 8 lists that of 9.8, item 15.4 of the migration plan, among the follow-ups that
+are done, and the other two are gone from it.
 
 ### 9.1 Rename `WeakPtr<T>` to `ObserverPtr<T>` (done 2026-12-18)
 
@@ -280,10 +283,11 @@ The three Debug checks that edd256437 relaxed on 2026-06-28 are restored. At tha
 lived. The three checks are that `SharedPtr(p, existing_obj)` calls `IncRef` again instead of
 `AdoptRef`, that `MG_DEBUG_REFCOUNT` is on in Debug, and that `~SharedBase` asserts again that no owner
 is left. Since 3f17a26e5 no class derives from both systems, so the reason is gone. The change is in
-`ptr/SharedPtr.h` and `ptr/SharedBase.cpp`, in Debug only. `MG_DEBUG_REFCOUNT` and the assert in
-`~SharedBase` would show in a Debug run the race in which `GetFuncDC()` takes over a `FuncDC` that is
-being destroyed (9.5), if it occurs; `IncRef` would not, because `GetFuncDC()` uses the constructor for
-a new object. In the Debug batteries the checks fired in one place: `~TRecordSet` in the ODBC storage
+`ptr/SharedPtr.h` and `ptr/SharedBase.cpp`, in Debug only. Since 59a2e46c4 `GetFuncDC()` takes its
+reference with `no_zombies` and can no longer take over a `FuncDC` that is being destroyed (9.5); before
+that, `MG_DEBUG_REFCOUNT` and the assert in `~SharedBase` would have shown that race in a Debug run, had
+it occurred, and `IncRef` would not, because `GetFuncDC()` used the constructor for a new object. In the
+Debug batteries the checks fired in one place: `~TRecordSet` in the ODBC storage
 manager (`stg/dll/src/odbc/ODBCImp.cpp`) read its own count after the last release had stamped it as
 released, and now asks `IsOwned()`, which recognises that stamp. With that change the testcases, XML
 round-trip and DMS round-trip batteries pass in Debug. `doc/code-audit-2026-09-27.md` lists
@@ -345,17 +349,24 @@ Two points are open:
   changed. An owning snapshot does not help there, because the copy that makes the snapshot is the
   read that races. This is derived from the code, not reproduced, and no failure has been reported.
 
-### 9.5 Two possible defects, reported as #1437
+### 9.5 Two possible defects, #1437 (fixed 2026-12-19, 59a2e46c4)
 
-- `OperationContext::GetFuncDC()` makes an owner of `m_FuncDC` under `cs_ThreadMessing` with the
-  constructor for a new object, which calls `AdoptRef`, and not with `no_zombies` (`DuplRef`), which
-  refuses when the count is already 0. If the last owner of a `FuncDC` drops on another thread before
-  `~FuncDC` clears the pointer, the context takes over an object that is being destroyed. Whether that
-  order can occur is not verified.
-- `SelCaret::m_EntityIndexCollectorPtr` is never dereferenced but is a key in a map. When the address
-  of a freed `IndexCollector` is reused, the key can match a new collector. That can at most show a
-  wrong selection in the GUI, not crash, because the data comes from elsewhere; whether it occurs is
-  not verified.
+- `OperationContext::GetFuncDC()` made an owner of `m_FuncDC` under `cs_ThreadMessing` with the
+  constructor for a new object, which calls `AdoptRef`. `~FuncDC` clears `m_FuncDC` under that lock,
+  but only after `StopSupplInterest`, which runs without it, so in between the count of the `FuncDC`
+  is already 0 while `m_FuncDC` still points at it. A thread that called `GetFuncDC()` in that window
+  took over an object that was being destroyed, and released it a second time. `GetFuncDC()` now
+  constructs with `no_zombies` (`DuplRef`), which gives an empty pointer when the count is 0, and
+  `RefreshEstimateForAdmission` no longer asserts that it gets a `FuncDC`.
+- `SelCaret::m_EntityIndexCollectorPtr` is half of the key under which `ViewPort::m_SelCaretMap`
+  finds a caret. It was an `ObserverPtr`: when the address of a freed `IndexCollector` was reused, a
+  new collector could find the caret made for the old one, which draws with the index array and the
+  grid coordinates of the old collector, and so shows a selection computed for that collector. The
+  caret now owns its collector (`SharedPtr<const IndexCollector>`), and `GridLayer::DoInvalidate`
+  drops the caret before the layer drops its collector, so that an invalidated layer gets a new
+  collector and not the old one back from `s_IndexCollectorMap`.
+
+Neither defect was reproduced; the fix rests on reading the code.
 
 ### 9.6 Keep the kept units with the cache root (done 2026-12-19, 82be8317d, #1435)
 
