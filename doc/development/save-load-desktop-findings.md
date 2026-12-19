@@ -1,14 +1,13 @@
 # Save/Load Desktop (collection of Views) — findings & effort estimate
 
-*Status (2026-10-06): still no decision between (a) phasing out and (b) save and load in `.dms`
-syntax (audit PLN-A15 of the code audit of 2026-09-27), and nothing has changed since 2026-06-13:
-`SHV_DataView_StoreDesktopData` has no callers, and `SM_Save` still occurs 27 times in
-`shv/dll/src`, the enum value and that function's own call included. The ownership plan's removal of
-`GraphicObject::Sync` and with it of `TreeItem::Reorder` (item 15.4 of the archived
-`std-ptr-migration-plan.md`, still open in `doc/development/ownership.md`) waits on this decision. Moved from the repository root on 2026-10-06; the code anchors of
-section 7 are re-pinned to HEAD of that date.*
+*Status (2026-12-18): option (a), phasing out, was chosen on 2026-12-18. No configuration is assumed
+to define views in TreeItems. `GraphicObject::Sync` gives way to a bind step, and with it go the load and
+save branches, `SHV_DataView_StoreDesktopData` and `TreeItem::Reorder`; section 9.8 of
+`doc/development/ownership.md` and issue #1436 describe the work, which has not started. Option (b) and its estimate
+below are kept as the record of what was weighed. Moved from the repository root on 2026-10-06; the code
+anchors of section 7 are re-pinned to HEAD of that date.*
 
-_Date: 2026-06-13 · Branch: refactor_linux_gui · Status: investigation only, no decision taken_
+_Date: 2026-06-13 · Branch: refactor_linux_gui · Status: investigation; option (a) chosen on 2026-12-18_
 
 Context: deciding whether to (a) phase out the Desktop save/load internals completely, or
 (b) re-add explicit GUI actions to **save and load desktop definitions in `.dms` syntax**,

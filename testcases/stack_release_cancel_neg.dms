@@ -1,0 +1,33 @@
+// EXPECT-FAILURE: ordered_union_data: the concatenation of the argument values is not non-decreasing.
+// PLN-A02 step 4: a chain of 7000 parameters that is scheduled but not calculated when its consumer fails.
+// The consumer also reads 'bad', which fails in the data phase (as oper_ordered_union_data_neg1.dms does), so
+// the consumer loses its interest while the contexts of the chain wait for their suppliers. Each context owns
+// its supplier context, and ending one released the next from the release bin of the one before,
+// OnEnd -> ~OperationContext -> OnEnd, about 210 bytes of stack a step in the Release build of 2026-12-18.
+// The release bins now go on the worklist of the thread, which empties them in a loop and runs the
+// scheduler once afterwards.
+container stack_release_cancel_neg
+{
+	container gen
+	{
+		unit<uint32> steps := range(uint32, 0, 7001);
+		attribute<string> itemName (steps) := 'p' + string(id(steps));
+		attribute<string> stepRule (steps) := id(steps) == 0 ? '0.0' : 'p' + string(int32(id(steps)) - 1i) + ' + 1.0';
+	}
+	container chain := for_each_nedv(gen/itemName, gen/stepRule, void, float64);
+
+	unit<uint32> Ax : nrofrows = 3
+	{
+		attribute<uint32> descending : [ 3, 2, 1 ];
+	}
+	unit<uint32> AB := union_unit(Ax, Ax)
+	{
+		attribute<uint32> v := ordered_union_data(., Ax/descending, Ax/descending);
+	}
+	parameter<float64> bad := float64(sum(AB/v));
+
+	container checks
+	{
+		parameter<float64> chain_end := /chain/p7000 + bad, IntegrityCheck = "chain_end == 7000.0";
+	}
+}

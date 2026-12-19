@@ -229,15 +229,17 @@ private:
 		else
 			OptionalInterestInc<IVal>(get_ptr());
 	}
+	// The garbage of the release goes to dispose_garbage: emptying it releases interest held by the item, and
+	// a release inside that release waits on the worklist of the thread instead of nesting (PLN-A02).
 	void dec_interest() const noexcept
 	{
 		if constexpr (is_std_weak_ptr_v<CPtr>)
 		{
 			if (auto p = m_Item.lock())
-				OptionalInterestDec<IVal>(p.get());
+				dispose_garbage(OptionalInterestDec<IVal>(p.get()));
 		}
 		else
-			OptionalInterestDec<IVal>(get_ptr());
+			dispose_garbage(OptionalInterestDec<IVal>(get_ptr()));
 	}
 
 	CPtr m_Item;

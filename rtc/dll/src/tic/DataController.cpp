@@ -167,7 +167,7 @@ void TreeItemDualRef::Set(const TreeItem* ti, bool isNew)
 		if (auto x = GetInterestPtrOrNull())
 		{
 			if (m_Data)
-				DecDataInterestCount();
+				dispose_garbage(DecDataInterestCount());
 			m_Data.clear();
 
 			try {
@@ -222,7 +222,7 @@ void TreeItemDualRef::Clear()
 		if (!m_State.Get(DCF_IsTmp))
 		{
 			if (GetInterestCount())
-				DecDataInterestCount();
+				dispose_garbage(DecDataInterestCount());
 			if (!m_State.Get(DCF_IsOld))
 				const_cast<TreeItem*>(curr.get())->EnableAutoDelete();
 		}

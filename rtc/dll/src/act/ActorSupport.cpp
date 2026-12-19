@@ -14,6 +14,7 @@
 // ==== garbage_can ====
 
 #include "act/garbage_can.h"
+#include <utility>
 
 void garbage_can::clear() noexcept {
     // in the order in which the types were first added; a destructor may not add to the can it is in
@@ -60,6 +61,55 @@ void garbage_can::merge_from(garbage_can&& other)
     other.bins.clear();
 }
 
+// ==== dispose_garbage ====
+
+// The worklist of the outermost dispose_garbage on this thread, and what waits for it to be empty.
+static thread_local std::vector<garbage_can>* td_DisposalWorklist = nullptr;
+static thread_local void (*td_AfterDisposal)() noexcept = nullptr;
+
+void dispose_garbage(garbage_can&& can) noexcept
+{
+    if (can.empty())
+        return;
+
+    if (td_DisposalWorklist)
+    {
+        try {
+            td_DisposalWorklist->emplace_back(std::move(can)); // leaves can as it was when it throws
+            return;
+        }
+        catch (...) {}
+        can.clear(); // no room on the worklist: in place, nested as before
+        return;
+    }
+
+    std::vector<garbage_can> worklist;
+    td_DisposalWorklist = &worklist;
+    can.clear();
+    while (!worklist.empty())
+    {
+        // out of the worklist before it is emptied: its destructors add to the worklist, which may move it
+        garbage_can next = std::move(worklist.back());
+        worklist.pop_back();
+        next.clear();
+    }
+    td_DisposalWorklist = nullptr;
+
+    // outside the disposal: what func disposes of has an outermost dispose_garbage of its own
+    while (auto func = std::exchange(td_AfterDisposal, nullptr))
+        func();
+}
+
+void after_disposal(void (*func)() noexcept) noexcept
+{
+    assert(func);
+    if (td_DisposalWorklist && (!td_AfterDisposal || td_AfterDisposal == func))
+    {
+        td_AfterDisposal = func;
+        return;
+    }
+    func();
+}
 
 
 

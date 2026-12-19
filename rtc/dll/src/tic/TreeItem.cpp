@@ -775,7 +775,7 @@ void TreeItem::RemoveItem(TreeItem* child)
 	}
 	ReleaseSubItem(child); // unlink, clear weak m_Parent, release the parent's ownership (may destroy child)
 	if (mustDisconnectInterest)
-		DecInterestCount(); // 'this' is the parent that carried the child's interest
+		dispose_garbage(DecInterestCount()); // 'this' is the parent that carried the child's interest
 }
 
 //----------------------------------------------------------------------
@@ -918,7 +918,7 @@ void TreeItem::SetDC(DataControllerRef newDC, const TreeItem* newRefItem) const
 			dbg_assert(dcIC >= 1);
 			oldDC = std::move(mc_DC);
 			dms_assert(!mc_DC);
-			oldDC->DecInterestCount();
+			dispose_garbage(oldDC->DecInterestCount());
 			dbg_assert(oldDC->GetInterestCount() == dcIC);
 		}
 		// NB: the old referred-item interest is NO LONGER released here. mc_RefItem is now a weak_tree_ptr
@@ -1374,7 +1374,7 @@ struct OldRefDecrementer
 	~OldRefDecrementer() {
 		DMS_ENTERS_ITEM(ord_level_type::ItemRegister, dms_exclusive_v);
 		if (m_Item)
-			m_Item->DecInterestCount();
+			dispose_garbage(m_Item->DecInterestCount());
 	}
 };
 
@@ -1384,7 +1384,7 @@ struct OldDcInterestDecrementer : SharedPtr<const DataController>
 	using SharedPtr::operator=;
 	~OldDcInterestDecrementer() {
 		if (has_ptr())
-			get()->DecInterestCount();
+			dispose_garbage(get()->DecInterestCount());
 	}
 };
 

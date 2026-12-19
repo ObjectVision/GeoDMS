@@ -189,10 +189,34 @@ public:
         bin.ensure_capacity(bin.count + bin.reserved);
     }
 
+    // True when the can holds no object; room made with reserve() is not an object.
+    bool empty() const noexcept {
+        for (const auto& bin : bins)
+            if (bin.count)
+                return false;
+        return true;
+    }
+
     RTC_CALL void clear() noexcept;
 
     void merge_from(garbage_can&& other);
 };
+
+// ---------------------------------------------------------------------- dispose_garbage
+// Empties a can without nesting the emptying of the next one (PLN-A02). Releasing interest and ending an
+// OperationContext each leave a can whose objects, when destroyed, release interest in the next item or
+// end the next context, and so leave the next can, from inside the destructor of an object in the can
+// before: along a chain of parameters that nests once per step. Called while this thread is emptying a
+// can through dispose_garbage already, it puts the can on a worklist of the thread and returns; the
+// outermost call empties the worklist in a loop, the can added last first. When there is no room on the
+// worklist, the can is emptied in place, nested as before.
+RTC_CALL void dispose_garbage(garbage_can&& can) noexcept;
+
+// Runs func once the outermost dispose_garbage on this thread has emptied its worklist, and right away
+// when this thread is not emptying one: what has to follow the disposal of a can then also follows the
+// cans that wait on the worklist. A func that is waiting already is not added again; while another one
+// waits, func runs right away.
+RTC_CALL void after_disposal(void (*func)() noexcept) noexcept;
 
 
 // Pipe-insertion operators for syntax sugar
