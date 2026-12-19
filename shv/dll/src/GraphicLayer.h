@@ -59,7 +59,6 @@ public:
 	void SetThemeAndActivate(Theme* theme, const AbstrDataItem* focus);
 
 //	override virtual methods of GraphicObject
-	void Sync(TreeItem* viewContext, ShvSyncMode sm) override;
 	void FillMenu(MouseEventDispatcher& med)         override;
   	void SetActive(bool newState)                    override;
 	bool OnCommand(ToolButtonID id)                  override;

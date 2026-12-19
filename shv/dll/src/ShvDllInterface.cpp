@@ -66,7 +66,7 @@ SHV_CALL void DMS_CONV DMS_Shv_Load()
 // ============   "C" interface funcs
 #include "MapControl.h"
 
-auto DMS_CONV SHV_DataView_Create(TreeItem* context, ViewStyle ct, ShvSyncMode sm) -> std::weak_ptr<DataView>
+auto DMS_CONV SHV_DataView_Create(TreeItem* context, ViewStyle ct) -> std::weak_ptr<DataView>
 {
 	DMS_CALL_BEGIN
 
@@ -78,28 +78,30 @@ auto DMS_CONV SHV_DataView_Create(TreeItem* context, ViewStyle ct, ShvSyncMode s
 		std::shared_ptr<DataView> result;
 		switch (ct) {
 			case tvsMapView:
-				result = std::make_shared<GraphDataView>(context, sm);
-				result->SetContents(std::static_pointer_cast<MovableObject>(make_shared_gr<MapControl>(result.get())(result.get())), sm);
+				result = std::make_shared<GraphDataView>(context);
+				result->SetContents(std::static_pointer_cast<MovableObject>(make_shared_gr<MapControl>(result.get())(result.get())));
 				break;
 
 			case tvsHistogram:
-				result = std::make_shared<ChartDataView>(context, sm);
-				result->SetContents(std::static_pointer_cast<MovableObject>(make_shared_gr<ChartControl>(result.get())(result.get())), sm);
+				result = std::make_shared<ChartDataView>(context);
+				result->SetContents(std::static_pointer_cast<MovableObject>(make_shared_gr<ChartControl>(result.get())(result.get())));
 				break;
 
 			case tvsPaletteEdit:
 			case tvsClassificationEdit:
 				if (auto adi = AsDynamicDataItem(context)) {
-					result = std::make_shared<EditPaletteView>(context, sm);
-					result->SetContents(std::make_shared<EditPaletteControl>(result.get(), adi), sm);
+					result = std::make_shared<EditPaletteView>(context);
+					auto editPaletteControl = std::make_shared<EditPaletteControl>(result.get(), adi);
+					editPaletteControl->AddBreakColumn(nullptr, nullptr, nullptr); // creates its table and its PaletteControl
+					result->SetContents(editPaletteControl);
 				}
 				break;
 
 			case tvsTableView:
 			case tvsTableContainer: {
-				auto tableRes = std::make_shared<TableDataView>(context, sm);
+				auto tableRes = std::make_shared<TableDataView>(context);
 				result = tableRes;
-				result->SetContents(std::static_pointer_cast<MovableObject>(make_shared_gr<DefaultTableViewControl>(result.get())(result.get())), sm);
+				result->SetContents(std::static_pointer_cast<MovableObject>(make_shared_gr<DefaultTableViewControl>(result.get())(result.get())));
 				if (!tableRes->GetTableControl()->IsActive())
 					result->Activate(tableRes->GetTableControl());
 
@@ -110,8 +112,8 @@ auto DMS_CONV SHV_DataView_Create(TreeItem* context, ViewStyle ct, ShvSyncMode s
 			case tvsSubItemSchema:
 			case tvsSupplierSchema:
 			case tvsExprSchema:
-				result = std::make_shared <ItemSchemaView>(context, ct, sm);
-				result->SetContents(std::static_pointer_cast<MovableObject>(make_shared_gr<MapControl>(result.get())(result.get())), sm);
+				result = std::make_shared <ItemSchemaView>(context, ct);
+				result->SetContents(std::static_pointer_cast<MovableObject>(make_shared_gr<MapControl>(result.get())(result.get())));
 				break;
 		}
 		if (result) {
@@ -121,19 +123,6 @@ auto DMS_CONV SHV_DataView_Create(TreeItem* context, ViewStyle ct, ShvSyncMode s
 
 	DMS_CALL_END
 	return {};
-}
-
-void DMS_CONV SHV_DataView_StoreDesktopData(DataView* dv)
-{
-	DMS_CALL_BEGIN
-
-		dms_assert(dv);
-		TreeItem* vc = dv->GetViewContext();
-		dms_assert(vc); // INVARIANT of DataView
-		if (!vc->IsEndogenous())
-			dv->GetContents()->Sync(vc, SM_Save);
-
-	DMS_CALL_END
 }
 
 auto DMS_CONV SHV_DataView_CreateViewDataConfigTable(DataView* dv) -> TreeItem*

@@ -66,7 +66,6 @@ public:
 	void SelectPolygon(const CrdPoint* first, const CrdPoint* last, EventID eventID) override;
 
 //	override virtuals of GraphicObject
-	void Sync(TreeItem* viewContext, ShvSyncMode sm) override; // persist draw mode; suppress auto-zoom on reload
 	bool OnCommand(ToolButtonID id) override;
 	void FillLcMenu(MenuData& menuData) override;
 	bool ShowSelectedOnlyEnabled() const override { return true; }

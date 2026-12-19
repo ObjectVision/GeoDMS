@@ -22,7 +22,7 @@ class TableDataView : public DataView
 {
 	typedef DataView base_type;
 public:
-	TableDataView(TreeItem* viewContext, ShvSyncMode sm);
+	TableDataView(TreeItem* viewContext);
 
 	auto GetViewType() const -> ViewStyle override { return ViewStyle::tvsTableView; }
 

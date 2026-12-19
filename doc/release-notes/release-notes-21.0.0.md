@@ -47,6 +47,10 @@ A pre-release is not published on PyPI; install a wheel from the assets with `pi
 - On Linux, GeoDmsRun and GeoDmsGuiQt give their main thread the same 64 MB stack as on Windows, so deep configurations, such as a long chain of iterated calculations, no longer crash there. Before, the main thread had the 8 MB that Linux gives by default, and a chain of 7000 steps or more ended in a segmentation fault (PLN-A03).
 - On Linux, `exec_ec` reports an error when waiting for its program fails, for instance when the process that runs GeoDMS ignores SIGCHLD. Before, it returned 0, as if the program had succeeded (INF-A07).
 
+## Views
+
+- A view no longer writes items for its state under its item in `/Desktops/Default`, such as `View1`: the visibility, sizes and draw mode of its layers and columns, and the references to the attributes of their themes. They were written when a layer or a column was added to the view, and when a layer was hidden, moved or given another theme, and nothing read them back, since the GUI does not save or load a desktop. What remains there is an item per object of the view, the region of interest and world unit of a map or chart, the GroupBy of a table and the selections (#1436).
+
 ## GUI command line and test scripts
 
 - In a run of GeoDmsGuiQt with a test script (`/T`), an error that would open a modal dialog, such as a configuration that does not load, a view on a failed item or a failed export, is reported in the log and on stderr, and the run exits with 1. Before, the run exited with 0 when the configuration did not load, or waited until someone closed the dialog. Without `/T` nothing changes (#1380, #1424).

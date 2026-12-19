@@ -189,16 +189,6 @@ void ScalableObject::DoInvalidate() const
 // class: ScalableObject --- override GraphicObject
 //----------------------------------------------------------------------
 
-void ScalableObject::Sync(TreeItem* viewContext, ShvSyncMode sm)
-{
-	dms_assert(viewContext);
-	base_type::Sync(viewContext, sm);
-
-	SyncState(this, viewContext, GetTokenID_mt("DetailsVisible"), SOF_DetailsVisible, true, sm);
-	SyncState(this, viewContext, GetTokenID_mt("Topographic"), SOF_Topographic, false, sm);
-}
-
-
 void ScalableObject::OnVisibilityChanged()
 {
 	base_type::OnVisibilityChanged();
@@ -224,9 +214,6 @@ void ScalableObject::ToggleDetailsVisibility()
 {
 	m_State.Toggle(SOF_DetailsVisible);
 	m_cmdDetailsVisibilityChanged();
-
-	if (GetContext())
-		SaveValue<Bool>(GetContext(), GetTokenID_mt("DetailsVisible"), DetailsVisible());
 }
 
 //----------------------------------------------------------------------

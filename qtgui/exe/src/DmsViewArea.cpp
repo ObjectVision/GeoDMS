@@ -291,7 +291,7 @@ QDmsViewArea::QDmsViewArea(QMdiArea* parent, TreeItem* viewContext, const TreeIt
 	assert(currItem); // Precondition
 	setAcceptDrops(true);
 
-	m_DataView = SHV_DataView_Create(viewContext, viewStyle, ShvSyncMode::SM_Load);
+	m_DataView = SHV_DataView_Create(viewContext, viewStyle);
 	auto dv = m_DataView.lock();
 	if (!dv)
 		throwErrorF("CreateView", "Cannot create view with style {} with context '{}'"

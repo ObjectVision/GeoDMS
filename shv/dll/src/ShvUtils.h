@@ -97,37 +97,21 @@ grid_coord_key GetGridCoordKey(const AbstrUnit* geoUnit);
 // section : TreeItem Properties
 //----------------------------------------------------------------------
 
-SharedStr       GetViewData  (const TreeItem* item);         // look  at DialogData of subItem "ViewData"
-void            SetViewData  (TreeItem* item, CharPtr data); // store at DialogData of subItem "ViewData"
-
 const TreeItem* GetNextDialogDataRef(const TreeItem* item, CharPtr& i, CharPtr e);
 
 const TreeItem* GetDialogDataRef(const TreeItem* item);
-void            SetDialogDataRef(      TreeItem* item, const TreeItem* ref);
 
 SHV_CALL auto GetMappedData(const TreeItem* ti) -> const AbstrDataItem*;
 SHV_CALL bool RefersToMappable(const TreeItem* ti);
 
 //----------------------------------------------------------------------
-// section : Sync & Save
+// section : Values under a context item
 //----------------------------------------------------------------------
 
-void SyncRef(std::shared_ptr<const TreeItem>& ptr, TreeItem* context, TokenID id, ShvSyncMode sm);
-void SyncRef(SharedDataItemInterestPtr& ptr, TreeItem* context, TokenID id, ShvSyncMode sm);
-void SyncRef(std::shared_ptr<const AbstrUnit>& ptr, TreeItem* context, TokenID id, ShvSyncMode sm);
-
+// The value of the parameter nameID under context, or defaultValue when there is none; the export
+// settings are read this way (ExportInfo).
 template <typename T>
 T LoadValue(const TreeItem* context, TokenID nameID, typename param_type<T>::type defaultValue = UNDEFINED_VALUE(T) );
-
-template <typename T>
-void SaveValue(TreeItem* context, TokenID nameID, typename param_type<T>::type value);
-
-template <typename T>
-void SyncValue(TreeItem* context, TokenID nameID, T& value, typename param_type<T>::type defaultValue, ShvSyncMode sm);
-void SyncValue(TreeItem* context, TokenID nameID, SharedStr& value, ShvSyncMode sm);
-
-
-void SyncState(GraphicObject* obj, TreeItem* context, TokenID stateID, UInt32 state, bool defaultValue, ShvSyncMode sm);
 
 void ChangePoint(AbstrDataItem* pointItem, const CrdPoint& point, bool isNew);
 
@@ -136,7 +120,7 @@ void ChangePoint(AbstrDataItem* pointItem, const CrdPoint& point, bool isNew);
 //----------------------------------------------------------------------
 // All chart kinds share the tvsHistogram ViewStyle; the kind is carried on the
 // chart's view-context item (via its DialogType token) so the create-action can
-// seed it and it round-trips through desktop save/load.
+// seed it.
 
 enum class ChartKind : UInt8 { Histogram, Scatter, Line, Bar, Pie };
 
@@ -151,8 +135,6 @@ TokenID UniqueName(TreeItem* context, CharPtr nameBase);
 SHV_CALL TokenID UniqueName(TreeItem* context, TokenID nameBaseID);
 TokenID UniqueName(TreeItem* context, const Class* cls);
 TokenID CopyName(TreeItem* context, TokenID orgNameID);
-
-std::shared_ptr<GraphicObject> CreateFromContext(TreeItem* context, GraphicObject* owner);
 
 //---+-------------------------------------------------------------------
 // section : CheckedGdiCall

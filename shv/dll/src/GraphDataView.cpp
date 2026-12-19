@@ -40,7 +40,7 @@
 // GraphDataView Implementation
 
 
-GraphDataView::GraphDataView(TreeItem* viewContext, ShvSyncMode sm)
+GraphDataView::GraphDataView(TreeItem* viewContext)
 :	DataView(viewContext)
 {}
 

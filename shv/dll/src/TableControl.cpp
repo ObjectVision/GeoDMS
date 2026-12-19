@@ -758,56 +758,6 @@ ready:
 	NotifyRowColChange();
 }
 
-FormattedOutStream& operator << (FormattedOutStream& fos, const SelRange& sr)
-{
-	fos << sr.m_Begin << ";" << sr.m_Curr << ";" << sr.m_End;
-	return fos;
-}
-
-FormattedInpStream& operator >> (FormattedInpStream& fis, SelRange& sr)
-{
-	fis >> sr.m_Begin >> ";" >> sr.m_Curr >> ";" >> sr.m_End;
-	return fis;
-}
-
-//	override GraphicObject virtuals for size & display of GraphicObjects
-void TableControl::Sync(TreeItem* viewContext, ShvSyncMode sm)
-{
-	dms_assert(viewContext);
-	base_type::Sync(viewContext, sm);
-	if (sm == SM_Load)
-	{
-		SizeT n = NrEntries(); 
-		while (n)
-			ProcessDIC(GetColumn(--n));
-	}
-	if (sm==SM_Save)
-	{
-		VectorOutStreamBuff mosb;
-		FormattedOutStream outStream(&mosb, FormattingFlags::None);
-		outStream << m_Rows << ";" << m_Cols << '\0';
-		
-		SetViewData(viewContext, mosb.GetData());
-	}
-	else
-	{
-		dms_assert(sm==SM_Load);
-		SyncIndex(sm);
-		SyncGroupBy(sm);
-		UpdateShowSelOnly(); // followup on base_type::Sync call to SyncShowSelOnly
-
-		SharedStr viewData = GetViewData(viewContext);
-		if (!viewData.empty())
-		{
-			SelChangeInvalidator sci(this);
-			MemoInpStreamBuff misb(viewData.begin(), viewData.send());
-			FormattedInpStream inpStream(&misb);
-			inpStream >> m_Rows >> ";" >> m_Cols;
-			sci.ProcessChange(true);
-		}
-	}
-}
-
 const UInt32 PAGE_SIZE = 10;
 
 bool TableControl::OnKeyDown(UInt32 virtKey)
@@ -1352,7 +1302,6 @@ void TableControl::UpdateTableIndex()
 	else
 		m_IndexAttr = {};
 
-	SyncIndex(SM_Save);
 	InvalidateDraw();
 	UpdateShowSelOnly();
 }
@@ -1435,7 +1384,6 @@ void TableControl::CreateTableGroupBy(bool activate)
 			catch (...) {}
 		}
 	}
-	SyncGroupBy(SM_Save);
 	UpdateTableIndex();
 	InvalidateDraw();
 	UpdateShowSelOnly();
@@ -1472,18 +1420,6 @@ void TableControl::SetEntity(const AbstrUnit* newDomain)
 	InvalidateView();
 	NotifyCaptionChange();
 	RefreshAllDataViewCaptions(); // #418: this view's domain changed; let other views re-disambiguate against it
-}
-
-void TableControl::SyncIndex(ShvSyncMode sm)
-{
-	SyncRef(m_IndexAttr, GetContext(), token::index, sm);
-	SyncState(this, GetContext(), GetTokenID_mt("FlipOrder"), TCF_FlipSortOrder, false, sm);
-}
-
-void TableControl::SyncGroupBy(ShvSyncMode sm)
-{
-//	SyncRef(m_GroupByEntity, GetContext(), GetTokenID_mt("GroupBy"), sm);
-//	SyncRef(m_GroupByRel, GetContext(), GetTokenID_mt("GroupBy_rel"), sm);
 }
 
 //	insert / delete rows

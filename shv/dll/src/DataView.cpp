@@ -318,7 +318,7 @@ DataView::~DataView()
 #endif //defined(MG_DEBUG_DATAVIEWSET)
 }
 
-void DataView::SetContents(std::shared_ptr<MovableObject> contents, ShvSyncMode sm)
+void DataView::SetContents(std::shared_ptr<MovableObject> contents)
 {
 	ObjectContextHandle contextHandle1(contents.get(), "DataView::SetContents");
 
@@ -328,8 +328,8 @@ void DataView::SetContents(std::shared_ptr<MovableObject> contents, ShvSyncMode 
 	m_Contents = contents->shared_from_this();
 	TreeItem* ti = GetViewContext();
 
-	ObjectContextHandle contextHandle2(ti, sm ==SM_Load ? "Load" : "Save");
-	m_Contents->Sync(ti, sm);
+	ObjectContextHandle contextHandle2(ti, "BindContext");
+	m_Contents->BindContext(ti);
 }
 
 #ifdef _WIN32

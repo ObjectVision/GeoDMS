@@ -73,8 +73,7 @@ PieLayer::PieLayer(GraphicObject* owner)
 	:	base_type(owner, GetStaticClass())
 {
 	// The value attribute is the layer's subject: it rides the AN_Feature theme, as a feature
-	// layer's geometry does, and ThemeSet::SyncThemes leaves the active theme alone when it
-	// reloads a layer that was saved with AN_Feature active, so it is set here once and for all.
+	// layer's geometry does, so it is set here once and for all.
 	SetActiveTheme(AN_Feature);
 }
 
@@ -103,22 +102,6 @@ void PieLayer::SetDrawMode(PieDrawMode m)
 	if (IsActive())
 		if (auto dv = GetDataView().lock())
 			dv->OnCaptionChanged();
-}
-
-static StaticLateTokenID s_PieDrawModeID("PieDrawMode");
-
-void PieLayer::Sync(TreeItem* viewContext, ShvSyncMode sm)
-{
-	base_type::Sync(viewContext, sm); // GraphicLayer: themes, visibility, show-sel-only
-	if (sm == SM_Save)
-		SaveValue<UInt32>(viewContext, s_PieDrawModeID, UInt32(m_DrawMode));
-	else
-	{
-		m_DrawMode = PieDrawMode(LoadValue<UInt32>(viewContext, s_PieDrawModeID, UInt32(PieDrawMode::Pie)));
-		// a layer reconstructed from a saved desktop must respect the restored ROI: suppress the
-		// one-shot auto-ZoomAll that a freshly-added layer posts from DoUpdateView.
-		m_ZoomedOnce = true;
-	}
 }
 
 void PieLayer::DoInvalidate() const

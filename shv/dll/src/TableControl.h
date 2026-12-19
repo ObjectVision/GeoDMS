@@ -80,7 +80,6 @@ public:
 	void ProcessCollectionChange() override;
 	bool OnCommand(ToolButtonID id) override;
 	auto OnCommandEnable(ToolButtonID id) const -> CommandStatus override;
-	void Sync(TreeItem* viewContext, ShvSyncMode sm) override;
 	void DoUpdateView() override;
 
 	void RemoveEntry(MovableObject* g) override;
@@ -207,8 +206,6 @@ protected:
 	void ProcessDIC(DataItemColumn* dic);
 	void UpdateActiveCell(bool mustSetFocusElemIndex);
 	void SetEntity(const AbstrUnit* newDomain);
-	void SyncIndex      (ShvSyncMode sm);
-	void SyncGroupBy    (ShvSyncMode sm);
 	void UpdateShowSelOnly() override;
 
 	SharedMutableDataItem CreateIdAttr(const AbstrUnit* domain, const AbstrDataItem* exampleAttr);

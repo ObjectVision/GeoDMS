@@ -112,12 +112,13 @@ void TableViewControl::FillMenu(MouseEventDispatcher& med)
 	base_type::FillMenu(med);
 }
 
-void TableViewControl::Sync(TreeItem* context, ShvSyncMode sm)
+void TableViewControl::BindContext(TreeItem* viewContext)
 {
-	// Don't call GraphicContainer::Sync since that would want to create the ScrollPort, which is already done and default creation is not supported
+	// GraphicContainer::BindContext is not called: the ScrollPort takes the view context itself,
+	// and the TableControl inside it gets an item of its own under it.
 
 	assert(m_TableScrollPort);
-	m_TableScrollPort->Sync(context, sm);
+	m_TableScrollPort->BindContext(viewContext);
 }
 
 bool TableViewControl::OnCommand(ToolButtonID id)

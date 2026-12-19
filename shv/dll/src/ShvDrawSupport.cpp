@@ -207,22 +207,7 @@ AspectGroupData AspectGroupArray[] =
 	{ "None",    ASE_None    , NULL },
 };
 
-//----------------------------------------------------------------------
-// Support func
-//----------------------------------------------------------------------
-
-TokenID g_AspectGroupIds[AG_Count];
-
-
-TokenID GetAspectGroupNameID(AspectGroup ag)
-{
-	static_assert(AG_Count <= 32);
-
-	assert( ag >= 0 && ag < AG_Count );
-	if (! g_AspectGroupIds[ag] )
-		g_AspectGroupIds[ag] = GetTokenID_mt(AspectGroupArray[ag].name);
-	return g_AspectGroupIds[ag];
-}
+static_assert(AG_Count <= 32);
 
 
 

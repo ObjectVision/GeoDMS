@@ -22,7 +22,7 @@ class GraphDataView : public DataView
 	typedef DataView base_type;
 
 public:
-	GraphDataView(TreeItem* viewContext, ShvSyncMode sm);
+	GraphDataView(TreeItem* viewContext);
 
 	std::shared_ptr < MapControl> GetContents();
 	std::shared_ptr < const MapControl> GetContents() const;

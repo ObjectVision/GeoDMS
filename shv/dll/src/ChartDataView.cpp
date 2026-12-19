@@ -67,7 +67,7 @@ ChartKind GetViewContextChartKind(const TreeItem* viewContext)
 /////////////////////////////////////////////////////////////////////////////
 // ChartDataView Implementation
 
-ChartDataView::ChartDataView(TreeItem* viewContext, ShvSyncMode sm)
+ChartDataView::ChartDataView(TreeItem* viewContext)
 	:	DataView(viewContext)
 {}
 

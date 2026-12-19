@@ -190,8 +190,12 @@ public:
 	virtual std::weak_ptr<DataView> GetDataView() const;
 	CrdPoint GetScaleFactors() const;
 
-	virtual void Sync(TreeItem* viewContext, ShvSyncMode sm);
-	void SyncShowSelOnly(ShvSyncMode sm);
+	// Binds this object to its item under the view context of its DataView. GetContext() returns that
+	// item, and an object keeps there what it makes for itself, such as the region of interest of a
+	// ViewPort. An override also binds the parts that it owns to items of their own, and creates what a
+	// new view needs. Nothing is read from or written to the view context: a view starts from its
+	// defaults and does not save its state there (#1436).
+	virtual void BindContext(TreeItem* viewContext);
 
 	// various EventHandlers
 	virtual void FillMenu(MouseEventDispatcher& med);
@@ -233,9 +237,7 @@ private:
 	void ClearDrawFlag();
 	void MakeAllVisible();
 	void UpdateAllVisible();
-	bool HasShvCreator();
 
-	friend void SyncState(GraphicObject* obj, TreeItem* context, TokenID stateID, UInt32 state, bool defaultValue, ShvSyncMode sm);
 	friend class DataView;
 
 private:

@@ -28,7 +28,6 @@ public:
 //	override GraphicObject virtuals for size & display of GraphicObjects
 	void DoUpdateView() override;
 	bool Draw(GraphDrawer& d) const override;
-	void Sync(TreeItem* viewContext, ShvSyncMode sm) override;
 
 protected:
 //	override virtuals of Actor

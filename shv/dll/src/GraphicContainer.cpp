@@ -43,49 +43,26 @@ void GraphicContainer<ElemType>::ProcessCollectionChange()
 	m_cmdElemSetChanged();
 }
 
-template <typename ElemType>
-void GraphicContainer<ElemType>::Sync(TreeItem* viewContext, ShvSyncMode sm)
+// An entry gets an item of its own under the view context of its container, named after its class.
+inline void BindEntryContext(GraphicObject* g, TreeItem* containerContext)
 {
-	dms_assert(viewContext);
-	ObjectContextHandle contextHandle(viewContext, "GraphicContainer::Sync");
+	assert(g);
+	if (containerContext)
+		g->BindContext(containerContext->CreateItem(UniqueName(containerContext, g->GetDynamicClass())).get());
+}
 
+template <typename ElemType>
+void GraphicContainer<ElemType>::BindContext(TreeItem* viewContext)
+{
+	assert(viewContext);
+	ObjectContextHandle contextHandle(viewContext, "GraphicContainer::BindContext");
 
-	base_type::Sync(viewContext, sm);
+	base_type::BindContext(viewContext);
 
-	if (sm == SM_Save)
-	{
-		if (viewContext)
-		{
-			for (UInt32 i=0, n=m_Array.size(); i!=n; ++i)
-			{
-				GraphicObject* g = m_Array[i].get(); dms_assert(g);
-				TreeItem* gvc = g->GetContext();
-				if (!gvc)
-					g->Sync(viewContext->CreateItem(UniqueName(viewContext, g->GetDynamicClass())).get(), SM_Save);
-				else if (!gvc->IsEndogenous())
-					g->Sync(gvc, SM_Save);
-			}
-		}
-		return;
-	}
-
-	dms_assert(sm == SM_Load);
-
-	viewContext = const_cast<TreeItem*>( viewContext->GetFirstVisibleSubItem() );
-	while (viewContext)
-	{
-		if (!viewContext->GetTSF(TSF_IsHidden))
-		{
-			typename array_type::value_type newGraphic = std::dynamic_pointer_cast<ElemType>( CreateFromContext(viewContext, this) );
-			if (newGraphic)
-			{
-				m_Array.push_back( newGraphic );
-				if (newGraphic->IsVisible())
-					ProcessCollectionChange();
-			}
-		}
-		viewContext = const_cast<TreeItem*>( viewContext->GetNextVisibleItem() );
-	}
+	// An entry that already has an item keeps it.
+	for (auto& entry : m_Array)
+		if (!entry->GetContext())
+			BindEntryContext(entry.get(), viewContext);
 }
 
 template <typename ElemType>
@@ -103,15 +80,6 @@ void GraphicContainer<ElemType>::SetActiveEntry(ElemType* go)
 	m_cmdElemSetChanged();
 }
 
-inline void ConnectObject(GraphicObject* g, TreeItem* viewContext)
-{
-	if (viewContext)
-		g->Sync(
-			viewContext->CreateItem(UniqueName(viewContext, g->GetDynamicClass())).get(),
-			SM_Save
-		);
-}
-
 template <typename ElemType>
 void GraphicContainer<ElemType>::InsertEntry(ElemType* g)
 {
@@ -120,7 +88,7 @@ void GraphicContainer<ElemType>::InsertEntry(ElemType* g)
 	g->SetOwner(this);
 	m_Array.push_back(g->template shared_from_base<ElemType>());
 
-	ConnectObject(g, this->GetContext());
+	BindEntryContext(g, this->GetContext());
 	ProcessCollectionChange();
 }
 
@@ -133,7 +101,7 @@ void GraphicContainer<ElemType>::InsertEntryAt(ElemType* g, gr_elem_index pos)
 	g->SetOwner(this);
 	m_Array.insert(m_Array.begin() + pos, g->template shared_from_base<ElemType>() );
 
-	ConnectObject(g, this->GetContext());
+	BindEntryContext(g, this->GetContext());
 	ProcessCollectionChange();
 }
 
@@ -148,7 +116,7 @@ void GraphicContainer<ElemType>::ReplaceEntryAt(ElemType* g, gr_elem_index pos)
 	g->SetOwner(this);
 	m_Array[pos] = g->template shared_from_base<ElemType>();
 
-	ConnectObject(g, this->GetContext());
+	BindEntryContext(g, this->GetContext());
 	ProcessCollectionChange();
 }
 
@@ -207,7 +175,7 @@ void GraphicContainer<ElemType>::MoveEntry(ElemType* g, this_type* dst, gr_elem_
 			std::rotate(m_Array.begin()+newPos, m_Array.begin()+curPos, m_Array.begin()+curPos+1);
 		else
 			std::rotate(m_Array.begin()+curPos, m_Array.begin()+curPos+1, m_Array.begin()+newPos);
-		SaveOrder();
+		OnChildSizeChanged();
 	}
 	else
 	{
@@ -220,46 +188,6 @@ void GraphicContainer<ElemType>::MoveEntry(ElemType* g, this_type* dst, gr_elem_
 		m_Array.erase(m_Array.begin() + curPos);
 	}
 	ProcessCollectionChange();
-}
-
-template <typename ElemType>
-void GraphicContainer<ElemType>::SaveOrder()
-{
-	TreeItem* viewContext = this->GetContext();
-	if (viewContext)
-	{
-		typedef std::vector< TreeItem* > TreeItemPtrArray;
-		TreeItemPtrArray orderBuffer;
-		orderBuffer.reserve(viewContext->CountNrSubItems() );
-
-		TreeItem* item = viewContext->_GetFirstSubItem();
-		while (item)
-		{
-			orderBuffer.push_back(item);
-			item = item->GetNextItem();
-		}
-		TreeItemPtrArray::iterator
-			oi = orderBuffer.begin(),
-			oe = orderBuffer.end();
-
-		// reorder based on order of occurrence of Context in m_Array
-		for (auto ai = m_Array.begin(), ae = m_Array.end(); ai != ae; ++ai, ++oi)
-		{
-			const TreeItem* subItemContext = (*ai)->GetContext();
-			dms_assert(subItemContext);
-			dms_assert(oi != oe);
-			if (*oi != subItemContext)
-			{
-				TreeItemPtrArray::iterator oj = std::find(oi+1, oe, subItemContext);
-				dms_assert(oj != oe); // must be found
-				std::swap(*oi, *oj);
-			}
-			dms_assert(*oi == subItemContext);
-		}
-			
-		viewContext->Reorder(begin_ptr( orderBuffer ), end_ptr( orderBuffer ) );
-	}
-	OnChildSizeChanged();
 }
 
 template <typename ElemType>

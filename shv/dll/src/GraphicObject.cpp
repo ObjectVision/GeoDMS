@@ -164,8 +164,6 @@ void GraphicObject::SetIsVisible(bool value)
 
 	m_State.Set(GOF_IsVisible, value);
 	UpdateAllVisible();
-	if (GetContext())
-		SaveValue<Bool>(GetContext(), GetTokenID_mt("Visible"), value);
 }
 
 void GraphicObject::ToggleVisibility()
@@ -618,37 +616,13 @@ void GraphicObject::SetShowSelectedOnly(bool on)
 	InvalidateDraw();
 //	OnVisibilityChanged();
 
-	SyncShowSelOnly(SM_Save);
 	UpdateShowSelOnly();
 }
 
-void GraphicObject::Sync(TreeItem* context, ShvSyncMode sm)
+void GraphicObject::BindContext(TreeItem* viewContext)
 {
-	dms_assert(context);
-	m_ViewContext = make_shared_tree(context, existing_obj{});
-
-	if (sm == SM_Save && TreeItem_GetDialogType(context) == TokenID::GetEmptyID() && HasShvCreator())
-		TreeItem_SetDialogType(context, GetDynamicClass()->GetNameID());
-
-	SyncState(this, context, GetTokenID_mt("Visible"), GOF_IsVisible, true, sm);
-	SyncState(this, context, GetTokenID_mt("Active"), GOF_Active, false, sm);
-	if (sm == SM_Load)
-	{
-		UpdateAllVisible();
-		SyncShowSelOnly(sm); // derived sync must call update
-	}
-}
-
-void GraphicObject::SyncShowSelOnly(ShvSyncMode sm)
-{
-	SyncState(this, GetContext(), GetTokenID_mt("ShowSelectedOnly"), GOF_ShowSelectedOnly, false, sm);
-}
-
-
-bool GraphicObject::HasShvCreator()
-{
-	const ShvClass* cls = dynamic_cast<const ShvClass*>(GetDynamicClass());
-	return cls && cls->HasShvCreator();
+	assert(viewContext);
+	m_ViewContext = make_shared_tree(viewContext, existing_obj{});
 }
 
 //	define new virtuals for size & display of GraphicObjects

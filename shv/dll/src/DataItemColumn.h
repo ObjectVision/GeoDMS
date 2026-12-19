@@ -136,7 +136,6 @@ protected:
   	void SetActive(bool newState) override;
 	void DoUpdateView() override;
 	void DrawBackground(const GraphDrawer& d) const override;
-	void Sync(TreeItem* viewContext, ShvSyncMode sm) override;
 	GraphVisitState InviteGraphVistor(class AbstrVisitor& gv) override;
 	COLORREF GetBkColor() const override;
 	void SelectColor(AspectNr a);

@@ -28,7 +28,7 @@ class ChartDataView : public DataView
 	typedef DataView base_type;
 
 public:
-	ChartDataView(TreeItem* viewContext, ShvSyncMode sm);
+	ChartDataView(TreeItem* viewContext);
 
 	std::shared_ptr<ChartControl> GetContents();
 	std::shared_ptr<const ChartControl> GetContents() const;

@@ -23,8 +23,8 @@ class ItemSchemaView : public GraphDataView
 	typedef GraphDataView base_type;
 
 public:
-	ItemSchemaView(TreeItem* viewContext, ViewStyle ct, ShvSyncMode sm);
-	void SetContents(std::shared_ptr<MovableObject> contents, ShvSyncMode sm) override;
+	ItemSchemaView(TreeItem* viewContext, ViewStyle ct);
+	void SetContents(std::shared_ptr<MovableObject> contents) override;
 	~ItemSchemaView();
 		
 private:

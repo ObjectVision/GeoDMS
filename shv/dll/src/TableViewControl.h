@@ -33,7 +33,7 @@ protected: // override GraphicObject virtuals
 	void FillMenu(MouseEventDispatcher& med) override;
 
 public:
-	void Sync(TreeItem* context, ShvSyncMode sm) override;
+	void BindContext(TreeItem* viewContext) override;
 
 public:
 	CrdPoint CalcMaxSize() const override;

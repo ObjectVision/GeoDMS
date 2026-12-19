@@ -326,27 +326,21 @@ CommandStatus MapControl::OnCommandEnable(ToolButtonID id) const
 static StaticLateTokenID s_ViewPortTokenID("ViewPort");
 static StaticLateTokenID s_OverviewTokenID("Overview");
 
-void MapControl::Sync(TreeItem* context, ShvSyncMode sm)
+void MapControl::BindContext(TreeItem* viewContext)
 {
-	// Don't call GraphicContainer::Sync since that would do the ScrollPort as well and we don't want that.
+	// GraphicContainer::BindContext is not called, since that would bind the ScrollPort as well:
+	// the ViewPort and the Overview get an item of their own, the MapControl itself none.
 
+	ObjectContextHandle contextHandle(viewContext, "MapControl::BindContext");
 
-	ObjectContextHandle contextHandle(context, "MapControl::Sync");
+	SilentInterestRetainContext irc("MapControl::BindContext");
 
-	SilentInterestRetainContext irc("MapControl::Sync");
-
-	GetViewPort    ()->Sync( context->CreateItem(s_ViewPortTokenID).get(), sm );
-	GetOverviewPort()->Sync( context->CreateItem(s_OverviewTokenID).get(), sm);
+	GetViewPort    ()->BindContext( viewContext->CreateItem(s_ViewPortTokenID).get() );
+	GetOverviewPort()->BindContext( viewContext->CreateItem(s_OverviewTokenID).get() );
 
 	dms_assert(GetViewPort    ()->GetOwner().lock().get() == this);
 	dms_assert(GetOverviewPort()->GetOwner().lock().get() == this);
 	dms_assert(GetScrollPort  ()->GetOwner().lock().get() == this);
-	if (sm == SM_Load)
-	{
-		SizeT n = GetLayerSet()->NrEntries();
-		if (n && !GetLayerSet()->GetActiveEntry())
-			GetLayerSet()->SetActiveEntry( GetLayerSet()->GetEntry(n-1) );
-	}
 }
 
 IMPL_RTTI_CLASS(MapControl)

@@ -42,7 +42,6 @@ public:
 	void DoUpdateView()                               override;
 	GraphVisitState InviteGraphVistor(class AbstrVisitor&)       override;
 	bool OnCommand(ToolButtonID id)                   override;
-	void Sync(TreeItem* themeContext, ShvSyncMode sm) override;
 	void ProcessCollectionChange()                    override;
 	bool GetTooltipText(TooltipCollector& med) const override;
 

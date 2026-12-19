@@ -226,7 +226,7 @@ public:
 
 	virtual auto GetViewType() const->ViewStyle = 0;
 
-	virtual void SetContents(std::shared_ptr<MovableObject> contents, ShvSyncMode sm);
+	virtual void SetContents(std::shared_ptr<MovableObject> contents); // binds the contents to the view context
 
 //	composition
 	void BringToTop();

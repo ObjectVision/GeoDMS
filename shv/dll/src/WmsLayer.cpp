@@ -1192,19 +1192,5 @@ bool WmsLayer::ZoomToFinestLevel(ViewPort* vp)
 	return true;
 }
 
-void WmsLayer::Sync(TreeItem* viewContext, ShvSyncMode sm)
-{
-	base_type::Sync(viewContext, sm);
-	if (sm == SM_Load)
-	{
-		std::shared_ptr<const TreeItem> specContainer;
-		SyncRef(specContainer, viewContext, GetTokenID_mt("SpecContainer"), sm);
-		if (specContainer)
-			SetSpecContainer(specContainer.get());
-	}
-	else
-		SyncRef(m_SpecContainer, viewContext, GetTokenID_mt("SpecContainer"), sm);
-}
-
 IMPL_DYNC_LAYERCLASS(WmsLayer, ASE_BrushColor, AN_BrushColor, 2)
 

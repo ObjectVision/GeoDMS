@@ -31,14 +31,6 @@ GraphicGrid::GraphicGrid(ScalableObject* owner)
 {
 }
 
-void GraphicGrid::Sync(TreeItem* viewContext, ShvSyncMode sm)
-{
-	base_type::Sync(viewContext, sm);
-	SyncRef(m_Source_TL, viewContext, GetTokenID_mt("TL"), sm);
-	SyncRef(m_Source_BR, viewContext, GetTokenID_mt("BR"), sm);
-}
-
-
 //	override GraphicObject virtuals for size & display of GraphicObjects
 void GraphicGrid::DoUpdateView()
 {

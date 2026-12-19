@@ -133,20 +133,6 @@ constexpr CrdType DEFAULT_POINT_VIEW_SIZE_IN_METERS = 1000.0;
 
 Float64 GetSubItemValue(const TreeItem* context, TokenID id, Float64 defaultVal); // defined below
 
-void ViewPort::Sync(TreeItem* context, ShvSyncMode sm) 
-{
-	ObjectContextHandle contextHandle(context, "ViewPort::Sync");
-
-	base_type::Sync(context, sm);
-	if (sm == SM_Save)
-		return;
-	const AbstrDataItem* roiTL = dynamic_cast<const AbstrDataItem*>(
-		FindTreeItemByID(context, t_RoiTL )
-	);
-	if (roiTL)
-		InitWorldCrdUnit(roiTL->GetAbstrValuesUnit());
-}
-
 
 void ViewPort::InitWorldCrdUnit(const AbstrUnit* worldCrdUnit) 
 {
@@ -1526,7 +1512,7 @@ void LimitRange(Float64& start, Float64& end, Float64 minSize, Float64 maxSize)
 
 // Returns true if rr is a usable ROI for worldCrdUnit; rr is clamped in place.
 // Rejects inverted / undefined / non-finite / out-of-envelope rects so that
-// junk values (e.g. corrupted persisted RoiTopLeft/RoiBottomRight) cannot reach
+// junk values (e.g. corrupted RoiTopLeft/RoiBottomRight values) cannot reach
 // the drawing path, where Float64->Int32 conversion would yield UNDEFINED_VALUE.
 static bool SanitizeRoi(CrdRect& rr, const AbstrUnit* worldCrdUnit, CrdType minSizeOverride = -1.0)
 {
@@ -1633,7 +1619,7 @@ ActorVisitState ViewPort::DoUpdate()
 			m_ROI_BR->GetRefObj()->GetValueAsDPoint(0)
 		);
 		if (!SanitizeRoi(roi, m_WorldCrdUnit.get(), m_MinRoiSize))
-			return AVS_Ready; // persisted ROI was junk; leave m_ROI for ZoomAll/SetROI to populate
+			return AVS_Ready; // the ROI under the view context was junk; leave m_ROI for ZoomAll/SetROI to populate
 		if (m_ROI != roi)
 		{
 			m_ROI = roi;

@@ -86,7 +86,7 @@ IMPL_ABSTR_CLASS(ViewControl)
 // TableDataView Implementation
 //----------------------------------------------------------------------
 
-TableDataView::TableDataView(TreeItem* viewContext, ShvSyncMode sm)
+TableDataView::TableDataView(TreeItem* viewContext)
 :	DataView(viewContext)
 {
 }
@@ -382,16 +382,12 @@ bool Wrapper::OnCommand(ToolButtonID id)
 
 static StaticLateTokenID s_ContentsTokenID("Contents");
 
-void Wrapper::Sync(TreeItem* context, ShvSyncMode sm) 
+void Wrapper::BindContext(TreeItem* viewContext)
 {
-	ObjectContextHandle contextHandle(context, "Wrapper::Sync");
+	ObjectContextHandle contextHandle(viewContext, "Wrapper::BindContext");
 
-
-	base_type::Sync(context, sm);
-	const TreeItem* contents = FindTreeItemByID(context, s_ContentsTokenID);
-	if (!contents)
-		contents= context->CreateItem(s_ContentsTokenID).get();
-	m_Contents->Sync(const_cast<TreeItem*>(contents), sm);
+	base_type::BindContext(viewContext);
+	m_Contents->BindContext(viewContext->CreateItem(s_ContentsTokenID).get());
 }
 
 #if defined(MG_DEBUG)

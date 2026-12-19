@@ -170,20 +170,20 @@ void PaletteControl::CreateSymbolColumnFromLayer()
 					case AN_SymbolFont : 
 						if (m_Layer->IsDisabledAspectGroup(AG_Symbol))
 							continue;
-						column->SetTheme(Theme::CreateValue(AN_SymbolFont, SharedStr(defFontNames[FR_Symbol])).get(), nullptr);
+						column->SetTheme(Theme::CreateValue(AN_SymbolFont, SharedStr(defFontNames[FR_Symbol])).get());
 						continue;
 					case AN_SymbolIndex:
 						if (m_Layer->IsDisabledAspectGroup(AG_Symbol))
 							continue;
-						column->SetTheme(Theme::CreateValue(AN_SymbolIndex, UInt32(defSymbol)).get(), nullptr);
+						column->SetTheme(Theme::CreateValue(AN_SymbolIndex, UInt32(defSymbol)).get());
 						continue;
 					default: continue;
 				}
 				if (a == AN_BrushColor)
-					column->SetTheme(Theme::CreateVar<DmsColor>(AN_LabelBackColor, value, m_Layer.get()).get(), nullptr);
+					column->SetTheme(Theme::CreateVar<DmsColor>(AN_LabelBackColor, value, m_Layer.get()).get());
 				else
 				{
-					column->SetTheme(Theme::CreateVar<DmsColor>(AN_LabelTextColor, value, m_Layer.get()).get(), nullptr);
+					column->SetTheme(Theme::CreateVar<DmsColor>(AN_LabelTextColor, value, m_Layer.get()).get());
 				}
 			}
 			else if (theme->HasCompatibleDomain(m_PaletteDomain.get())) // this theme is void or active theme is attr-only domain
@@ -191,7 +191,7 @@ void PaletteControl::CreateSymbolColumnFromLayer()
 					if  (a == AN_LabelText)
 						m_LabelTextAttr = theme->GetThemeAttr();
 					else
-						column->SetTheme(theme.get(), nullptr);
+						column->SetTheme(theme.get());
 				else
 				{
 					column->SetTheme(
@@ -200,7 +200,6 @@ void PaletteControl::CreateSymbolColumnFromLayer()
 							, theme->GetClassification()
 							, theme->GetPaletteAttr()
 						).get()
-						, nullptr
 					);
 				}
 			else if (activeTheme->IsCompatibleTheme(theme.get()) && m_PaletteDomain->UnifyDomain(theme->GetPaletteDomain()))
@@ -215,7 +214,6 @@ void PaletteControl::CreateSymbolColumnFromLayer()
 							, nullptr
 							, nullptr
 						).get()
-						, nullptr
 					);
 				}
 			}
@@ -231,7 +229,7 @@ void PaletteControl::CreateSymbolColumnFromLayer()
 		else if (m_Layer->GetLayerClass() == GridLayer::GetStaticClass())
 			labelTxt = CharPtr(u8"⬜ ⬜");
 		if (!labelTxt.empty())
-			column->SetTheme(Theme::CreateValue(AN_LabelText, labelTxt).get(), nullptr);
+			column->SetTheme(Theme::CreateValue(AN_LabelText, labelTxt).get());
 	}
 	if (!column->GetTheme(AN_SymbolIndex))
 		column->SetElemBorder(true);
@@ -280,7 +278,6 @@ void PaletteControl::CreateSymbolColumnFromAttr()
 					,	nullptr
 					,	nullptr
 					).get()
-				,	nullptr
 				);
 		}
 	}
@@ -306,7 +303,6 @@ void PaletteControl::CreateColorColumn()
 		,	nullptr
 		,	nullptr
 		).get()
-	,	nullptr
 	);
 }
 
@@ -686,25 +682,5 @@ void PaletteControl::DoUpdateView()
 	base_type::DoUpdateView();
 }
 
-static StaticLateTokenID paletteCtrlID("PaletteControl");
-
-void PaletteControl::Sync(TreeItem* viewContext, ShvSyncMode sm)
-{
-	base_type::Sync(viewContext, sm);
-
-
-	TreeItem* viewContext2 = const_cast<TreeItem*>(FindTreeItemByID(viewContext, paletteCtrlID));
-	if (viewContext2 || sm == SM_Save)
-	{
-		if (!viewContext2)
-			viewContext2 = viewContext->CreateItem(paletteCtrlID).get();
-		SyncRef(m_ThemeAttr, viewContext2, GetTokenID_mt("ThemeAttr"), sm);
-		SyncRef(m_BreakAttr, viewContext2, GetTokenID_mt("ClassBreaks"), sm);
-		SyncRef(m_PaletteAttr, viewContext2, GetTokenID_mt("PaletteAttr"), sm);
-		SyncRef(m_CountAttr, viewContext2, GetTokenID_mt("count"), sm);
-	}
-	if (sm == SM_Load)
-		m_PaletteDomain = make_shared_tree(GetEntity(), existing_obj{});
-}
 
 IMPL_RTTI_CLASS(PaletteControl)

@@ -40,7 +40,7 @@ public:
 	void OnChildSizeChanged() override;
 	void DoUpdateView() override;
 
-	void Sync(TreeItem* viewContext, ShvSyncMode sm);
+	void BindContext(TreeItem* viewContext) override;
 
 	const ViewPort* GetViewPort() const { return m_ViewPort.get(); }
 	      ViewPort* GetViewPort()       { return m_ViewPort.get(); }

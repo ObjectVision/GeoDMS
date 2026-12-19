@@ -42,7 +42,7 @@ public:
 	CommandStatus OnCommandEnable(ToolButtonID id) const override;
 	void DoUpdateView() override;
 
-	void Sync(TreeItem* viewContext, ShvSyncMode sm) override;
+	void BindContext(TreeItem* viewContext) override;
 
 	const ViewPort* GetViewPort() const { return m_ViewPort.get(); }
 	      ViewPort* GetViewPort()       { return m_ViewPort.get(); }

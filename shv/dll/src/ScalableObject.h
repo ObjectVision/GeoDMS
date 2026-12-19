@@ -57,7 +57,6 @@ public:
 	void DoInvalidate() const override;
 
 //	override GraphicObject
-	void Sync(TreeItem* viewContext, ShvSyncMode sm) override;
 	void OnVisibilityChanged() override;
 
 //	define new virtuals for size and extents of GraphicObjects

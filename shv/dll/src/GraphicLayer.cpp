@@ -60,15 +60,6 @@ std::weak_ptr<LayerSet> GraphicLayer::GetLayerSet()
 	return std::static_pointer_cast<LayerSet>(GetOwner().lock());
 }
 
-void GraphicLayer::Sync(TreeItem* viewContext, ShvSyncMode sm)
-{
-	dms_assert(viewContext);
-	base_type::Sync(viewContext, sm);
-	SyncThemes(viewContext, sm);
-	if (sm==SM_Load)
-		UpdateShowSelOnly(); // followup on base_type::Sync call to SyncShowSelOnly
-}
-
 //	override virtuals of Actor
 ActorVisitState GraphicLayer::VisitSuppliers(SupplierVisitFlag svf, const ActorVisitor& visitor) const
 {
@@ -131,7 +122,7 @@ void GraphicLayer::SetActive(bool newState)
 
 void GraphicLayer::ChangeTheme(Theme* theme)
 {
-	ThemeSet::SetTheme(theme, GetContext() );
+	ThemeSet::SetTheme(theme);
 }
 
 void GraphicLayer::SetThemeAndActivate(Theme* theme, const AbstrDataItem* focus)
@@ -370,8 +361,6 @@ void GraphicLayer::EnableAspectGroup(AspectGroup ag, bool enable)
 	if (enable == IsDisabledAspectGroup(ag))
 	{
 		ThemeSet::EnableAspectGroup(ag, enable);
-
-		SaveValue<Bool>(GetContext(), GetAspectGroupNameID(ag), IsDisabledAspectGroup(ag));
 
 		InvalidateView();
 		InvalidateDraw();

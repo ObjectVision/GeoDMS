@@ -85,24 +85,6 @@ bool LayerSet::OnCommand(ToolButtonID id)
 	return base_type::OnCommand(id);
 }
 
-void LayerSet::Sync(TreeItem* viewContext, ShvSyncMode sm)
-{
-	ObjectContextHandle contextHandle(viewContext, "LayerSet::Sync");
-	auto dv = GetDataView().lock(); if (!dv) return;
-
-	SizeT nrLayers = NrEntries();
-	base_type::Sync(viewContext, sm);
-	while (nrLayers != NrEntries())
-	{
-		dms_assert(sm == SM_Load);
-		GraphicLayer* layer = dynamic_cast<GraphicLayer*>( GetEntry(nrLayers) );
-		if (layer && !layer->IsTopographic())
-			layer->ConnectSelectionsTheme( dv.get() );
-		++nrLayers;
-	}
-	SyncValue(viewContext, GetTokenID_mt("Caption"), m_Caption, sm);
-}
-
 void LayerSet::FillLcMenu(MenuData& menuData)
 {
 	ScalableObject::FillLcMenu(menuData);
@@ -412,7 +394,7 @@ void LayerSet::ShuffleEntry(ScalableObject* focalEntry, ElemShuffleCmd esc)
 		default:
 			return;
 	}
-	SaveOrder();
+	OnChildSizeChanged();
 	ProcessCollectionChange();
 }
 

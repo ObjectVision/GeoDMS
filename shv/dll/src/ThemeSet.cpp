@@ -74,54 +74,6 @@ ThemeSet::~ThemeSet()
 		SelThemeCreator::UnregisterThemeSet(dv.get(), this);
 }
 
-static StaticLateTokenID activeID("ActiveTheme");
-
-void ThemeSet::SyncThemes(TreeItem* viewContext, ShvSyncMode sm)
-{
-	dms_assert(viewContext);
-
-	UInt32 activeThemeNr = m_ActiveTheme;
-	SyncValue<UInt32>(viewContext, activeID, activeThemeNr, AN_AspectCount, sm);
-	if ((sm == SM_Load) && (activeThemeNr < AN_AspectCount) && activeThemeNr != AN_Feature)
-		m_ActiveTheme = AspectNr(activeThemeNr);
-
-	for (AspectNr aNr = AN_Feature; aNr < AN_AspectCount; aNr = AspectNr(aNr + 1))
-	{
-		auto aspectContext = make_shared_tree(const_cast<TreeItem*>(
-			viewContext->GetConstSubTreeItemByID(
-				GetTokenID_mt(AspectArray[aNr].name)
-			).get()
-		), existing_obj{});
-		if (sm == SM_Load)
-		{
-			if (aspectContext)
-			{
-				if (!m_Themes[aNr])
-					m_Themes[aNr] = Theme::Create(aNr, aspectContext.get());
-				else
-					m_Themes[aNr]->Sync(aspectContext.get(), SM_Load);
-			}
-		}
-		else 
-		{
-			assert(sm == SM_Save);
-			if (m_Themes[aNr])
-				m_Themes[aNr]->Sync( viewContext->CreateItem( GetAspectNameID(aNr) ).get(), SM_Save );
-		}
-	}
-
-	for (AspectGroup ag = AG_First; ag != AG_Other; ag = AspectGroup(ag + 1))
-	{
-		TokenID agID = GetAspectGroupNameID(ag);
-		TreeItem* refItem = viewContext->GetSubTreeItemByID(agID);
-		if (refItem && sm == SM_Load)
-			EnableAspectGroup(ag,  ! debug_cast<AbstrDataItem*>(refItem)->LockAndGetValue<Bool>(0) );
-		else if (sm == SM_Save && (refItem || IsDisabledAspectGroup(ag)) )
-			SaveValue<Bool>(viewContext, agID, IsDisabledAspectGroup(ag));
-	}
-}
-
-
 std::shared_ptr<Theme> ThemeSet::GetTheme(AspectNr aNr) const
 {
 	assert(aNr >= 0);
@@ -197,7 +149,7 @@ void ThemeSet::SetActiveTheme(AspectNr nr)
 	m_ActiveTheme = nr;
 }
 
-void ThemeSet::SetTheme(Theme* theme, TreeItem* context)
+void ThemeSet::SetTheme(Theme* theme)
 {
 	dms_assert(theme);
 	AspectNr aNr = theme->GetAspectNr();
@@ -208,9 +160,6 @@ void ThemeSet::SetTheme(Theme* theme, TreeItem* context)
 		return;
 
 	m_Themes[aNr] = theme->shared_from_this();
-
-	if (context)
-		theme->Sync( context->CreateItem( GetAspectNameID(aNr) ).get(), SM_Save);
 }
 
 ActorVisitState ThemeSet::VisitSuppliers(SupplierVisitFlag svf, const ActorVisitor& visitor, bool isActive) const

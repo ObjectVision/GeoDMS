@@ -411,7 +411,7 @@ void DataItemColumn::UpdateTheme()
 
 	auto newTheme = std::make_shared<Theme>(m_ActiveTheme, GetSrcAttr(), nullptr, nullptr);
 
-	SetTheme(newTheme.get(), GetContext());
+	SetTheme(newTheme.get());
 
 	tc->m_cmdOnCaptionChange();
 	InvalidateView();
@@ -841,30 +841,6 @@ void DataItemColumn::MakeVisibleRow()
 	SetFocusRect();
 }
 
-void DataItemColumn::Sync(TreeItem* viewContext, ShvSyncMode sm)
-{
-	dms_assert(viewContext);
-	base_type::Sync(viewContext, sm);
-
-	ThemeSet::SyncThemes(viewContext, sm);
-
-	if (sm== SM_Load)
-	{
-		SPoint elemSize;
-		SyncValue<SPoint>(viewContext, GetTokenID_mt("ElemSize"), elemSize, Convert<SPoint>(ElemSize()), SM_Load);
-		SetElemSize(Convert<WPoint>(elemSize));
-	}
-	else
-	{
-		dms_assert(sm==SM_Save);
-		SaveValue<SPoint>(viewContext, GetTokenID_mt("ElemSize"), Convert<SPoint>(ElemSize()));
-	}
-	Bool elemBorder = HasElemBorder();
-	SyncValue<Bool>(viewContext, GetTokenID_mt
-	("ElemBorder"), elemBorder, Bool(false), sm);
-	SetElemBorder(elemBorder);
-}
-
 void DataItemColumn::DoInvalidate() const
 {
 	dms_assert(!m_State.HasInvalidationBlock());
@@ -1262,7 +1238,7 @@ void DataItemColumn::ReplaceAttr(const AbstrDataItem* orgAttr, const AbstrDataIt
 		if (!hit)
 			continue;
 
-		SetTheme(Theme::Create(a, themeAttr, classification, palette).get(), nullptr);
+		SetTheme(Theme::Create(a, themeAttr, classification, palette).get());
 		changed = true;
 	}
 

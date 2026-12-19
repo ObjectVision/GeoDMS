@@ -77,24 +77,6 @@ void ChartLayer::SetDrawMode(ChartDrawMode m)
 			dv->OnCaptionChanged();
 }
 
-static StaticLateTokenID s_DrawModeID("ChartDrawMode");
-static StaticLateTokenID s_XAttrID   ("XAttr");
-
-void ChartLayer::Sync(TreeItem* viewContext, ShvSyncMode sm)
-{
-	base_type::Sync(viewContext, sm); // GraphicLayer: themes, visibility, show-sel-only
-	SyncRef(m_XAttr, viewContext, s_XAttrID, sm); // persist the chosen X attribute by reference
-	if (sm == SM_Save)
-		SaveValue<UInt32>(viewContext, s_DrawModeID, UInt32(m_DrawMode));
-	else
-	{
-		m_DrawMode = ChartDrawMode(LoadValue<UInt32>(viewContext, s_DrawModeID, UInt32(ChartDrawMode::Points)));
-		// a layer reconstructed from a saved desktop must respect the restored ROI: suppress the
-		// one-shot auto-ZoomAll that a freshly-added layer posts from DoUpdateView.
-		m_ZoomedOnce = true;
-	}
-}
-
 void ChartLayer::SetXAttr(const AbstrDataItem* xAttr)
 {
 	if (m_XAttr.get_ptr() == xAttr)

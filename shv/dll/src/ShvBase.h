@@ -96,7 +96,6 @@ enum class FontSizeCategory;
 using EventIdType = UInt32;
 enum class EventID : EventIdType;
 
-enum ShvSyncMode : int { SM_Load, SM_Save };
 enum ToolButtonID : int;
 enum ViewStyle : int;
 enum ViewStyleFlags : int;

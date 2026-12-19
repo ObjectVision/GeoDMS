@@ -47,7 +47,7 @@ public:
 	std::weak_ptr<DataView> GetDataView() const override { return m_DataView; }
 
 //	override virtual methods of GraphicObject
-	void Sync(TreeItem* context, ShvSyncMode sm) override;
+	void BindContext(TreeItem* viewContext) override;
 
 	bool OnCommand(ToolButtonID id) override;
 

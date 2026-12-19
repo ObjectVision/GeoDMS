@@ -164,27 +164,22 @@ CommandStatus ChartControl::OnCommandEnable(ToolButtonID id) const
 
 static StaticLateTokenID s_ChartViewPortTokenID("ViewPort");
 
-void ChartControl::Sync(TreeItem* context, ShvSyncMode sm)
+void ChartControl::BindContext(TreeItem* viewContext)
 {
-	// Don't call GraphicContainer::Sync since that would do the ScrollPort and axes as well.
+	// GraphicContainer::BindContext is not called, since that would bind the ScrollPort and the axes as well:
+	// only the ViewPort gets an item of its own.
 
-	ObjectContextHandle contextHandle(context, "ChartControl::Sync");
+	ObjectContextHandle contextHandle(viewContext, "ChartControl::BindContext");
 
-	SilentInterestRetainContext irc("ChartControl::Sync");
+	SilentInterestRetainContext irc("ChartControl::BindContext");
 
-	GetViewPort()->Sync( context->CreateItem(s_ChartViewPortTokenID).get(), sm );
+	GetViewPort()->BindContext( viewContext->CreateItem(s_ChartViewPortTokenID).get() );
 
 	assert(GetViewPort  ()->GetOwner().lock().get() == this);
 	assert(GetScrollPort()->GetOwner().lock().get() == this);
-	if (sm == SM_Load)
-	{
-		// ensure the synthetic chart-space world unit exists, so layers can adopt it
-		GetViewPort()->InitWorldCrdUnit(nullptr);
 
-		SizeT n = GetLayerSet()->NrEntries();
-		if (n && !GetLayerSet()->GetActiveEntry())
-			GetLayerSet()->SetActiveEntry( GetLayerSet()->GetEntry(n-1) );
-	}
+	// the synthetic chart-space world unit is created under the item of the ViewPort, so that layers can adopt it
+	GetViewPort()->InitWorldCrdUnit(nullptr);
 }
 
 IMPL_RTTI_CLASS(ChartControl)

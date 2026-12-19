@@ -18,7 +18,4 @@ struct AspectGroupData
 
 extern AspectGroupData AspectGroupArray[];
 
-TokenID GetAspectGroupNameID(AspectGroup ag);
-
-
 #endif // __SHV_ASPECTGROUP_H

@@ -320,20 +320,6 @@ TokenID Theme::GetNameID() const
 	return GetAspectNameID(m_AspectNr);
 }
 
-/* ============================= Theme::Sync =============================*/
-
-void Theme::Sync(TreeItem* themeContext, ShvSyncMode sm)
-{
-	dms_assert(themeContext);
-
-	SyncRef(m_ThemeAttr, themeContext, GetTokenID_mt("ThemeAttr"), sm);
-	SyncRef(m_Classification, themeContext, GetTokenID_mt("ClassBreaks"), sm);
-	SyncRef(m_PaletteAttr, themeContext, GetTokenID_mt("PaletteAttr"), sm);
-
-	if (sm == SM_Load)
-		CheckConsistency();
-}
-
 void Theme::CheckConsistency() const
 {
 	ObjectContextHandle och(this, GetAspectName());
@@ -474,15 +460,6 @@ std::shared_ptr<Theme> Theme::Create(AspectNr aNr,
 	newTheme->CheckConsistency();
 
 	dms_assert(newTheme);
-	return newTheme;
-}
-
-std::shared_ptr<Theme> Theme::Create(AspectNr aNr, TreeItem* themeContext)
-{
-	auto newTheme = std::make_shared<Theme>(aNr, nullptr, nullptr, nullptr);
-	assert(newTheme);
-	newTheme->Sync(themeContext, SM_Load);
-
 	return newTheme;
 }
 

@@ -418,23 +418,11 @@ void EditPaletteControl::PasteClassBreaks()
 	InvalidateDraw();
 }
 
-void EditPaletteControl::Sync(TreeItem* viewContext, ShvSyncMode sm)
+void EditPaletteControl::BindContext(TreeItem* viewContext)
 {
-	if (sm == SM_Load)
-	{
-		dms_assert(!m_TableView);
-		AddBreakColumn(0, 0, 0);
-		dms_assert(m_TableView);
-	}
+	// The EditPaletteControl gets no item of its own: its PaletteControl takes the view context.
 	if (m_PaletteControl)
-	{
-		m_PaletteControl->Sync(viewContext, sm);
-		if (sm == SM_Load)
-		{
-			m_PaletteButton->OnSetDomain(m_PaletteControl->GetEntity());
-			m_ThemeAttr = m_PaletteControl->GetThemeAttr();
-		}
-	}
+		m_PaletteControl->BindContext(viewContext);
 }
 
 CrdPoint EditPaletteControl::CalcMaxSize() const
@@ -782,11 +770,11 @@ EditPaletteView::EditPaletteView(TreeItem* viewContents, GraphicLayer* layer, co
 	:	DataView(viewContents)
 {}
 
-EditPaletteView::EditPaletteView(TreeItem* viewContents, AbstrDataItem* classAttr, const AbstrDataItem* themeAttr, const AbstrUnit* themeUnit, ShvSyncMode sm)
+EditPaletteView::EditPaletteView(TreeItem* viewContents, AbstrDataItem* classAttr, const AbstrDataItem* themeAttr, const AbstrUnit* themeUnit)
 	:	DataView(viewContents)
 {}
 
-EditPaletteView::EditPaletteView(TreeItem* viewContents, ShvSyncMode sm)
+EditPaletteView::EditPaletteView(TreeItem* viewContents)
 	:	DataView(viewContents)
 {}
 
@@ -824,7 +812,7 @@ void CreateEditPaletteMdiChild(GraphicLayer* layer, const AbstrDataItem* themeAt
 		dms_assert(viewContext);
 
 		auto editPaletteView = std::make_shared<EditPaletteView>(viewContext, layer.get(), themeAttrSPtr.get());
-		editPaletteView->SetContents(make_shared_gr<EditPaletteControl>(editPaletteView.get(), themeAttrSPtr.get())(editPaletteView.get(), layer.get()), SM_Save);
+		editPaletteView->SetContents(make_shared_gr<EditPaletteControl>(editPaletteView.get(), themeAttrSPtr.get())(editPaletteView.get(), layer.get()));
 
 		SharedStr caption = "PaletteEditor for " + themeAttrSPtr->GetDisplayName();
 
@@ -868,13 +856,13 @@ const AbstrDataItem* DMS_CONV SHV_EditPaletteView_Create(TreeItem* desktopItem, 
 		TreeItem* viewContext = desktopItem->CreateItem(UniqueName(desktopItem, EditPaletteView::GetStaticClass())).get();
 		dms_assert(viewContext);
 
-		std::shared_ptr<EditPaletteView> editPaletteView = std::make_shared<EditPaletteView>(viewContext, classAttr, themeAttr, themeUnit, SM_Save);
+		std::shared_ptr<EditPaletteView> editPaletteView = std::make_shared<EditPaletteView>(viewContext, classAttr, themeAttr, themeUnit);
 
 		SharedStr caption ="PaletteEditor for " + themeItem->GetDisplayName();
 
 		if (editPaletteView->CreateMdiChild(tvsPaletteEdit, caption.c_str()))
 		{
-			editPaletteView->SetContents(make_shared_gr<EditPaletteControl>(editPaletteView.get())(classAttr, themeAttr, themeUnit), SM_Save);
+			editPaletteView->SetContents(make_shared_gr<EditPaletteControl>(editPaletteView.get())(classAttr, themeAttr, themeUnit));
 			const AbstrDataItem* adi = editPaletteView->GetEditPaletteControl()->GetPaletteControl()->GetBreakAttr();
 			Keep(editPaletteView);
 			return adi;

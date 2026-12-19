@@ -338,8 +338,8 @@ class ExprSchemaController : public ItemSchemaController
 #include "Unit.h"
 #include "UnitClass.h"
 
-ItemSchemaView::ItemSchemaView(TreeItem* viewContext, ViewStyle ct, ShvSyncMode sm)
-	: GraphDataView(viewContext, sm)
+ItemSchemaView::ItemSchemaView(TreeItem* viewContext, ViewStyle ct)
+	: GraphDataView(viewContext)
 	, m_ViewStyle(ct)
 	, m_ZoomAll(false)
 {}
@@ -347,9 +347,9 @@ ItemSchemaView::ItemSchemaView(TreeItem* viewContext, ViewStyle ct, ShvSyncMode 
 ItemSchemaView::~ItemSchemaView()
 {}
 
-void ItemSchemaView::SetContents(std::shared_ptr<MovableObject> contents, ShvSyncMode sm)
+void ItemSchemaView::SetContents(std::shared_ptr<MovableObject> contents)
 {
-	base_type::SetContents(contents, sm);
+	base_type::SetContents(contents);
 
 	ViewPort* vp = debug_valcast<ViewPort*>(GetContents()->GetEntry(1));
 	LayerSet* ls = vp->GetLayerSet();
@@ -370,10 +370,10 @@ void ItemSchemaView::SetContents(std::shared_ptr<MovableObject> contents, ShvSyn
 		m_F2 = CreateDataItem(m_SchemaLinks.get_ptr(), GetTokenID_mt("F2"), m_SchemaLinks, m_SchemaNodes);
 	}
 
-	gnl->SetTheme(Theme::Create(AN_Feature,   nullptr, nullptr, m_SchemaLocation ).get(), ls->GetContext());
-	gnl->SetTheme(Theme::Create(AN_LabelText, m_SchemaLabelText, nullptr, nullptr).get(), ls->GetContext());
-	gnl->SetTheme(Theme::Create(AN_NetworkF1, m_F1, nullptr, nullptr).get(), ls->GetContext());
-	gnl->SetTheme(Theme::Create(AN_NetworkF2, m_F2, nullptr, nullptr).get(), ls->GetContext());
+	gnl->SetTheme(Theme::Create(AN_Feature,   nullptr, nullptr, m_SchemaLocation ).get());
+	gnl->SetTheme(Theme::Create(AN_LabelText, m_SchemaLabelText, nullptr, nullptr).get());
+	gnl->SetTheme(Theme::Create(AN_NetworkF1, m_F1, nullptr, nullptr).get());
+	gnl->SetTheme(Theme::Create(AN_NetworkF2, m_F2, nullptr, nullptr).get());
 
 
 	switch (m_ViewStyle)

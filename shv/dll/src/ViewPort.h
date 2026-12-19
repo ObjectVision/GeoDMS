@@ -135,8 +135,6 @@ public:
 
 	void SetNeedle(CrdTransformation* tr, GPoint trackPoint);
 
-	void Sync(TreeItem* context, ShvSyncMode sm) override;
-
 	// override virtuals of Actor
 	ActorVisitState VisitSuppliers(SupplierVisitFlag svf, const ActorVisitor& visitor) const override;
 	ActorVisitState DoUpdate() override;

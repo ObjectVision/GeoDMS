@@ -50,7 +50,7 @@ public:
 	virtual void ProcessCollectionChange();
 
 //	override virtual methods of GraphicObject
-	void Sync(TreeItem* viewContext, ShvSyncMode sm) override;
+	void BindContext(TreeItem* viewContext) override;
 	void OnChildSizeChanged() override;
 	void DoUpdateView() override;
 
@@ -67,9 +67,6 @@ public:
 	void RemoveAllEntries();
 	virtual void RemoveEntry(ElemType* g);
 	void MoveEntry(ElemType* g, this_type* dst, gr_elem_index pos);
-
-protected:
-	void SaveOrder();
 
 public:
 	CmdSignal  m_cmdElemSetChanged;

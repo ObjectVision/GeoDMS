@@ -230,25 +230,6 @@ TokenID CopyName(TreeItem* context, TokenID orgNameID)
 	return UniqueName(context, mySSPrintF("{}Copy", orgName.c_str()).c_str());
 }
 
-std::shared_ptr<GraphicObject> CreateFromContext(TreeItem* context, GraphicObject* owner)
-{
-	TokenID className = TreeItem_GetDialogType(context);
-	if (className.empty())
-		return 0;
-
-	ObjectContextHandle contextHandle(context, "CreateFromContext");
-
-	const Class* cls = Class::Find(className);
-	if (cls && cls->IsDerivedFrom(GraphicObject::GetStaticClass()))
-	{
-		const ShvClass* shvCls = debug_cast<const ShvClass*>(cls);
-		std::shared_ptr<GraphicObject> result = shvCls->CreateShvObj(owner);
-		if (result)
-			result->Sync(context, SM_Load);
-		return result;
-	}
-	return std::shared_ptr<GraphicObject>();
-}
 //----------------------------------------------------------------------
 // UpdateShowSelOnly section
 //----------------------------------------------------------------------

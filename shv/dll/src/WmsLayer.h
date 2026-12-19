@@ -88,8 +88,6 @@ protected:
 	CrdRect CalcSelectedFullWorldRect() const override { throwIllegalAbstract(MG_POS, this, "CalcSelectedFullWorldRect"); }
 	void InvalidateFeature(SizeT featureIndex) override { throwIllegalAbstract(MG_POS, this, "_InvalidateFeature"); }
 
-	void Sync(TreeItem* viewContext, ShvSyncMode sm);
-
 private: 
 	friend wms::TileLoader; 
 	friend wms::TileCache;

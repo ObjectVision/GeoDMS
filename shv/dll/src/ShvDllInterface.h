@@ -20,8 +20,7 @@ SHV_CALL auto SHV_LayerClass_GetFirst() -> const LayerClass*;
 SHV_CALL auto SHV_LayerClass_GetNext(const LayerClass*) -> const LayerClass*;
 SHV_CALL bool SHV_LayerClass_CanView(const LayerClass* self, const TreeItem* viewCandidate);
 
-SHV_CALL auto SHV_DataView_Create(TreeItem* context, ViewStyle ct, ShvSyncMode sm)->std::weak_ptr<DataView>;
-SHV_CALL void SHV_DataView_StoreDesktopData(DataView* dv);
+SHV_CALL auto SHV_DataView_Create(TreeItem* context, ViewStyle ct)->std::weak_ptr<DataView>;
 SHV_CALL bool SHV_DataView_CanContain(DataView*, const TreeItem* viewCandidate);
 SHV_CALL bool SHV_DataView_AddItem(DataView*, const TreeItem* viewItem, bool isDropped);
 SHV_CALL void SHV_DataView_Destroy(DataView*);

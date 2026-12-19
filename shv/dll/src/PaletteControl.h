@@ -34,9 +34,6 @@ public:
 	const AbstrDataItem* GetPaletteAttr  () const { return m_PaletteAttr; }  // the aspect value per class, when this legend describes a layer
 	      GraphicLayer*  GetLayer        () const { return m_Layer.get(); }  // null when the palette editor was opened on a class-break attribute
 
-//	override virtuals of GraphicObject
-	void Sync(TreeItem* viewContext, ShvSyncMode sm) override;
-
 //	override virtual of TableControl
 	bool ShowOriginTextColors() const override { return false; } // legend rows describe classes, not configured items
 	bool AutoActivateFirstRow() const override { return false; } // a legend activates no row by itself (BAG-Tools #5)

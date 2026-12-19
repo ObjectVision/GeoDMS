@@ -50,8 +50,6 @@ public:
 	Theme(AspectNr aNr, const AbstrDataItem* themeAttr, const AbstrDataItem* classBreaks, const AbstrDataItem* palette);
 	~Theme();
 
-//	delayed construction
-	void Sync(TreeItem* themeContext, ShvSyncMode sm);
 	void CheckConsistency() const;
 
 	void SetThemeAttr     (const AbstrDataItem*);
@@ -112,7 +110,6 @@ public:
 		const AbstrDataItem* palette
 	);
 
-	static std::shared_ptr<Theme> Create(AspectNr aNr, TreeItem* themeContext);
 	static std::shared_ptr<Theme> Create(AspectNr aNr, AbstrThemeValueGetter* avg);
 	static std::shared_ptr<Theme> Create(Theme* src);
 	template <typename V> static std::shared_ptr<Theme> CreateValue(AspectNr aNr, V  value);

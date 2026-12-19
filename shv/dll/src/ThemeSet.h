@@ -42,13 +42,12 @@ struct ThemeSet
 
 	//	called by embedder
 	ActorVisitState VisitSuppliers(SupplierVisitFlag svf, const ActorVisitor& visitor, bool isActive) const;
-	void SyncThemes(TreeItem* viewContext, ShvSyncMode sm);
 
 	//	interface
 
 	std::shared_ptr<Theme> GetTheme(AspectNr nr) const;
 	std::shared_ptr<Theme> GetEnabledTheme(AspectNr nr) const;
-	void   SetTheme(Theme* theme, TreeItem* context);
+	void   SetTheme(Theme* theme);
 	std::shared_ptr<Theme> GetActiveTheme() const;
 	void   SetActiveTheme(AspectNr nr);
 	bool   HasAttrTheme(AspectNrSet ase) const;

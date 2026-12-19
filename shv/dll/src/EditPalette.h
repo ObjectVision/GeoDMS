@@ -87,7 +87,7 @@ protected: // override GraphicObject virtuals
 	void DoUpdateView() override;
 	void FillMenu(MouseEventDispatcher& med) override;
 	bool OnCommand(ToolButtonID id) override;
-	void Sync(TreeItem* viewContext, ShvSyncMode sm) override;
+	void BindContext(TreeItem* viewContext) override;
 	void ProcessSize(CrdPoint viewClientSize) override;
 
 //	override Actor virtuals
@@ -159,8 +159,8 @@ class EditPaletteView : public DataView
 	typedef DataView base_type;
 public:
 	EditPaletteView(TreeItem* viewContents, GraphicLayer*  layer,     const AbstrDataItem* themeAttr);
-	EditPaletteView(TreeItem* viewContents, AbstrDataItem* classAttr, const AbstrDataItem* themeAttr, const AbstrUnit* themeUnit, ShvSyncMode sm);
-	EditPaletteView(TreeItem* viewContents, ShvSyncMode sm);
+	EditPaletteView(TreeItem* viewContents, AbstrDataItem* classAttr, const AbstrDataItem* themeAttr, const AbstrUnit* themeUnit);
+	EditPaletteView(TreeItem* viewContents);
 
 	auto GetViewType() const -> ViewStyle override { return ViewStyle::tvsPaletteEdit;  }
 

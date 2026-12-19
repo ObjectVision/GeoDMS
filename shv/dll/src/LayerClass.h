@@ -40,7 +40,6 @@ public:
 		assert(m_ShvCreateFunc);
 		return m_ShvCreateFunc(parent);
 	}
-	bool HasShvCreator() const { return m_ShvCreateFunc != 0; }
 
 private:
 	ShvCreateFunc m_ShvCreateFunc;
