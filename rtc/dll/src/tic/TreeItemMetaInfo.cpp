@@ -1045,8 +1045,7 @@ bool IntegrityCheckFailure(const TreeItem* self, const AbstrDataItem* iCheckerRe
 				if (!IsDefined(failurePos))
 					break;
 
-				CharPtr format = nrFailures ? ", {}" : oxfordComma ? ", and {}" : " and {}";
-				helperText += mySSPrintF(format, failurePos);
+				helperText += nrFailures ? mySSPrintF(", {}", failurePos) : oxfordComma ? mySSPrintF(", and {}", failurePos) : mySSPrintF(" and {}", failurePos);
 
 			}
 			if (IsDefined(failurePos))

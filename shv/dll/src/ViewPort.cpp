@@ -72,9 +72,7 @@ bool ViewPoint::WriteAsString(char* buffer, SizeT len, FormattingFlags flags)
 {
 	auto streamWrap = SilentMemoOutStreamBuff(ByteRange(buffer, len));
 
-	static SharedStr format = SharedStr("X= {: 10.2f}; Y= {: 10.2f}; ZL= {: 10.2f}");
-
-	auto nrBytesWritten = myFixedBufferWrite(buffer, len, format.c_str(), center.Col(), center.Row(), zoomLevel);
+	auto nrBytesWritten = myFixedBufferWrite(buffer, len, "X= {: 10.2f}; Y= {: 10.2f}; ZL= {: 10.2f}", center.Col(), center.Row(), zoomLevel);
 	buffer[nrBytesWritten] = char(0); // truncate
 
 	if (streamWrap.CurrPos() >= len)

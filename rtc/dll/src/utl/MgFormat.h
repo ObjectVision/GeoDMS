@@ -177,6 +177,16 @@ private:
 template <typename ...Args>
 using mg_format_string = mg_basic_format_string<mg_format_arg_t<Args>...>;
 
+// The way out for a format that is chosen or built at run time and deliberately leaves
+// arguments unused, which the check of mg_format_string forbids. It is not checked; a sink
+// that accepts it has an overload for it. The constructor is explicit, so a literal never
+// ends up here by accident.
+struct mg_runtime_format
+{
+	explicit mg_runtime_format(std::string_view f) noexcept : fmt(f) {}
+	std::string_view fmt;
+};
+
 // The formatting itself, without a check of the format: the sinks call this with the
 // std::string_view of a checked format.
 template <typename ...Args>
@@ -203,15 +213,15 @@ std::string mgVFormat2string(std::string_view msg, Args&&... args)
 }
 
 template <typename ...Args>
-std::string mgFormat2string(CharPtr msg, Args&&... args)
+std::string mgFormat2string(mg_format_string<Args...> msg, Args&&... args)
 {
-	return mgVFormat2string(msg, std::forward<Args>(args)...);
+	return mgVFormat2string(msg.get(), std::forward<Args>(args)...);
 }
 
 template <typename ...Args>
-std::string mgFormat(CharPtr msg, Args&&... args)
+std::string mgFormat(mg_format_string<Args...> msg, Args&&... args)
 {
-	return mgFormat2string(msg, std::forward<Args>(args)...);
+	return mgVFormat2string(msg.get(), std::forward<Args>(args)...);
 }
 
 // mgFormat2SharedStr lives in utl/StrFormat.h: this header must stay a leaf

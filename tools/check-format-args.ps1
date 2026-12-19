@@ -100,20 +100,35 @@ function Split-Args([string]$s) {
     return ,$parts
 }
 
-# the number of arguments a std::format string takes, or a string that says why it is malformed
+# the number of arguments a std::format string takes, or a string that says why it is malformed.
+# A replacement field may hold nested ones in its spec, for a width or precision: {:{}.{}f}.
 function Get-ArgCount([string]$fmt) {
     $auto = 0; $maxManual = -1; $j = 0; $n = $fmt.Length
     while ($j -lt $n) {
         $c = $fmt[$j]
         if ($c -eq '{') {
             if ($j + 1 -lt $n -and $fmt[$j + 1] -eq '{') { $j += 2; continue }
-            $close = $fmt.IndexOf('}', $j)
-            if ($close -lt 0) { return "an unclosed '{'" }
-            $id = $fmt.Substring($j + 1, $close - $j - 1).Split(':')[0].Trim()
-            if ($id -eq '') { $auto++ }
-            elseif ($id -match '^\d+$') { $maxManual = [Math]::Max($maxManual, [int]$id) }
-            else { return "a placeholder {$id} that std::format cannot read" }
-            $j = $close + 1; continue
+            $k = $j + 1
+            $ids = @()
+            while ($k -lt $n -and $fmt[$k] -ne ':' -and $fmt[$k] -ne '}') { $k++ }
+            if ($k -ge $n) { return "an unclosed '{'" }
+            $ids += $fmt.Substring($j + 1, $k - $j - 1).Trim()
+            while ($k -lt $n -and $fmt[$k] -ne '}') {
+                if ($fmt[$k] -eq '{') {
+                    $close = $fmt.IndexOf('}', $k)
+                    if ($close -lt 0) { return "an unclosed '{'" }
+                    $ids += $fmt.Substring($k + 1, $close - $k - 1).Trim()
+                    $k = $close + 1
+                }
+                else { $k++ }
+            }
+            if ($k -ge $n) { return "an unclosed '{'" }
+            foreach ($id in $ids) {
+                if ($id -eq '') { $auto++ }
+                elseif ($id -match '^\d+$') { $maxManual = [Math]::Max($maxManual, [int]$id) }
+                else { return "a placeholder {$id} that std::format cannot read" }
+            }
+            $j = $k + 1; continue
         }
         if ($c -eq '}') {
             if ($j + 1 -lt $n -and $fmt[$j + 1] -eq '}') { $j += 2; continue }

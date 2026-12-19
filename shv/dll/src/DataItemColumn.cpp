@@ -332,7 +332,8 @@ static CharPtr OperExprFormat(const AbstrDataItem* adi, const AbstrDataItem* gro
 static SharedStr OperExpr(const AbstrDataItem* adi, const AbstrDataItem* groupBy_rel, AggrMethod am)
 {
 	CharPtr groupByItemName = "../GroupBy/per_Row";
-	return mgFormat2SharedStr(OperExprFormat(adi, groupBy_rel, am), OperName(adi, am) , adi->GetFullName(), groupByItemName);
+	// several formats leave {0}, the operator name, unused, so the format cannot be checked
+	return mgFormat2SharedStr(mg_runtime_format(OperExprFormat(adi, groupBy_rel, am)), OperName(adi, am), adi->GetFullName(), groupByItemName);
 }
 
 const AbstrDataItem* DataItemColumn::GetActiveTextAttr() const

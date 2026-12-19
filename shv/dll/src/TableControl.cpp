@@ -1361,15 +1361,13 @@ void TableControl::CreateTableGroupBy(bool activate)
 		std::shared_ptr<AbstrUnit> groupByEntity = make_shared_tree(resDomainCls->CreateUnit(GetContext(), GetTokenID_mt("GroupBy")).get(), existing_obj{});
 		groupByEntity->DisableStorage();
 		auto keysMustBeDefined = m_State.Get(TCF_MustBeDefined);
-		auto uniqueExprFormat = keysMustBeDefined ? "unique({})" : "unique_with_null({})";
-		groupByEntity->SetExpr(mgFormat2SharedStr(uniqueExprFormat, expr));
+		groupByEntity->SetExpr(keysMustBeDefined ? mgFormat2SharedStr("unique({})", expr) : mgFormat2SharedStr("unique_with_null({})", expr));
 
 		m_GroupByEntity = groupByEntity.get();
 
 		SharedMutableDataItem groupByRel = CreateDataItem(groupByEntity.get(), GetTokenID_mt("per_Row"), GetEntity(), m_GroupByEntity);
 		groupByRel->DisableStorage();
-		auto rlookupExprFormat = keysMustBeDefined ? "rlookup({}, values)" : "rlookup_with_null({}, values)";
-		groupByRel->SetExpr(mgFormat2SharedStr(rlookupExprFormat, expr));
+		groupByRel->SetExpr(keysMustBeDefined ? mgFormat2SharedStr("rlookup({}, values)", expr) : mgFormat2SharedStr("rlookup_with_null({}, values)", expr));
 		m_GroupByRel = groupByRel.get();
 
 		for (SizeT i = 0; i != NrEntries(); ++i)

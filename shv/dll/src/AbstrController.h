@@ -127,7 +127,7 @@ public:
 		return PressStatus::DontCare;
 	}
 
-	bool SendStatusText(CharPtr format, CrdType dst, CrdType dst2) const;
+	bool SendStatusText(mg_format_string<CrdType, CharPtr, CrdType, CharPtr> format, CrdType dst, CrdType dst2) const;
 
 protected:
 	virtual bool Move(EventInfo& eventInfo);

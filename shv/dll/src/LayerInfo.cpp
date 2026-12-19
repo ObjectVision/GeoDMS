@@ -376,7 +376,7 @@ extern "C" SHV_CALL const AbstrDataItem* SHV_DataItem_FindClassification(const A
 const CharPtr TXT_NOT_MAPPABLE   = " is not mappable (DialogType property is not \"map\")";
 const CharPtr TXT_MAPPABLE       = " is mappable (DialogType property is \"map\")";
 const CharPtr TXT_DIALOGDATA_ERR = "\nbut its DialogData property does not refer to an existing DataItem";
-const CharPtr TXT_DIALOGDATA_REF = "\nof which the DialogData property refers to DataItem {}";
+constexpr char TXT_DIALOGDATA_REF[] = "\nof which the DialogData property refers to DataItem {}";
 const CharPtr TXT_DOMAIN_ERR     = "\nthat has an incompatible Domain\n";
 const CharPtr TXT_VALUES_ERR     = "\nthat has an incompatible ValuesUnit\n";
 const CharPtr TXT_GRIDDATA_ERR   = "\nwhich contains GridData with an incompatible ValuesUnit\n";

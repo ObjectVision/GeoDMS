@@ -22,14 +22,20 @@
 //----------------------------------------------------------------------
 
 template<typename ...Args>
-SharedStr mgFormat2SharedStr(CharPtr msg, Args&&... args)
+SharedStr mgFormat2SharedStr(mg_format_string<Args...> msg, Args&&... args)
 {
-	return SharedStr(mgFormat2string<Args...>(msg, std::forward<Args>(args)...));
+	return SharedStr(mgVFormat2string(msg.get(), std::forward<Args>(args)...));
 }
 
 template<typename ...Args>
-SharedStr mySSPrintF(CharPtr format, Args&&... args) {
-	return mgFormat2SharedStr<Args...>(format, std::forward<Args>(args)...);
+SharedStr mgFormat2SharedStr(mg_runtime_format msg, Args&&... args)
+{
+	return SharedStr(mgVFormat2string(msg.fmt, std::forward<Args>(args)...));
+}
+
+template<typename ...Args>
+SharedStr mySSPrintF(mg_format_string<Args...> format, Args&&... args) {
+	return SharedStr(mgVFormat2string(format.get(), std::forward<Args>(args)...));
 }
 
 #endif // __UTL_STRFORMAT_H

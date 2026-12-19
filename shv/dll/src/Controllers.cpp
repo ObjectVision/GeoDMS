@@ -113,7 +113,7 @@ bool isDegreeToken(TokenID token)
 	return token == degreeToken;
 }
 
-bool AbstrController::SendStatusText(CharPtr format, CrdType dst, CrdType dst2) const
+bool AbstrController::SendStatusText(mg_format_string<CrdType, CharPtr, CrdType, CharPtr> format, CrdType dst, CrdType dst2) const
 {
 	auto dv = GetOwner().lock();
 	if (!dv)

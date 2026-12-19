@@ -430,7 +430,7 @@ void RaiseMainThreadStackLimit()
 	// /STACK sets the reservation of the main thread on Windows
 }
 
-bool ManageSystemError(UInt32& retryCounter, CharPtr format, CharPtr fileName, bool throwOnError, bool doRetry)
+bool ManageSystemError(UInt32& retryCounter, mg_format_string<CharPtr> format, CharPtr fileName, bool throwOnError, bool doRetry)
 {
 	DWORD lastErr = GetLastError();
 	switch (lastErr)
@@ -2111,7 +2111,7 @@ void Wait(UInt32 nrMillisecs)
 	std::this_thread::sleep_for(std::chrono::milliseconds(nrMillisecs));
 }
 
-bool ManageSystemError(UInt32& retryCounter, CharPtr format, CharPtr fileName, bool throwOnError, bool doRetry)
+bool ManageSystemError(UInt32& retryCounter, mg_format_string<CharPtr> format, CharPtr fileName, bool throwOnError, bool doRetry)
 {
 	int lastErr = errno;
 	if (doRetry && (lastErr == EACCES || lastErr == EBUSY))

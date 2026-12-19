@@ -2908,9 +2908,9 @@ namespace
 		BpPolyOperatorGroup simplePO, unionPO;
 		BpPartionedAlternatives partitionedPO;
 
-		BpPolyOperatorGroups(WeakStr nameTempl, PolygonFlags flags, SharedStr obsMsg = SharedStr())
-			: simplePO(mySSPrintF(nameTempl.c_str(), "").c_str(), flags, obsMsg)
-			, unionPO(mySSPrintF(nameTempl.c_str(), "union_").c_str(), PolygonFlags(flags | PolygonFlags::F_DoUnion), obsMsg)
+		BpPolyOperatorGroups(CharPtr namePrefix, CharPtr nameSuffix, PolygonFlags flags, SharedStr obsMsg = SharedStr())
+			: simplePO(mySSPrintF("{}polygon{}", namePrefix, nameSuffix).c_str(), flags, obsMsg)
+			, unionPO(mySSPrintF("{}union_polygon{}", namePrefix, nameSuffix).c_str(), PolygonFlags(flags | PolygonFlags::F_DoUnion), obsMsg)
 			, partitionedPO(&unionPO, PolygonFlags(flags | PolygonFlags::F_DoPartUnion))
 		{}
 	};
@@ -2919,9 +2919,9 @@ namespace
 		BgPolyOperatorGroup simplePO, unionPO;
 		BgPartitionedAlternatives partitionedPO;
 
-		BgPolyOperatorGroups(WeakStr nameTempl, PolygonFlags flags)
-			: simplePO(mySSPrintF(nameTempl.c_str(), "").c_str(), flags)
-			, unionPO(mySSPrintF(nameTempl.c_str(), "union_").c_str(), PolygonFlags(flags | PolygonFlags::F_DoUnion))
+		BgPolyOperatorGroups(CharPtr namePrefix, PolygonFlags flags)
+			: simplePO(mySSPrintF("{}polygon", namePrefix).c_str(), flags)
+			, unionPO(mySSPrintF("{}union_polygon", namePrefix).c_str(), PolygonFlags(flags | PolygonFlags::F_DoUnion))
 			, partitionedPO(&unionPO, PolygonFlags(flags | PolygonFlags::F_DoPartUnion))
 		{}
 	};
@@ -2930,9 +2930,9 @@ namespace
 		CGAL_PolyOperatorGroup simplePO, unionPO;
 		CGAL_PartitionedAlternatives partitionedPO;
 
-		CGAL_PolyOperatorGroups(WeakStr nameTempl, PolygonFlags flags)
-			: simplePO(mySSPrintF(nameTempl.c_str(), "").c_str(), flags)
-			, unionPO(mySSPrintF(nameTempl.c_str(), "union_").c_str(), PolygonFlags(flags | PolygonFlags::F_DoUnion))
+		CGAL_PolyOperatorGroups(CharPtr namePrefix, PolygonFlags flags)
+			: simplePO(mySSPrintF("{}polygon", namePrefix).c_str(), flags)
+			, unionPO(mySSPrintF("{}union_polygon", namePrefix).c_str(), PolygonFlags(flags | PolygonFlags::F_DoUnion))
 			, partitionedPO(&unionPO, PolygonFlags(flags | PolygonFlags::F_DoPartUnion))
 		{}
 	};
@@ -2941,9 +2941,9 @@ namespace
 		GEOS_PolyOperatorGroup simplePO, unionPO;
 		GEOS_PartitionedAlternatives partitionedPO;
 
-		GEOS_PolyOperatorGroups(WeakStr nameTempl, PolygonFlags flags)
-			: simplePO(mySSPrintF(nameTempl.c_str(), "").c_str(), flags)
-			, unionPO(mySSPrintF(nameTempl.c_str(), "union_").c_str(), PolygonFlags(flags | PolygonFlags::F_DoUnion))
+		GEOS_PolyOperatorGroups(CharPtr namePrefix, PolygonFlags flags)
+			: simplePO(mySSPrintF("{}polygon", namePrefix).c_str(), flags)
+			, unionPO(mySSPrintF("{}union_polygon", namePrefix).c_str(), PolygonFlags(flags | PolygonFlags::F_DoUnion))
 			, partitionedPO(&unionPO, PolygonFlags(flags | PolygonFlags::F_DoPartUnion))
 		{}
 	};
@@ -2952,9 +2952,9 @@ namespace
 		DMS_PolyOperatorGroup simplePO, unionPO;
 		DMS_PartitionedAlternatives partitionedPO;
 
-		DMS_PolyOperatorGroups(WeakStr nameTempl, PolygonFlags flags)
-			: simplePO(mySSPrintF(nameTempl.c_str(), "").c_str(), flags)
-			, unionPO(mySSPrintF(nameTempl.c_str(), "union_").c_str(), PolygonFlags(flags | PolygonFlags::F_DoUnion))
+		DMS_PolyOperatorGroups(CharPtr namePrefix, PolygonFlags flags)
+			: simplePO(mySSPrintF("{}polygon", namePrefix).c_str(), flags)
+			, unionPO(mySSPrintF("{}union_polygon", namePrefix).c_str(), PolygonFlags(flags | PolygonFlags::F_DoUnion))
 			, partitionedPO(&unionPO, PolygonFlags(flags | PolygonFlags::F_DoPartUnion))
 		{}
 	};
@@ -2965,36 +2965,36 @@ namespace
 
 		BpPolyOperatorGroupss(CharPtr suffix, PolygonFlags flags, bool isDeprecatedKernelSuffix = false)
 			: m_ObsMsg(isDeprecatedKernelSuffix ? BpKernelSuffixObsMsg(suffix) : SharedStr())
-			, simple( BpPolyOperatorGroups(SharedStr("bp_{}polygon")+ suffix, flags, m_ObsMsg) )
-			, split( BpPolyOperatorGroups(SharedStr("bp_split_{}polygon") + suffix, flags | PolygonFlags::F_DoSplit, m_ObsMsg) )
+			, simple( BpPolyOperatorGroups("bp_", suffix, flags, m_ObsMsg) )
+			, split( BpPolyOperatorGroups("bp_split_", suffix, flags | PolygonFlags::F_DoSplit, m_ObsMsg) )
 		{}
 	};
 	struct BgPolyOperatorGroupss
 	{
 		BgPolyOperatorGroups
-			simple = BgPolyOperatorGroups(SharedStr("bg_{}polygon"), PolygonFlags())
-		,	split = BgPolyOperatorGroups(SharedStr("bg_split_{}polygon"), PolygonFlags::F_DoSplit)
+			simple = BgPolyOperatorGroups("bg_", PolygonFlags())
+		,	split = BgPolyOperatorGroups("bg_split_", PolygonFlags::F_DoSplit)
 		;
 	};
 	struct CGAL_PolyOperatorGroupss
 	{
 		CGAL_PolyOperatorGroups
-			simple = CGAL_PolyOperatorGroups(SharedStr("cgal_{}polygon"), PolygonFlags())
-			, split = CGAL_PolyOperatorGroups(SharedStr("cgal_split_{}polygon"), PolygonFlags::F_DoSplit)
+			simple = CGAL_PolyOperatorGroups("cgal_", PolygonFlags())
+			, split = CGAL_PolyOperatorGroups("cgal_split_", PolygonFlags::F_DoSplit)
 			;
 	};
 	struct GEOS_PolyOperatorGroupss
 	{
 		GEOS_PolyOperatorGroups
-			simple = GEOS_PolyOperatorGroups(SharedStr("geos_{}polygon"), PolygonFlags())
-			, split = GEOS_PolyOperatorGroups(SharedStr("geos_split_{}polygon"), PolygonFlags::F_DoSplit)
+			simple = GEOS_PolyOperatorGroups("geos_", PolygonFlags())
+			, split = GEOS_PolyOperatorGroups("geos_split_", PolygonFlags::F_DoSplit)
 			;
 	};
 	struct DMS_PolyOperatorGroupss
 	{
 		DMS_PolyOperatorGroups
-			simple = DMS_PolyOperatorGroups(SharedStr("dms_{}polygon"), PolygonFlags())
-			, split = DMS_PolyOperatorGroups(SharedStr("dms_split_{}polygon"), PolygonFlags::F_DoSplit)
+			simple = DMS_PolyOperatorGroups("dms_", PolygonFlags())
+			, split = DMS_PolyOperatorGroups("dms_split_", PolygonFlags::F_DoSplit)
 			;
 	};
 

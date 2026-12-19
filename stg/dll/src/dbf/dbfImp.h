@@ -119,7 +119,7 @@ private:
 
 	bool    ReadRecords(char* buffer, UInt32 firstRecord, UInt32 nrRecords);
 	static void ParseDataElement(void* data, char* fieldBuffer, UInt8 fieldSize, ValueClassID vc);
-	bool    WriteDataElement(const void* data, UInt32 recordindex, UInt32 columnindex, ValueClassID vc, CharPtr formatspec, UInt8 len);
+	bool    WriteDataElement(const void* data, UInt32 recordindex, UInt32 columnindex, ValueClassID vc, UInt8 deccount, UInt8 len);
 };
 
 /*****************************************************************************/

@@ -670,29 +670,6 @@ bool DbfImpl::WriteHeader()
 	return true;
 } // WriteHeader
 
-void FormatSpecification(ValueClassID vc, UInt8 colwidth, UInt8 deccount, bool read, SharedStr& formatspec)
-{
-	// Build a std::format spec applied by WriteDataElement via the myFixedBuffer* helpers.
-	// ParseDataElement parses the field numerically and ignores this spec. Numbers are
-	// right-aligned by default, matching the former printf "%<width>d" / "%<width>.<dec>f".
-	char s[24];
-
-	switch (vc)
-	{
-		case ValueClassID::VT_Float32:
-		case ValueClassID::VT_Float64:
-			if (!read)
-				snprintf(s, sizeof(s), "{:%hu.%huf}", UInt16(colwidth), UInt16(deccount));
-			else
-				snprintf(s, sizeof(s), "{:%huf}", UInt16(colwidth));
-			break;
-		default:
-			snprintf(s, sizeof(s), "{:%hu}", UInt16(colwidth));
-			break;
-	} // switch
-	formatspec = s;
-} // FormatSpecification
-
 Float64 ReadAsFloat64(CharPtr fieldBuffer, CharPtr filedBufferEnd)
 {
 	Float64 tmp = ReadValueAfterSpace<Float64>(fieldBuffer, filedBufferEnd);
@@ -796,7 +773,9 @@ void DbfImpl::ParseDataElement(void* data, char* fieldBuffer, UInt8 fieldSize, V
 	}
 }
 
-bool DbfImpl::WriteDataElement(const void *data, UInt32 recordindex, UInt32 columnindex, ValueClassID vc, CharPtr formatspec, UInt8 len)
+// A number is written right-aligned in a field of len characters, a float or double with deccount
+// decimals, as the former printf "%<width>d" / "%<width>.<dec>f" did.
+bool DbfImpl::WriteDataElement(const void *data, UInt32 recordindex, UInt32 columnindex, ValueClassID vc, UInt8 deccount, UInt8 len)
 {
 	MG_CHECK(GetFP() != NULL );
 	MG_CHECK(RecordIndexDefined(recordindex) ); // the indices derive from the file's header
@@ -805,6 +784,7 @@ bool DbfImpl::WriteDataElement(const void *data, UInt32 recordindex, UInt32 colu
 	const SizeT BUFFER_SIZE = 64;
 	char buff[BUFFER_SIZE];
 	CharPtrRange strRange("");
+	UInt32 width = len, decimals = deccount; // std::format takes no character type as width or precision
 	switch (vc)
 	{
 		case ValueClassID::VT_SharedStr:
@@ -822,18 +802,18 @@ bool DbfImpl::WriteDataElement(const void *data, UInt32 recordindex, UInt32 colu
 			}
 			break;
 		case ValueClassID::VT_Bool    : strRange.first = bit_value<1>(* (bit_sequence<1>::const_reference*) data) ? "T" : "F"; strRange.second = strRange.first + 1; break;
-		case ValueClassID::VT_Int8    : strRange = myFixedBufferAsCharPtrRange(buff, BUFFER_SIZE, formatspec,  Int16(*( Int8*) data)); break;
-		case ValueClassID::VT_UInt8   : strRange = myFixedBufferAsCharPtrRange(buff, BUFFER_SIZE, formatspec, UInt16(*(UInt8*) data)); break;
-		case ValueClassID::VT_Int16   : strRange = myFixedBufferAsCharPtrRange(buff, BUFFER_SIZE, formatspec, * (Int16*) data);	break;
-		case ValueClassID::VT_UInt16  : strRange = myFixedBufferAsCharPtrRange(buff, BUFFER_SIZE, formatspec, * (UInt16*) data);	break;
-		case ValueClassID::VT_Int32   : strRange = myFixedBufferAsCharPtrRange(buff, BUFFER_SIZE, formatspec, * (Int32*) data);	break;
-		case ValueClassID::VT_UInt32  : strRange = myFixedBufferAsCharPtrRange(buff, BUFFER_SIZE, formatspec, * (UInt32*) data);	break;
+		case ValueClassID::VT_Int8    : strRange = myFixedBufferAsCharPtrRange(buff, BUFFER_SIZE, "{:{}}", Int16(*( Int8*) data), width); break;
+		case ValueClassID::VT_UInt8   : strRange = myFixedBufferAsCharPtrRange(buff, BUFFER_SIZE, "{:{}}", UInt16(*(UInt8*) data), width); break;
+		case ValueClassID::VT_Int16   : strRange = myFixedBufferAsCharPtrRange(buff, BUFFER_SIZE, "{:{}}", * (Int16*) data, width);	break;
+		case ValueClassID::VT_UInt16  : strRange = myFixedBufferAsCharPtrRange(buff, BUFFER_SIZE, "{:{}}", * (UInt16*) data, width);	break;
+		case ValueClassID::VT_Int32   : strRange = myFixedBufferAsCharPtrRange(buff, BUFFER_SIZE, "{:{}}", * (Int32*) data, width);	break;
+		case ValueClassID::VT_UInt32  : strRange = myFixedBufferAsCharPtrRange(buff, BUFFER_SIZE, "{:{}}", * (UInt32*) data, width);	break;
 #if defined(DMS_TM_HAS_INT64)
-		case ValueClassID::VT_Int64   : strRange = myFixedBufferAsCharPtrRange(buff, BUFFER_SIZE, formatspec, * (Int64*) data);	break;
-		case ValueClassID::VT_UInt64  : strRange = myFixedBufferAsCharPtrRange(buff, BUFFER_SIZE, formatspec, * (UInt64*) data);	break;
+		case ValueClassID::VT_Int64   : strRange = myFixedBufferAsCharPtrRange(buff, BUFFER_SIZE, "{:{}}", * (Int64*) data, width);	break;
+		case ValueClassID::VT_UInt64  : strRange = myFixedBufferAsCharPtrRange(buff, BUFFER_SIZE, "{:{}}", * (UInt64*) data, width);	break;
 #endif
-		case ValueClassID::VT_Float32 : strRange = myFixedBufferAsCharPtrRange(buff, BUFFER_SIZE, formatspec, * (Float32*) data);	break;
-		case ValueClassID::VT_Float64 : strRange = myFixedBufferAsCharPtrRange(buff, BUFFER_SIZE, formatspec, * (Float64*) data);	break;
+		case ValueClassID::VT_Float32 : strRange = myFixedBufferAsCharPtrRange(buff, BUFFER_SIZE, "{:{}.{}f}", * (Float32*) data, width, decimals);	break;
+		case ValueClassID::VT_Float64 : strRange = myFixedBufferAsCharPtrRange(buff, BUFFER_SIZE, "{:{}.{}f}", * (Float64*) data, width, decimals);	break;
 		default         : return false;
 	} // switch
 	UInt32 sz = strRange.size();
@@ -903,10 +883,8 @@ template<class T> FileResult DbfImplStub<T>::WriteDataOverwrite(WeakStr filename
 	if (auto r = m_DbfImpl->Open(filename, FCM_OpenRwFixed); !r)
 		return r;
 
-	SharedStr	formatspec;
 	UInt8 width = m_DbfImpl->ColumnWidth(columnindex);
-	FormatSpecification(vc, width, m_DbfImpl->ColumnDecimalCount(columnindex), false, formatspec);
-	CharPtr formatspecCharPtr = formatspec.c_str();
+	UInt8 deccount = m_DbfImpl->ColumnDecimalCount(columnindex);
 	 // END TODO, OPT: Move to caller(s)
 	
 	UInt32 nrRecs = vec.size();
@@ -917,7 +895,7 @@ template<class T> FileResult DbfImplStub<T>::WriteDataOverwrite(WeakStr filename
 		if (auto r = FileResult::require(SeekTo(m_DbfImpl->GetFP(), m_DbfImpl->ActualPosition(recordindex, columnindex)), "seeking to a field failed"); !r)
 			return r;
 		typename CVecType::const_reference ref = vec[recordindex];
-		auto r = FileResult::require(m_DbfImpl->WriteDataElement(std::addressof(ref), recordindex, columnindex, vc, formatspecCharPtr, width), "WriteDataElemet failed");
+		auto r = FileResult::require(m_DbfImpl->WriteDataElement(std::addressof(ref), recordindex, columnindex, vc, deccount, width), "WriteDataElemet failed");
 		if (!r)
 			return r;
 	}
@@ -958,10 +936,6 @@ template<class T> FileResult DbfImplStub<T>::WriteDataReplace(WeakStr filename, 
 	std::vector<char> bufContainer(buflen);
 	char* buf =	begin_ptr( bufContainer );
 
-	SharedStr	formatspec("");
-	FormatSpecification(vc, len, deccount, false, formatspec);
-	CharPtr formatspecCharPtr = formatspec.c_str();
-
 	MG_CHECK(SeekTo(m_DbfImpl->GetFP(), m_DbfImpl->ActualPosition(0)));
 
 	MakeMin(nrRecs, vec.size());
@@ -971,7 +945,7 @@ template<class T> FileResult DbfImplStub<T>::WriteDataReplace(WeakStr filename, 
 		typename CVecType::const_reference ref = vec[recordindex];
 		if (auto r = FileResult::require(fread(buf, sizeof(char), buflen, m_DbfImpl->GetFP()) == buflen, "fread(buflen) failed"); !r) return r;
 		if (auto r = FileResult::require(fwrite(buf, sizeof(char), offset, dbftarget.GetFP()) == offset, "fwrite(offset) failed"); !r) return r;
-		if (auto r = FileResult::require(dbftarget.WriteDataElement(std::addressof(ref), recordindex, columnindex, vc, formatspecCharPtr, len), "WriteDataElement failed"); !r) return r;
+		if (auto r = FileResult::require(dbftarget.WriteDataElement(std::addressof(ref), recordindex, columnindex, vc, deccount, len), "WriteDataElement failed"); !r) return r;
 		if (auto r = FileResult::require(fwrite(buf + nextoffset, sizeof(char), restwidth, dbftarget.GetFP()) == restwidth, "fwrite(restwidth) failed"); !r) return r;
 	}
 
@@ -980,7 +954,7 @@ template<class T> FileResult DbfImplStub<T>::WriteDataReplace(WeakStr filename, 
 	{
 		typename CVecType::const_reference ref = vec[recordindex];
 		if (auto r = FileResult::require(fwrite(buf, sizeof(char), offset, dbftarget.GetFP()) == offset, "fwrite(offset) failed"); !r) return r;
-		if (auto r = FileResult::require(dbftarget.WriteDataElement(std::addressof(ref), recordindex, columnindex, vc, formatspecCharPtr, len), "WriteDataElement failed"); !r) return r;
+		if (auto r = FileResult::require(dbftarget.WriteDataElement(std::addressof(ref), recordindex, columnindex, vc, deccount, len), "WriteDataElement failed"); !r) return r;
 		if (auto r = FileResult::require(fwrite(buf + nextoffset, sizeof(char), restwidth, dbftarget.GetFP()) == restwidth, "fwrite(restwidth) failed"); !r) return r;
 	}
 
@@ -1018,10 +992,6 @@ template<class T> FileResult DbfImplStub<T>::WriteDataAppend(WeakStr filename, C
 	std::vector<char> bufContainer(buflen);
 	char* buf = &*bufContainer.begin();
 
-	SharedStr formatspec("");
-	FormatSpecification(vc, len, deccount, false, formatspec);
-	CharPtr formatspecCharPtr = formatspec.c_str();
-
 	UInt32 nrRecs = 0;
 	if (m_DbfImpl->IsOpen())
 	{
@@ -1038,7 +1008,7 @@ template<class T> FileResult DbfImplStub<T>::WriteDataAppend(WeakStr filename, C
 		typename CVecType::const_reference ref = vec[recordindex];
 		if (auto r = FileResult::require(fread(buf, 1, buflen, m_DbfImpl->GetFP()) == buflen, "fread failed"); !r) return r;
 		if (auto r = FileResult::require(fwrite(buf, 1, buflen, dbftarget.GetFP()) == buflen, "fwrite failed"); !r) return r;
-		if (auto r = FileResult::require(dbftarget.WriteDataElement(std::addressof(ref), recordindex, columnindex, vc, formatspecCharPtr, len), "WriteDataElement failed"); !r) return r;
+		if (auto r = FileResult::require(dbftarget.WriteDataElement(std::addressof(ref), recordindex, columnindex, vc, deccount, len), "WriteDataElement failed"); !r) return r;
 
 	}
 
@@ -1047,7 +1017,7 @@ template<class T> FileResult DbfImplStub<T>::WriteDataAppend(WeakStr filename, C
 	{
 		typename CVecType::const_reference ref = vec[recordindex];
 		if (auto r = FileResult::require(fwrite(buf, sizeof(char), buflen, dbftarget.GetFP()) == buflen, "fwrite failed"); !r) return r;
-		if (auto r = FileResult::require(dbftarget.WriteDataElement(std::addressof(ref), recordindex, columnindex, vc, formatspecCharPtr, len), "WriteDataElement failed"); !r) return r;	
+		if (auto r = FileResult::require(dbftarget.WriteDataElement(std::addressof(ref), recordindex, columnindex, vc, deccount, len), "WriteDataElement failed"); !r) return r;	
 	}
 
 	m_DbfImpl->Close();

@@ -33,10 +33,10 @@ template<typename T>
 bool isCharPtrAndExceeds_MAX_PATH(const T& xFileName) { return false;  }
 
 template<typename ...Args>
-[[noreturn]] void throwSystemError(DWORD lastErr, CharPtr format, Args&&... args)
+[[noreturn]] void throwSystemError(DWORD lastErr, mg_format_string<Args...> format, Args&&... args)
 {
 	throwErrorF("System", "{}:\nErrorCode {}: {}{}"
-	,	mgFormat2string<Args...>(format, std::forward<Args>(args)...).c_str()
+	,	mgVFormat2string(format.get(), std::forward<Args>(args)...).c_str()
 	,	lastErr
 	,	::platform::GetSystemErrorText(lastErr).c_str()
 	,	(... || isCharPtrAndExceeds_MAX_PATH(args)) ? "\nNote that filenames cannot be longer than 260 characters" : ""
@@ -44,10 +44,10 @@ template<typename ...Args>
 }
 
 template<typename ...Args>
-[[noreturn]] void throwLastSystemError(CharPtr format, Args&&... args) {
+[[noreturn]] void throwLastSystemError(mg_format_string<Args...> format, Args&&... args) {
 	throwSystemError<Args...>(::platform::GetLastError(), format, std::forward<Args>(args)...);
 }
 
-bool ManageSystemError(UInt32& retryCounter, CharPtr format, CharPtr fileName, bool throwOnError, bool doRetry);
+bool ManageSystemError(UInt32& retryCounter, mg_format_string<CharPtr> format, CharPtr fileName, bool throwOnError, bool doRetry);
 
 #endif // __UTL_PLATFORMERROR_H

@@ -84,7 +84,7 @@ void CheckedGdiCall(bool result, CharPtr context)
 		return;
 	DWORD lastErr = GetLastError();
 	if (lastErr)
-		throwSystemError(lastErr, context);
+		throwSystemError(lastErr, "{}", context);
 }
 
 //----------------------------------------------------------------------

@@ -5,8 +5,9 @@ became `utl/MgFormat.h`, and the sinks format through `std::vformat`. Stage 2, a
 `std::format_string` parameter that makes a mismatch a compile error, is under way (2026-12-18,
 INF-A03): the throw sinks and `reportF` take an `mg_format_string` since the commit "Throw and
 report sinks check their format at compile time (INF-A03)", which also checks that every argument
-is used, since `std::format_string` allows a surplus one; the string, buffer and trace sinks
-follow. Stage 4 (`std::ostrstream` in `FixedBufferFormat.h`) is open. Until stage 2, `tools/check-format-args.ps1`
+is used, since `std::format_string` allows a surplus one; the string, buffer and system-error
+sinks followed in "String, buffer and system-error sinks check their format (INF-A03)", with
+`mg_runtime_format` as the way out for a format chosen at run time; `MG_TRACE` follows. Stage 4 (`std::ostrstream` in `FixedBufferFormat.h`) is open. Until stage 2, `tools/check-format-args.ps1`
 (run by `batch/run_source_checks.bat`) checks every call with a literal format; its first run
 found eight calls that lost text, among them two `throwDmsErrF` calls written in the
 `(context, format, args...)` convention of `throwErrorF`, whose message was just the context.

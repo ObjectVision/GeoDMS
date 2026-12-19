@@ -156,9 +156,7 @@ struct GdiObjectSelector : private geodms::rtc::noncopyable
 		{
 			dms_assert(gdiObj != NULL);
 			if (m_hOldGdiObj == NULL)
-				throwLastSystemError(
-					GetName(typeid(GdiObjectSelector<HandleType>))
-				);
+				throwLastSystemError("{}", GetName(typeid(GdiObjectSelector<HandleType>)));
 		}
 	}
 
