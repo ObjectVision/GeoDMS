@@ -9,6 +9,7 @@
 #endif //defined(CC_PRAGMAHDRSTOP)
 
 #include "DbgInterface.h"
+#include "RtcInterface.h" // DMS_Terminate, for the paths that end the process after a failure (#1439)
 #include "LockLevels.h"
 #include "Parallel.h"
 
@@ -93,6 +94,17 @@ namespace { // local defs
 	// A pointer, because a std::thread that is still joinable when it is destroyed calls terminate.
 	std::thread*      s_MsgDeliveryThread = nullptr;
 	THREAD_LOCAL bool tl_IsMsgDeliveryThread = false;
+
+	// Takes a receiver out without the checks of DMS_ReleaseMsgCallback, for the static destruction of Rtc
+	// (#1439, see ~RtcStreamLock).
+	void RemoveMsgCallback(MsgCallbackFunc fcb, ClientHandle clientHandle)
+	{
+		if (!g_MsgCallbacks)
+			return;
+		vector_erase(*g_MsgCallbacks, TMsgCallbackSink(fcb, clientHandle));
+		if (g_MsgCallbacks->empty())
+			g_MsgCallbacks.reset();
+	}
 } // end anonymous namespace
 
 
@@ -132,9 +144,7 @@ RTC_CALL void DMS_CONV DMS_ReleaseMsgCallback(MsgCallbackFunc fcb, ClientHandle 
 		assert(!s_MsgDeliveryThread); // #1303: the receivers change only while nobody else delivers
 
 		MG_CHECK(g_MsgCallbacks)
-		vector_erase(*g_MsgCallbacks, TMsgCallbackSink(fcb, clientHandle));
-		if (!g_MsgCallbacks->size())
-			g_MsgCallbacks.reset();
+		RemoveMsgCallback(fcb, clientHandle);
 
 	DMS_CALL_END
 }
@@ -521,9 +531,11 @@ void DMS_CONV DBG_SetMsgDeliveryOffMainThread(bool offMainThread)
 				DebugOutStream::scoped_lock lock(g_DebugStream, SeverityTypeID::ST_MajorTrace);
 				*g_DebugStream << "CRT logging started\n";
 			}
-			~CCrtLog() 
+			// Runs only from ~RtcStreamLock, in the static destruction of Rtc, which is no call of a client,
+			// so the receiver goes without the checks of DMS_ReleaseMsgCallback (#1439).
+			~CCrtLog()
 			{
-				DMS_ReleaseMsgCallback(CrtMsgCallback, typesafe_cast<ClientHandle>(this));
+				RemoveMsgCallback(CrtMsgCallback, typesafe_cast<ClientHandle>(this));
 			}
 
 		private:
@@ -707,6 +719,7 @@ static int DmsHeadlessCrtReportHook(int reportType, char* message, int* returnVa
 		std::fputs(message, stderr);
 	std::fflush(stderr);
 	std::fflush(stdout);
+	DMS_Terminate(); // see g_IsTerminating (#1439)
 	_exit(3); // 3 == abort-like; ends THIS process so an automated driver proceeds to the next test
 	return 1; // TRUE: unreached
 }
@@ -741,6 +754,7 @@ namespace {
 				_write(2, buf, Min<unsigned>(len, sizeof(buf) - 1));
 			if (IsDebuggerPresent())
 				__debugbreak();
+			DMS_Terminate(); // see g_IsTerminating (#1439); it allocates nothing, and the heap lock it takes is held by this thread already
 			_exit(3);
 		}
 		return s_PrevAllocHook ? s_PrevAllocHook(allocType, userData, size, blockType, requestNumber, fileName, lineNumber) : 1; // 1: let the allocation go ahead
@@ -820,6 +834,21 @@ void ReportFixedAllocFinalSummary(); // defined in FixedAlloc.cpp
 // IsPerformanceLogging() reads two lines into the same summary. Ordering the reporting ahead of
 // static destruction fixes both at once, which is why neither of those singletons needs to
 // outlive the process. Same reasoning, and the same shape, as DMS_Stg_Terminate() for GDAL (#1206).
+//
+// The static destruction is also what runs right after a failed assertion or a fatal error has ended
+// the process with _exit or std::_Exit, as each of them does in a headless Debug run: on Windows,
+// ExitProcess still detaches the DLLs, after it has ended every other thread, on the thread that ended
+// the process. That thread need not be the meta thread, and main2 has not stopped the delivery thread
+// of #1303 (its scoped exit was skipped), so its pointer is still set while the thread itself is gone.
+// So neither this destructor nor ~RtcReportLock checks the thread it runs on or the delivery thread: in
+// an orderly end such a check cannot fail, after a failure it can only fail, and the second assertion
+// it then adds points away from the first (#1439). What else the static destruction skips after a
+// failure is told at g_IsTerminating.
+// Such a static destruction can also stop halfway without a word: when it takes a lock that one of the
+// ended threads held, Windows ends the process on the spot, with the exit code given to _exit. Each
+// time this was seen in a Debug build, a free of the debug CRT was waiting for its lock, probably the
+// heap lock, while the DLLs were detached and before the leak count of ~RtcReportLock was written;
+// after a failure that is harmless.
 RtcStreamLock::~RtcStreamLock()
 {
 	if (!--s_nrRtcStreamLocks)
@@ -854,11 +883,27 @@ extern "C" RTC_CALL void DMS_CONV DMS_Rtc_Terminate()
 
 // Set by DMS_Terminate() and by the GUI when its main window closes; read by code that acts
 // differently once the process is going down.
+//
+// A path that ends the process after a failure, without returning from main, calls DMS_Terminate()
+// right before it does: the CRT report hooks here and in MainRun.cpp, the allocation hook of #1418,
+// ReportFatalAndExit, dms_assertion_failed, the SIGABRT handler and trans_SE2DMSfunc. On Windows
+// ExitProcess still runs the static destruction of the DLLs, and code there that reports leaks or
+// checks what only an orderly end leaves behind skips it when this is set: ~TreeItemAdmLock and
+// ~LispCaches. Without it, such a check added a second failed assertion that pointed away from the
+// first, and the leak report put the objects of the interrupted run in the log, tens of thousands
+// of lines in a large configuration (#1439).
 bool g_IsTerminating = false;
 
+// Only the paths that end the process after a failure call it; the GUI sets g_IsTerminating itself.
 extern "C" RTC_CALL void DMS_CONV DMS_Terminate()
 {
 	g_IsTerminating = true;
+#if defined(MG_CRTLOG)
+	// Every block of the interrupted run is still allocated, and the leak dump of the debug CRT at the end
+	// of the static destruction would list each of them: in a run stopped during a computation it wrote
+	// more than 300 000 lines and had not finished after 300 s (#1439).
+	_CrtSetDbgFlag(_CrtSetDbgFlag(_CRTDBG_REPORT_FLAG) & ~_CRTDBG_LEAK_CHECK_DF);
+#endif
 }
 
 RtcReportLock::RtcReportLock()
@@ -882,7 +927,6 @@ RtcReportLock::~RtcReportLock()
 		DMS_CALL_BEGIN
 			
 			ReportExistingObjects(); // Dump Memory leaks of PersistentObjects; if registered
-			assert(IsMetaThread());
 
 		DMS_CALL_END
 	}
@@ -1048,7 +1092,10 @@ namespace {
 	void ReportFatalAndExit(CharPtr what)
 	{
 		if (tl_InFatalHandler)
+		{
+			DMS_Terminate(); // see g_IsTerminating (#1439)
 			std::_Exit(3); // second fault inside the handler: take what already reached disk and go
+		}
 		tl_InFatalHandler = true;
 
 		WriteFatalLine("FATAL: ==================================================================");
@@ -1071,6 +1118,7 @@ namespace {
 
 		// std::_Exit is the portable _exit: no destructors, no atexit, no WER dialog. 3 == abort-like,
 		// matching DmsHeadlessCrtReportHook, so a driving batch sees a clean failure rather than a crash.
+		DMS_Terminate(); // see g_IsTerminating (#1439)
 		std::_Exit(3);
 	}
 

@@ -927,6 +927,7 @@ CharPtr WriteInternalErrorDump()
 // assert(0) and so comes here too, after it reported its own dump; then there is nothing to add.
 static void __cdecl DmsAbortSignalHandler(int)
 {
+	DMS_Terminate(); // abort() ends the process when this returns; see g_IsTerminating (#1439)
 	DBG_WriteQueuedMsgsAsFatalLines();
 	if (s_CrashDumpTaken)
 		return;
@@ -1194,6 +1195,7 @@ RTC_CALL void dms_assertion_failed(CharPtr msg, CharPtr fileName, unsigned line)
 		return;
 	}
 
+	DMS_Terminate(); // see g_IsTerminating (#1439)
 	std::_Exit(3); // 3 == abort-like, matching DmsHeadlessCrtReportHook and DmsTerminateHandler
 #endif
 }

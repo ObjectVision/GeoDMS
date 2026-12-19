@@ -74,6 +74,7 @@ static int DmsHeadlessCrtReportHook(int reportType, char* message, int* returnVa
 		std::fputs(message, stderr);
 	std::fflush(stderr);
 	std::fflush(stdout);
+	DMS_Terminate(); // the static destruction that ExitProcess still runs skips its leak reports and checks (#1439)
 	_exit(3); // 3 == abort-like; ends THIS process so an automated driver proceeds to the next test
 	return TRUE; // unreached
 }
