@@ -48,8 +48,10 @@ constexpr SizeT META_THREAD_STACK_SIZE = SizeT(64) << 20;
 
 // The places that ask whether the stack is nearly used up and then hand their work to a new thread
 // (PLN-A02). GeoDmsRun reports per place, at the end of a run, how often it handed off and the lowest
-// remaining stack it measured (ReportStackHandoffStatistics).
-enum class stack_check_site : UInt8 { UpdateMetaInfo, SuspendibleUpdate, IncInterestCount, count };
+// remaining stack it measured (ReportStackHandoffStatistics). CallCalcResult is the calculation of a
+// chain: FuncDC::CallCalcResult asks its arguments for their results on the same stack, and passes
+// none of the other three when their meta info is current.
+enum class stack_check_site : UInt8 { UpdateMetaInfo, SuspendibleUpdate, IncInterestCount, CallCalcResult, count };
 
 // Bounds of the two hand-off settings, StackHandoffThresholdKB (default 320) and
 // HandoffThreadStackSizeMB (default 64); their defaults are in s_RegDWordAttrs (utl/Environment.cpp).

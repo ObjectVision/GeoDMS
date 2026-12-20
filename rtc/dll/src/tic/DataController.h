@@ -121,6 +121,20 @@ struct KeptDataRequestScope
 	KeptDataRequestScope& operator =(const KeptDataRequestScope&) = delete;
 };
 
+// A CallCalcResult that hands the rest of its work to a new thread (PLN-A02) carries the request of
+// its thread along: the depth of KeptDataRequestScope and the kept data released so far go to the
+// new thread and come back when it is done, so that the outermost CallCalcResult of the request still
+// lets that data go, and not the first one on the new thread. The thread that hands off waits, so the
+// two never run at the same time.
+struct KeptDataRequestState
+{
+	UInt32 depth = 0;
+	std::vector<FutureData> released;
+
+	void MoveFromThisThread() noexcept;
+	void MoveToThisThread() noexcept;
+};
+
 /********** DcRefListElem **********/
 
 struct DcRefListElem

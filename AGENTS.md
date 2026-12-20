@@ -69,7 +69,7 @@ passes that way on a build that never writes the file.
 hand-off settings** (PLN-A02): both runners start its GeoDmsRun with
 `GEODMS_settings_StackHandoffThresholdKB` and `GEODMS_settings_HandoffThreadStackSizeMB` set to those
 numbers, and no other case gets either variable. When no more than the threshold is left of the stack,
-updating the meta info and taking interest hand their work to a new thread with a stack of the given
+updating the meta info, taking interest and calculating (`FuncDC::CallCalcResult`) hand their work to a new thread with a stack of the given
 size (`doc/development/recursion-refactor-plan.md`). At the defaults, 320 KB and 64 MB, no case of the
 battery reaches a hand-off; with `65024 64`, as in `stack_handoff_chain_2000.dms`, a thread hands off
 once it has used about 0.5 MB, so a chain of a few thousand steps changes threads many times. A line

@@ -1,0 +1,23 @@
+// STACK-HANDOFF: 65024 64
+// PLN-A02: a chain of 5000 parameters, each one step on from the previous, run with a hand-off
+// threshold of 63.5 MB and a hand-off thread of 64 MB, so that a thread hands its work to a new one
+// once it has used about 0.5 MB of its stack. Calculating the chain recurses once per step through
+// FuncDC::CallCalcResult, about 1 KB a step, and with the meta info already current that recursion
+// passes no other hand-off place; here it hands off at CallCalcResult every few hundred steps, and the
+// end of the chain must still come out at 5000. GeoDmsRun reports the hand-offs at the end of the run
+// in lines that start with "Stack hand-offs in ", one of them for CallCalcResult.
+container stack_handoff_calc_chain_5000
+{
+	container gen
+	{
+		unit<uint32> steps := range(uint32, 0, 5001);
+		attribute<string> itemName (steps) := 'p' + string(id(steps));
+		attribute<string> stepRule (steps) := id(steps) == 0 ? '0.0' : 'p' + string(int32(id(steps)) - 1i) + ' + 1.0';
+	}
+	container chain := for_each_nedv(gen/itemName, gen/stepRule, void, float64);
+
+	container checks
+	{
+		parameter<float64> chain_end := /chain/p5000, IntegrityCheck = "chain_end == 5000.0";
+	}
+}

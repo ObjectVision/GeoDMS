@@ -15,6 +15,7 @@
 #include "act/ActorSet.h"
 #include "act/ActorVisitor.h"
 #include "act/InterestRetainContext.h"
+#include "act/MainThread.h"
 #include "act/SupplierVisitFlag.h"
 #include "act/TriggerOperator.h"
 #include "act/UpdateMark.h"
@@ -22,6 +23,8 @@
 #include "dbg/SeverityType.h"
 #include "vt/StringArray.h"
 #include "ser/FileStreamBuff.h"
+#include "utl/Environment.h"
+#include "utl/scoped_exit.h"
 #include "utl/StrFormat.h"
 #include "xct/DmsException.h"
 
@@ -373,6 +376,29 @@ static bool JoinOperationThatMissesWantedMember(const FuncDC& funcDC, const Tree
 
 auto FuncDC::CallCalcResult(std::shared_ptr<Explain::Context> context) const -> FutureData
 {
+	// PLN-A02: calculating a chain recurses once per step of the chain, through the arguments of each
+	// step (GetArgs, CallCalcResultImpl), some 1 KB a step, without passing the other hand-off places
+	// when the meta info is current. Near the end of the stack the whole call goes to a new meta
+	// thread, where the same call finds a fresh stack; this thread waits. The request of this thread
+	// (KeptDataRequestState) goes along and comes back. An exception of the work comes back here, as
+	// does the failure to start the thread, and leaves this function as any other exception would.
+	// Only the meta thread hands off: RunMetaWorkOnNewThread passes the meta-thread role along.
+	if (IsMetaThread() && StackHandoffDue(stack_check_site::CallCalcResult))
+	{
+		FutureData result;
+		KeptDataRequestState request;
+		request.MoveFromThisThread();
+		auto restoreRequest = make_scoped_exit([&request]() { request.MoveToThisThread(); });
+		RunMetaWorkOnNewThread([this, &context, &result, &request]()
+			{
+				request.MoveToThisThread();
+				auto returnRequest = make_scoped_exit([&request]() { request.MoveFromThisThread(); });
+				result = this->CallCalcResult(std::move(context));
+			}
+		);
+		return result;
+	}
+
 	KeptDataRequestScope keptDataRequest; // #1364: kept data that this request releases is let go when the outermost request ends
 #if defined(MG_DEBUG_DCDATA)
 	DBG_START("FuncDc::CallCalcResult", md_sKeyExpr.c_str(), MG_DEBUG_FUNCDC);

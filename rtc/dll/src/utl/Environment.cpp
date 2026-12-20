@@ -3331,7 +3331,7 @@ namespace {
 	};
 	stack_site_statistics s_StackSiteStatistics[UInt32(stack_check_site::count)];
 
-	CharPtr s_StackSiteNames[] = { "UpdateMetaInfo", "SuspendibleUpdate", "IncInterestCount" };
+	CharPtr s_StackSiteNames[] = { "UpdateMetaInfo", "SuspendibleUpdate", "IncInterestCount", "CallCalcResult" };
 	static_assert(std::size(s_StackSiteNames) == UInt32(stack_check_site::count));
 
 	// The environment variable GEODMS_settings_<key> overrides the registry (on POSIX the settings

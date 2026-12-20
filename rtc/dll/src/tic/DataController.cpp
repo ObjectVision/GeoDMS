@@ -619,6 +619,21 @@ KeptDataRequestScope::~KeptDataRequestScope()
 	t_KeptDataReleasedAtEnd.clear();
 }
 
+void KeptDataRequestState::MoveFromThisThread() noexcept
+{
+	depth = std::exchange(t_KeptDataRequestDepth, 0);
+	released = std::move(t_KeptDataReleasedAtEnd);
+	t_KeptDataReleasedAtEnd.clear();
+}
+
+void KeptDataRequestState::MoveToThisThread() noexcept
+{
+	assert(!t_KeptDataRequestDepth && t_KeptDataReleasedAtEnd.empty());
+	t_KeptDataRequestDepth = std::exchange(depth, 0);
+	t_KeptDataReleasedAtEnd = std::move(released);
+	released.clear();
+}
+
 void ReleaseAllKeptData() noexcept
 {
 	auto& reg = GetKeptDataRegistry();

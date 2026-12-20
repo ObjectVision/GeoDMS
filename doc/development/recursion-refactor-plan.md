@@ -1,11 +1,14 @@
 # Recursion and the stack
 
-*Status (2026-12-18): a policy for deep recursion, with the next steps at the end. Steps 1 and 2 are
-done (PLN-A02 on OVSRV10): two settings for the hand-off, its counters in GeoDmsRun, the testcase
-line `// STACK-HANDOFF:`, the hand-off in `Actor::IncInterestCount` and the guard of the parser.
-Step 4 is done for releasing interest and for ending an operation context: both empty their garbage
-through a worklist per thread (`dispose_garbage`, see "Where a loop is used"). Steps 3 and 5 have
-not started.*
+*Status (2026-12-20): a policy for deep recursion, with the next steps at the end. Steps 1 and 2 are
+done (PLN-A02 on OVSRV10, eb91d4ba2): two settings for the hand-off, its counters in GeoDmsRun, the
+testcase line `// STACK-HANDOFF:`, the hand-off in `Actor::IncInterestCount` and the guard of the
+parser. Step 4 is done for releasing interest and for ending an operation context: both empty their
+garbage through a worklist per thread (`dispose_garbage`, see "Where a loop is used"). Steps 3 and 5
+were measured on the regression machine on 2026-12-20: the chain now overflows in the data phase,
+and the time grows quadratically in reading the configuration and in `OperationContext::Join`. The
+data phase got its hand-off in `FuncDC::CallCalcResult` the same day; the two quadratic costs are
+not addressed.*
 
 GeoDMS recurses as deep as a configuration nests. An iterated calculation, in which step i refers to
 step i-1, nests as deep as it has steps, and it does so in several places: in substituting the
@@ -65,9 +68,22 @@ through the hand-off there.
 | `TreeItem::UpdateMetaInfo` (`rtc/dll/src/tic/TreeItemMetaInfo.cpp`) | updating the meta info, including the substitution chain `SubstituteExpr_impl` → `slSupplierExprImpl` → `UpdateMetaInfo` of the supplier, about 5.4 KB a step in the Release build of 2026-11-26 | in place |
 | `TreeItem::SuspendibleUpdate` (same file) | updating an item | in place |
 | `Actor::IncInterestCount` (`rtc/dll/src/act/Actor.cpp`), around `StartInterest()` | taking interest, 1,440 bytes a step (see "Measured" below) | in place |
-| the data phase: `OperationContext_scheduleThis`, `FuncDC::MakeResult`, `FuncDC::CallCalcResultImpl`, the runDirect join through `JoinSupplOrSuspendTrigger` | only where step 3 finds an overflow | step 4 |
+| `FuncDC::CallCalcResult` (`rtc/dll/src/tic/MoreDataControllers.cpp`), at its start | calculating a chain: `CallCalcResult` → `DataController::CalcResultWithValuesUnits` → `FuncDC::GetArgs` → `FuncDC::CallCalcResultImpl` → `CallCalcResult` of the supplier, 992 bytes a step (see "Measured: step 3") | in place |
 
 The parser has a guard instead of a hand-off; see "The parser" below.
+
+`CallCalcResult` gets its own place because the calculation of a chain passes none of the other
+three while the meta info is current: it calls `UpdateMetaInfo` at every step, but that returns at
+once for an item whose meta info is current, and the work it would hand off is only its own, not
+the rest of the calculation. Moving the check in `UpdateMetaInfo` before that return would start a
+thread with nothing to do and leave the recursion on the same stack. `CallCalcResult` hands off only
+on the meta thread. It carries the request of its thread along (`KeptDataRequestState` in
+`rtc/dll/src/tic/DataController.h`): the depth of `KeptDataRequestScope` and the kept data released
+so far go to the new thread and come back, so that the outermost `CallCalcResult` of the request
+still lets that data go (#1364), and not the first one on the new thread. The other thread-local
+state that a calculation reads is context for error messages (`TreeItemDualRefContextHandle`),
+which on the new thread starts empty; the state of `SuspendTrigger` is global and follows the
+meta-thread role.
 
 ## The settings and the counters
 
@@ -90,14 +106,15 @@ every call made with little stack left, also when the call had nothing to do, an
 steps at a threshold of 63.5 MB started 1,591 threads in `UpdateMetaInfo`.
 
 At the end of a run GeoDmsRun reports to its /L log and to stdout, per place of the check, the number
-of hand-offs and the lowest remaining stack measured there, in three lines of the form
+of hand-offs and the lowest remaining stack measured there, in four lines of the form
 `Stack hand-offs in UpdateMetaInfo: 0, lowest remaining stack: 26154 KB`, for `UpdateMetaInfo`,
-`SuspendibleUpdate` and `IncInterestCount` (`ReportStackHandoffStatistics`). A place that was never
+`SuspendibleUpdate`, `IncInterestCount` and `CallCalcResult` (`ReportStackHandoffStatistics`). A place that was never
 reached says `lowest remaining stack: not measured`.
 
 A testcase with a line `// STACK-HANDOFF: <threshold in KB> <stack size in MB>` runs with those two
 settings (AGENTS.md); `testcases/stack_handoff_chain_2000.dms` uses `65024 64`, so that a thread hands
-off once it has used about 0.5 MB.
+off once it has used about 0.5 MB, and so does `testcases/stack_handoff_calc_chain_5000.dms`, whose
+chain hands off in `CallCalcResult` as well.
 
 ## Where a loop is used
 
@@ -165,13 +182,13 @@ The difference of 5 to 14 steps is the stack in use below and above the cycle. I
 `TreeItem::StartInterest` calls `UpdateMetaInfo`, but `UpdateMetaInfo` returns before the interest in
 the suppliers is taken, so its hand-off does not cover this cycle.
 
-The probe also takes superlinear time: 9.8 s for a chain of 10,000 steps, 158 s for 30,000. Why is
-not known yet.
+The probe also takes superlinear time: 9.8 s for a chain of 10,000 steps, 158 s for 30,000; step 5
+found why (see "Measured: step 3").
 
 ## Measured: releasing interest
 
-The same chain, at 200 and 400 steps, ran on 2026-12-18 in GeoDmsRun under cdb on one thread
-(`/S1 /S2 /S3`), in the build with step 4 and in a Release build made earlier that day, before step 4
+The same chain, at 200 and 400 steps, ran on 2026-12-18 in GeoDmsRun under cdb with `/S1 /S2 /S3`,
+which switch the three levels of multithreading on (`RTC_ParseRegStatusFlag`), in the build with step 4 and in a Release build made earlier that day, before step 4
 and before the commits for version 21.0.0, which change no code of releasing interest or of ending a
 context. cdb
 recorded how far the stack of the main thread went below the outermost destructor of a supplier
@@ -209,6 +226,46 @@ with each of the three requests after step 4, and as much before step 4 with a f
 one request measured on both builds: `~FuncDC` destroys its list of arguments
 (`DcRefListElem`), which holds the last owner of the `FuncDC` of the step before. In the stack that
 cdb captured, that happened at the end of the run, when the configuration was destroyed.
+
+## Measured: step 3
+
+On 2026-12-20 the probe ran on the regression machine on main 54c6626e0, with steps 1, 2 and 4 and
+before the hand-off in `CallCalcResult`, in GeoDmsRun with the stack of the build (64 MB) and with a
+copy of it whose stack `editbin` set to 8 MB, and in the Python module. The times are of the
+regression machine and are not compared with those above.
+
+| Host and stack | Longest chain that passed | Shortest chain that overflowed |
+|---|---|---|
+| GeoDmsRun, 64 MB | 30,000, the longest tried | none |
+| GeoDmsRun, 8 MB | 7,000 | 10,000 |
+| the Python module, 3 MB | 3,000 | 5,000 |
+
+All five dumps, two of GeoDmsRun at 8 MB and three of the Python module, overflow on the main thread
+in the cycle `FuncDC::CallCalcResult` → `DataController::CalcResultWithValuesUnits` →
+`FuncDC::GetArgs` → `FuncDC::CallCalcResultImpl` → `FuncDC::CallCalcResult`, whose four frames take
+992 bytes a step; the cycle stood 8,434 times on the stack at 8 MB and 3,014 times in the Python
+module. At the top `CallCalcResult` called `UpdateMetaInfo` for an item whose meta info was not
+current, which tried to hand off and overflowed in `CreateThread`, with about 16 KB left in the dump
+where that was measured. From the lowest remaining stack in the counters at 64 MB, without hand-offs,
+a step of the chain takes 5,792 bytes in `UpdateMetaInfo`, 1,744 bytes in `IncInterestCount` and
+1,072 bytes in `SuspendibleUpdate`.
+
+Per level of nesting in the Python module, a pair of parentheses and a call cost as much as on
+2026-12-18; a nested container costs about 17 percent more while the configuration is read and about
+44 percent more while it is calculated, for a reason not looked into.
+
+Step 5 sampled the stacks with cdb during runs at 64 MB. Nearly always one thread was busy, the main
+thread. The run of 30,000 steps took 35.8 s against 4.4 s for 10,000, eight times as long for three
+times the steps, in two phases that both grow about quadratically:
+
+- reading the configuration, about 13 s against 0.9 s: `TreeItem::GetSubTreeItemByID`
+  (`rtc/dll/src/tic/TreeItemPath.cpp`) looks a name up by walking the sub-items of its container one
+  by one, and all parameters of the probe are in one container;
+- calculating, 21.7 s against 2.5 s for the update of the IntegrityCheck: the samples fall in the
+  wait loop of `OperationContext::Join` (`rtc/dll/src/tic/OperationContext.cpp`), which walks from the
+  context through `m_Suppliers.begin()` to the first context without suppliers, up to N contexts in
+  this chain, and starts over each time a task finishes. That the walk is made about N times is read
+  from the code; how often the loop goes round was not counted.
 
 ## The parser
 
@@ -296,12 +353,17 @@ parentheses.
    so it will most likely still overflow, in the data phase. How deeply a
    configuration can nest its containers and parentheses was measured for the parser on 2026-12-18;
    step 3 measures it again on the new build.
+   Done on 2026-12-20 on the regression machine; see "Measured: step 3". The chain overflows in the
+   data phase, in `FuncDC::CallCalcResult`, which got a hand-off the same day. Why `UpdateMetaInfo`
+   hands off about 1,500 times in the chain of 2,000 steps is still not known.
 4. Done for releasing interest and for ending a context: both empty their garbage through the
    worklist of `dispose_garbage` (see "Where a loop is used" and "Measured: releasing interest"). The
    other paths that step 3 finds get a hand-off or a loop by the rule above: a hand-off where a path
    is a nested recursion, as in the data phase, and a loop where a path disposes of objects, as the
    destruction of the data controllers of a chain does.
 5. A profile of the probe, to see why the time per step grows with the length of the chain.
+   Done on 2026-12-20; see "Measured: step 3". The two quadratic costs, the lookup of a name among
+   the sub-items of a container and the walk in `OperationContext::Join`, are not addressed.
 
 The 64 MB reserve of the executables stays, and so does the default of 64 MB for a hand-off thread:
 the data phase keeps its recursion, and the hand-offs rely on that size.
