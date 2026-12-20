@@ -269,6 +269,7 @@ public slots:
     void splashScreen();
     void wiki();
     void createView(ViewStyle viewStyle, ChartKind chartKind = ChartKind::Histogram);
+    void createPaletteEditorView();
 
     void back();
     void forward();

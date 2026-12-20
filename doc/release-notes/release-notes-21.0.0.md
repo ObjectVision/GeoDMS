@@ -59,7 +59,7 @@ A pre-release is not published on PyPI; install a wheel from the assets with `pi
 ## Views
 
 - A view no longer writes items for its state under its item in `/Desktops/Default`, such as `View1`: the visibility, sizes and draw mode of its layers and columns, and the references to the attributes of their themes. They were written when a layer or a column was added to the view, and when a layer was hidden, moved or given another theme, and nothing read them back, since the GUI does not save or load a desktop. What remains there is an item per object of the view, the region of interest and world unit of a map or chart, the GroupBy of a table and the selections (#1436).
-- Default View on an attribute with DialogType `class_breaks` that cannot be shown on a map opens a table, the same as Table View. Before, it reported "Cannot create view" and asked whether to reload the configuration (#1440).
+- Default View on an attribute with DialogType `class_breaks` that cannot be shown on a map opens the Classification and Palette editor on those class breaks, as the Delphi GUI did with "Edit Classification and Palette" (#1443). Before, it reported "Cannot create view" and asked whether to reload the configuration (#1440).
 
 ## GUI command line and test scripts
 

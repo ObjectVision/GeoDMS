@@ -1257,14 +1257,14 @@ void MainWindow::defaultViewOrAddItemToCurrentView() {
 // Kept here rather than inside defaultView because the Default View action's icon is set from it
 // (issue #1220): that entry is an action and not a category, so it shows the icon of the Table or
 // the Map entry beside it -- whichever view it is actually going to create.
-// A palette and a class-break attribute (DialogType "class_breaks") that cannot be shown on a map
-// open in a table. createView gives every view a new, empty view context, and SHV_DataView_Create
-// makes the palette editor (EditPaletteView) only on a view context that is itself a data item, so
-// passing tvsPaletteEdit or tvsClassificationEdit on fails with "Cannot create view" (#1440). The
-// palette editor of a theme opens from the context menu of its layer in the legend of a map.
+// A class-break attribute (DialogType "class_breaks") that cannot be shown on a map gets
+// tvsClassificationEdit and opens in the palette editor, see createPaletteEditorView. A palette
+// (an attribute whose DialogType names a colour aspect, tvsPaletteEdit) opens in a table, which
+// shows its colours: SHV_DataView_Create makes the palette editor only on a view context that is
+// itself a data item, and createView gives every view a new, empty one (#1440).
 auto MainWindow::defaultViewStyleOf(const TreeItem* ti) const -> ViewStyle {
     auto viewstyle = ti ? SHV_GetDefaultViewStyle(ti) : ViewStyle::tvsDefault;
-    if (viewstyle == ViewStyle::tvsPaletteEdit || viewstyle == ViewStyle::tvsClassificationEdit)
+    if (viewstyle == ViewStyle::tvsPaletteEdit)
         viewstyle = ViewStyle::tvsTableView;
     return viewstyle;
 }
@@ -1280,7 +1280,39 @@ void MainWindow::defaultView() {
         reportF(MsgCategory::other, SeverityTypeID::ST_Error, "Unable to deduce viewstyle for item {}, no view created.", currItem->GetFullName());
         return;
     }
+    if (default_view_style == ViewStyle::tvsClassificationEdit) {
+        createPaletteEditorView();
+        return;
+    }
     createView(default_view_style);
+}
+
+// The palette editor on the current item, a class-break attribute: its rows are the classes of the
+// attribute's domain, and the values unit of the attribute stands in for the theme that the legend
+// of a map would give (#1443). SHV_EditPaletteView_Create, the function that the Delphi GUI called
+// for its entry "Edit Classification and Palette", makes its own view context under the desktop, as
+// the palette editor of a legend does, and has its window made through CC_CreateMdiChild, so this
+// does not go through createView.
+void MainWindow::createPaletteEditorView() {
+    try {
+        if (openErrorOnFailedCurrentItem())
+            return;
+
+        auto currItem = getCurrentTreeItem();
+        if (!currItem)
+            return;
+
+        auto desktopItem = GetDefaultDesktopContainer(m_root.get());
+        SuspendTrigger::Resume();
+        if (!SHV_EditPaletteView_Create(desktopItem, currItem, nullptr))
+            throwErrorF("CreateView", "Cannot create the palette editor for '{}'", currItem->GetFullName().c_str());
+
+        reportF(MsgCategory::commands, SeverityTypeID::ST_MinorTrace, "Open palette editor for item {}", currItem->GetFullName());
+    }
+    catch (...) {
+        auto errMsg = catchException(false);
+        reportErrorAndTryReload(errMsg);
+    }
 }
 
 void MainWindow::mapView() {
@@ -1949,7 +1981,8 @@ static auto ChartKindGlyph(ChartKind chartKind) -> char16_t
 auto MainWindow::getIconFromViewstyle(ViewStyle viewstyle, ChartKind chartKind) const -> QIcon {
     switch (viewstyle) {
     case ViewStyle::tvsMapView              : return ViewStyleIcon(u'\uEC7A', item_icon_kind::data_item_map); // earth-line, as a map-viewable attribute wears
-    case ViewStyle::tvsPaletteEdit          : return ViewStyleIcon(u'\uEFC5', item_icon_kind::data_item_palette); // palette-line, as a class-break attribute wears
+    case ViewStyle::tvsPaletteEdit          :
+    case ViewStyle::tvsClassificationEdit   : return ViewStyleIcon(u'\uEFC5', item_icon_kind::data_item_palette); // palette-line, as a class-break attribute wears
     case ViewStyle::tvsStatistics           : return ViewStyleIcon(u'\uED9F', item_icon_kind::data_item); // functions, the sigma the bitmap drew
     case ViewStyle::tvsHistogram            : return ViewStyleIcon(ChartKindGlyph(chartKind), item_icon_kind::data_item); // one glyph per chart kind
     case ViewStyle::tvsCalculationTimes     : return ViewStyleIcon(u'\uF215', item_icon_kind::data_item); // timer-line, the clock the bitmap drew

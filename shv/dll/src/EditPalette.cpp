@@ -858,11 +858,19 @@ const AbstrDataItem* DMS_CONV SHV_EditPaletteView_Create(TreeItem* desktopItem, 
 
 		std::shared_ptr<EditPaletteView> editPaletteView = std::make_shared<EditPaletteView>(viewContext, classAttr, themeAttr, themeUnit);
 
-		SharedStr caption ="PaletteEditor for " + themeItem->GetDisplayName();
+		// The contents come first, as in CreateEditPaletteMdiChild: making the window sends the view a
+		// WM_SIZE, and DataView::OnSize sizes its contents without asking whether there are any.
+		editPaletteView->SetContents(make_shared_gr<EditPaletteControl>(editPaletteView.get())(classAttr, themeAttr, themeUnit));
+
+		// Without a theme attribute, themeItem is the values unit of the class breaks, whose name, such as
+		// float32, does not say which classification is being edited; the class-break attribute does.
+		const TreeItem* captionItem = themeItem;
+		if (!themeAttr && classAttr)
+			captionItem = classAttr;
+		SharedStr caption ="PaletteEditor for " + captionItem->GetDisplayName();
 
 		if (editPaletteView->CreateMdiChild(tvsPaletteEdit, caption.c_str()))
 		{
-			editPaletteView->SetContents(make_shared_gr<EditPaletteControl>(editPaletteView.get())(classAttr, themeAttr, themeUnit));
 			const AbstrDataItem* adi = editPaletteView->GetEditPaletteControl()->GetPaletteControl()->GetBreakAttr();
 			Keep(editPaletteView);
 			return adi;
