@@ -16,8 +16,8 @@ open: INF-A15, PLN-A16, TIC-A21, TIC-A40, CLC-A28, GEO-A48, GEO-A56, STG-A31, QT
 reverted (CLC-A07 by 793bf1080, because Hestia relies on the null; GEO-A19 by d46a6e199, because RSopen
 is calibrated on segments per quarter circle), 3 dropped (INF-A06, measured without gain, 048ef8efc;
 GEO-A42, measured slower, 612a3cb96; STX-A15, refuted, see its entry) and 116 open, one of them High
-(PLN-A02). GEO-A51 was resolved by #1290 (9d23831a8, f6d34a69a), which do not cite the ID; INF-A03 in part
-by 7cd3d09ac (the eight format calls, and `tools/check-format-args.ps1`), its stage 2 by aa8e5dba3, af47c914f and "Trace sinks check their format (INF-A03)" (2026-12-18 and 2026-12-19). STX-A14, CLC-A11 and STX-A25 were fixed on 2026-10-08 (continuations A4), and STG-A12 the same day; TIC-A29, TIC-A35 and TIC-A14 on 2026-10-09 (continuations A7), and SHV-A14 the same day. The input-hardening batch of continuations A5 (0d99c9f0f..3100f7e99) fixed STG-A17 to
+(PLN-A02). GEO-A51 was resolved by #1290 (9d23831a8, f6d34a69a), which do not cite the ID; INF-A03 was resolved
+by 7cd3d09ac (the eight format calls, and `tools/check-format-args.ps1`, removed again once the compiler checked every call), and its stage 2 by aa8e5dba3, af47c914f and "Trace sinks check their format (INF-A03)" (2026-12-18 and 2026-12-19). STX-A14, CLC-A11 and STX-A25 were fixed on 2026-10-08 (continuations A4), and STG-A12 the same day; TIC-A29, TIC-A35 and TIC-A14 on 2026-10-09 (continuations A7), and SHV-A14 the same day. The input-hardening batch of continuations A5 (0d99c9f0f..3100f7e99) fixed STG-A17 to
 A21, STG-A23, INF-A05, RTC-A05, RUN-A12 and SHV-A13, GEO-A29 part (c) (parts (a) and (b) were
 4ba0b1d28), and from steps 4 and 5 TIC-A33 and SHV-A08/A09. Of the
 delivery order of section 6, steps 1 to 3 are done; step 4 is done except BAT-A10, and the part of
@@ -444,7 +444,7 @@ clc, geo, shv, stg, stx, qtgui, python and run found five live argument mismatch
 - **Where**: `rtc/dll/src/utl/MgFormat.h:78-99` (`std::vformat` at run time), wrappers `dbg/Diagnostics.h:137-205` take `CharPtr`. Sites: `geo/dll/src/Voronoi.cpp:400` and `geo/dll/src/BoostPolygon.cpp:368` (`throwDmsErrF("voronoi", "…{}", x)` makes the type name the format); `clc/dll/include/AggrFuncNum.h:50, 55` (value argument dropped); `tic/stg/AbstrStorageManager.cpp:644` (extra argument dropped).
 - boost threw `too_many_args`; `std::vformat` ignores surplus arguments. The voronoi range error now reads only "Error: voronoi", the GEOS deprecation error only "Error: PolygonOverlayOperator".
 - **Fix**: `throwErrorF(type, fmt, …)` at those two calls; then stage 2 of the migration doc: `std::format_string<Args...>` parameters with a runtime-format escape.
-- **Status** (2026-12-19): done. The eight calls that lost text were fixed in 7cd3d09ac. Stage 2 gave every sink an `mg_format_string` (aa8e5dba3, af47c914f and "Trace sinks check their format (INF-A03)"), which also refuses an argument that the format does not use, and `mg_runtime_format` for a format chosen at run time.
+- **Status** (2026-12-19): done. The eight calls that lost text were fixed in 7cd3d09ac. Stage 2 gave every sink an `mg_format_string` (aa8e5dba3, af47c914f and "Trace sinks check their format (INF-A03)"), which also refuses an argument that the format does not use, and `mg_runtime_format` for a format chosen at run time. Since the compiler checks every call, `tools/check-format-args.ps1` was removed in "Remove check-format-args and fix formats behind debug flags (INF-A03)".
 
 #### INF-A04 · BUG · CONFIRMED · Low-Medium · S — `SetPriority` lowers the calling thread, so the GUI thread loses its raised priority after the first stack-depth hand-off
 - **Where**: `rtc/dll/src/act/MainThread.cpp:45-54`; callers `SetMainThreadID` (:82-96), `SetMetaThreadID` (:98-102); hand-off `tic/TreeItemMetaInfo.cpp:938-980`.

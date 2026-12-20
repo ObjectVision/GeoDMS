@@ -1389,7 +1389,7 @@ protected:
 			ProcessNumOper(r, argNum2, t, tn, PolygonFlags((int(m_Flags) & int(PolygonFlags::F_Mask2)) / mask_ratio), processTimer, itemRef);
 		}
 #if defined(MG_DEBUG_POLYGON)
-		reportF(ST_MajorTrace, "UnionPolygon.Store {}", t);
+		reportF(SeverityTypeID::ST_MajorTrace, "UnionPolygon.Store {}", t);
 #endif //defined(MG_DEBUG_POLYGON)
 		StoreImpl(resUnit, resGeometry, resGeometryHandle, resNrOrgEntity, t, r, ctx);
 	}

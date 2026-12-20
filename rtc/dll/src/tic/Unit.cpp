@@ -141,7 +141,7 @@ LispRef Unit<V>::GetKeyExprImpl() const
 	}
 
 #if defined(MG_DEBUG_LISP_TREE)
-	reportF(SeverityTypeID::ST_MinorTrace, "AbstrUnit::GetAsLispRef -> {}", AsString(result.AsLispPtr()).c_str());
+	reportF(SeverityTypeID::ST_MinorTrace, "AbstrUnit::GetAsLispRef -> {}", AsFLispSharedStr(result, FormattingFlags::None));
 	dms_assert(IsExpr(result));
 #endif
 	// A unit that declares a SpatialReference AND has a calculation rule must produce a unit that
@@ -169,7 +169,7 @@ LispRef Unit<V>::GetKeyExprImpl() const
 		result = GetRangeDataAsLispRef(m_RangeDataPtr, GetTSF(TSF_Categorical), result); // enforce [expr(x) == expr(y)] => [range(x) == range(y)];
 
 #if defined(MG_DEBUG_LISP_TREE)
-	reportF(SeverityTypeID::ST_MinorTrace, "-> {}", AsString(result.AsLispPtr()).c_str());
+	reportF(SeverityTypeID::ST_MinorTrace, "-> {}", AsFLispSharedStr(result, FormattingFlags::None));
 	dms_assert(IsExpr(result));
 #endif
 

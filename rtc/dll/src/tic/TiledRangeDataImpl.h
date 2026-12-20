@@ -71,7 +71,7 @@ struct RegularTileRangeDataBase : TiledRangeData<V>
 			);
 
 #if defined(MG_DEBUG_LISP_TREE)
-		reportD(SeverityTypeID::ST_MinorTrace, AsString(result).c_str());
+		reportD(SeverityTypeID::ST_MinorTrace, AsFLispSharedStr(result, FormattingFlags::None).c_str());
 #endif
 		return result;
 	}

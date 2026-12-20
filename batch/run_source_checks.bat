@@ -7,8 +7,9 @@ REM                                     undeclared functions, is admitted by All
 REM   tools\check-lock-across-sink.ps1  no token-registry usage (...Lock()) spans a format sink or a
 REM                                     lock-taking callee (doc\deadlocks.md B6, R1)
 REM   tools\check-ptr-discipline.ps1    no second control block for a tree-owned object (PLN-A06)
-REM   tools\check-format-args.ps1       every format call with a literal format has one argument per
-REM                                     placeholder (std::vformat drops a surplus argument silently)
+REM
+REM Whether the arguments of a format call match its format is checked by the compiler
+REM (mg_format_string in rtc\dll\src\utl\MgFormat.h), so no script here counts them.
 REM
 REM Until 2026-10-06 the first three ran only inside analyze.bat, which forces a full /analyze
 REM rebuild, and no launcher, setup script or skill called analyze.bat. So nothing ran them: the
@@ -28,7 +29,6 @@ echo === source checks ===
 call :run check-lock-ceilings
 call :run check-lock-across-sink
 call :run check-ptr-discipline
-call :run check-format-args
 echo.
 if defined SC_FAILED (
   echo *** SOURCE CHECKS FAILED:%SC_FAILED% ***

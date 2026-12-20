@@ -1048,7 +1048,7 @@ LispRef AbstrCalculator::slSupplierExprImpl(SubstitutionBuffer& substBuff, const
 		result = supplier->GetCheckedKeyExpr();
 
 #if defined(MG_DEBUG_LISP_TREE)
-	reportF(SeverityTypeID::ST_MinorTrace, "result={}", AsString(result).c_str());
+	reportF(SeverityTypeID::ST_MinorTrace, "result={}", AsFLispSharedStr(result, FormattingFlags::None));
 	dms_assert(IsExpr(result));
 #endif
 	if (result.EndP())

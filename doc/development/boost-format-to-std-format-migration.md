@@ -8,9 +8,13 @@ since `std::format_string` allows a surplus one. The throw sinks and `reportF` g
 the string, buffer and system-error sinks in af47c914f, with `mg_runtime_format` as the way out for
 a format chosen at run time, and `MG_TRACE`, and with it `DBG_TRACE` and `MGD_TRACE`, in the commit
 "Trace sinks check their format (INF-A03)". Stage 4 (`std::ostrstream` in `FixedBufferFormat.h`) is open. Until stage 2, `tools/check-format-args.ps1`
-(run by `batch/run_source_checks.bat`) checks every call with a literal format; its first run
+(run by `batch/run_source_checks.bat`) checked every call with a literal format; its first run
 found eight calls that lost text, among them two `throwDmsErrF` calls written in the
 `(context, format, args...)` convention of `throwErrorF`, whose message was just the context.
+The compiler checks more than the script did, so the script was removed in the commit
+"Remove check-format-args and fix formats behind debug flags (INF-A03)", which also made
+the calls behind `MG_DEBUG_LISP_TREE`, `MG_DEBUG_POLYGON` and `MG_CHECKPTR`, flags that no
+build sets, compile again.
 Until the code audit of 2026-09-27 (PLN-A04) and this line, the document read as unstarted. `mem/HeapSequenceProvider.cpp`, named in the stage-1 notes, was deleted on 2026-10-06 (92e3a541e).*
 
 *2026-07-07, branch `refactor_ownership`. Follow-up to
