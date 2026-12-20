@@ -272,6 +272,10 @@ bool IsAspectData(AspectNr aNr, const AbstrDataItem* adi, const LayerClass* laye
 
 	if (dialogTypeID == oldFontPaletteNameID) 
 	{
+		// Without a layer, as in the palette editor that Default View opens on class breaks, FontPalette is the
+		// font of the labels, as Palette is their colour above.
+		if (!layerClass)
+			return aNr == AN_LabelFont;
 		if (aNr == AN_SymbolFont)
 			return (layerClass->GetNrDims() == 0); // FontPalette -> SymbolFont only for PointLayer, else AN_LabelFont
 		if (aNr == AN_LabelFont)
