@@ -7,8 +7,8 @@ parser. Step 4 is done for releasing interest and for ending an operation contex
 garbage through a worklist per thread (`dispose_garbage`, see "Where a loop is used"). Steps 3 and 5
 were measured on the regression machine on 2026-12-20: the chain now overflows in the data phase,
 and the time grows quadratically in reading the configuration and in `OperationContext::Join`. The
-data phase got its hand-off in `FuncDC::CallCalcResult` the same day; the two quadratic costs are
-not addressed.*
+data phase got its hand-off in `FuncDC::CallCalcResult` the same day, and destroying the data
+controllers of a chain became a loop; the two quadratic costs are not addressed.*
 
 GeoDMS recurses as deep as a configuration nests. An iterated calculation, in which step i refers to
 step i-1, nests as deep as it has steps, and it does so in several places: in substituting the
@@ -129,6 +129,7 @@ chain hands off in `CallCalcResult` as well.
 | releasing interest: `~InterestPtr` → `DecInterestCount` → `StopInterest` → destruction of the `garbage_can` with the supplier interest list → `~InterestPtr` of the supplier | disposal | worklist per thread: `InterestPtr::dec_interest` passes the can to `dispose_garbage` (`rtc/dll/src/act/ActorSupport.cpp`) |
 | ending the supplier contexts of a context that ends: `OnEnd` → its release bin → the node of `m_Suppliers` that owns a supplier context → `~OperationContext` → `OnEnd` of the supplier | disposal | the same worklist: `OnEnd`, `CancelIfNoInterestOrForced`, `HandleFail` and `ProcessReleasedContexts` empty their release bin through `dispose_garbage` |
 | `OperationContext::OnEnd` ending the waiters of a context that failed | disposal | loop, 5e176ed47 (#1418): `disconnect_supplier` queues such a waiter in `s_ReleasedContexts` under `cs_ThreadMessing`, and `ProcessReleasedContexts` ends the queued waiters in a loop once that lock is released |
+| destroying the data controllers of a chain: `~FuncDC` → its list of arguments (`DcRefListElem`) → the last owner of the `FuncDC` of the step before → `~FuncDC` | disposal | worklist per thread: `ReleaseArgs` (`rtc/dll/src/tic/MoreDataControllers.cpp`) |
 
 Releasing interest and ending a context each leave a `garbage_can` whose objects, when destroyed,
 release interest in the next item or end the next context, and so leave the next can from inside the
@@ -225,7 +226,12 @@ Step 4 does not cover the destruction of the data controllers of a chain. It nes
 with each of the three requests after step 4, and as much before step 4 with a failing consumer, the
 one request measured on both builds: `~FuncDC` destroys its list of arguments
 (`DcRefListElem`), which holds the last owner of the `FuncDC` of the step before. In the stack that
-cdb captured, that happened at the end of the run, when the configuration was destroyed.
+cdb captured, that happened at the end of the run, when the configuration was destroyed. In the
+Python module, where `python.exe` gives its main thread a stack of 3,000,000 bytes, a chain of
+30,000 steps overflowed there after its result was out. Since then the outermost `~FuncDC` on a
+thread collects the arguments in a list and releases them one at a time, and a `~FuncDC` that such a
+release runs adds its arguments to that list (`ReleaseArgs` in `MoreDataControllers.cpp`), so this
+destruction no longer grows with the chain either.
 
 ## Measured: step 3
 
@@ -360,7 +366,8 @@ parentheses.
    worklist of `dispose_garbage` (see "Where a loop is used" and "Measured: releasing interest"). The
    other paths that step 3 finds get a hand-off or a loop by the rule above: a hand-off where a path
    is a nested recursion, as in the data phase, and a loop where a path disposes of objects, as the
-   destruction of the data controllers of a chain does.
+   destruction of the data controllers of a chain does. That destruction got its loop on 2026-12-20
+   (`ReleaseArgs`, see "Where a loop is used").
 5. A profile of the probe, to see why the time per step grows with the length of the chain.
    Done on 2026-12-20; see "Measured: step 3". The two quadratic costs, the lookup of a name among
    the sub-items of a container and the walk in `OperationContext::Join`, are not addressed.

@@ -144,11 +144,45 @@ FuncDC::FuncDC(LispPtr keyExpr,	const AbstrOperGroup* og)
 	}
 }
 
+// The arguments of a FuncDC are FuncDCs in turn, so releasing them as members would destroy a chain
+// of n calculation steps through n nested destructors, about 112 bytes of stack each. A chain of
+// 30,000 steps overflowed the main thread of python.exe, which has a stack of 3,000,000 bytes, that
+// way, after the result was out (PLN-A02). The outermost ~FuncDC on a thread therefore collects the
+// arguments in a list and releases them one at a time; a ~FuncDC that such a release runs adds its
+// own arguments to that list instead of releasing them itself.
+THREAD_LOCAL std::vector<DataControllerRef>* td_PendingArgReleases = nullptr;
+
+static void ReleaseArgs(std::unique_ptr<DcRefListElem> args) noexcept
+{
+	if (td_PendingArgReleases)
+	{
+		for (DcRefListElem* arg = args.get(); arg; arg = arg->m_Next.get())
+			td_PendingArgReleases->emplace_back(std::move(arg->m_DC));
+		return;
+	}
+
+	std::vector<DataControllerRef> pending;
+	td_PendingArgReleases = &pending;
+	auto endPending = make_scoped_exit([]() { td_PendingArgReleases = nullptr; });
+
+	for (DcRefListElem* arg = args.get(); arg; arg = arg->m_Next.get())
+		pending.emplace_back(std::move(arg->m_DC));
+	args.reset();
+
+	while (!pending.empty())
+	{
+		DataControllerRef dc = std::move(pending.back());
+		pending.pop_back();
+		dc.reset(); // a ~FuncDC that this runs appends to pending
+	}
+}
+
 FuncDC::~FuncDC()
 {
 	CancelOperContext();
 	dms_assert(!GetInterestCount());
 	dms_assert(!m_State.Get(actor_flag_set::AF_SupplInterest));
+	ReleaseArgs(std::move(m_Args));
 }
 
 leveled_critical_section cs_OperContextAccess(item_level_type(0), ord_level_type::OperContextAccess, "FuncDC.OperContext");
