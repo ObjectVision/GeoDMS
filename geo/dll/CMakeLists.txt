@@ -30,6 +30,29 @@ else()
 endif()
 if(CGAL_FOUND)
     target_link_libraries(DmGeo PRIVATE CGAL::CGAL)
+    if(MSVC)
+        # With MSVC, CGAL::CGAL passes /fp:strict and /fp:except- to every source that links it, for the
+        # interval arithmetic of its exact predicates. Under /fp:strict std::max is not compiled into maxss,
+        # which made the inner loop of proximity in Potential.cpp 1.8 to 2.7 times as slow as in the msbuild
+        # build (#1448). So only the sources that include a CGAL header, directly or through
+        # BoostGeometryImpl.h or CGAL_Traits.h, get those options; they skip the precompiled header, which is
+        # built with the /fp:precise of the rest of DmGeo.
+        get_target_property(_cgal_target CGAL::CGAL ALIASED_TARGET)
+        if(NOT _cgal_target)
+            set(_cgal_target CGAL::CGAL)
+        endif()
+        get_target_property(_cgal_options ${_cgal_target} INTERFACE_COMPILE_OPTIONS)
+        if(_cgal_options)
+            list(FILTER _cgal_options EXCLUDE REGEX "/fp:")
+            set_target_properties(${_cgal_target} PROPERTIES INTERFACE_COMPILE_OPTIONS "${_cgal_options}")
+        endif()
+        set(_cgal_sources
+            src/BoostGeometry.cpp src/BoostGeometry_bp.cpp src/BoostGeometry_cgal.cpp src/BoostGeometry_dms.cpp
+            src/BoostGeometry_geos.cpp src/BoostPolygon.cpp src/CGAL.cpp src/Voronoi.cpp src/WindingOrder.cpp)
+        set_source_files_properties(${_cgal_sources} PROPERTIES
+            COMPILE_OPTIONS "/fp:strict;/fp:except-"
+            SKIP_PRECOMPILE_HEADERS ON)
+    endif()
 endif()
 if(GEOS_FOUND)
     target_link_libraries(DmGeo PRIVATE GEOS::geos)

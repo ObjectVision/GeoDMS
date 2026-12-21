@@ -66,6 +66,10 @@ A pre-release is not published on PyPI; install a wheel from the assets with `pi
 
 - In a run of GeoDmsGuiQt with a test script (`/T`), an error that would open a modal dialog, such as a configuration that does not load, a view on a failed item or a failed export, is reported in the log and on stderr, and the run exits with 1. Before, the run exited with 0 when the configuration did not load, or waited until someone closed the dialog. Without `/T` nothing changes (#1380, #1424).
 
+## Speed
+
+- In the `.c` build, `proximity` is as fast as in the `.m` build: on the probe of #1448, with a kernel of 201 x 201 cells, it takes 3.2 to 3.4 s, against 13.7 to 15.6 s in 20.32.0.c. The CMake build compiled all of the Geo library with `/fp:strict`, which CGAL asks for, and under that option the inner loop of `proximity` could not use the maximum instruction of the processor. Now only the sources that use CGAL get `/fp:strict`, and the rest of the library is compiled with `/fp:precise`, as in the `.m` build (#1448).
+
 ## Installing on Linux
 
 - The Debian package now depends on every system library that its programs, its Python modules and its Qt libraries and plugins link, so that `apt install` also brings them in. Before, it named only the X11 libraries of the GUI and Python, and on a newly installed Ubuntu GeoDmsRun did not start, because libodbc.so.2 was missing; the GUI also missed libgomp.so.1 and libOpenGL.so.0 (#1445, [GeoDMS on Linux](https://github.com/ObjectVision/GeoDMS/wiki/GeoDMS-on-Linux)).
