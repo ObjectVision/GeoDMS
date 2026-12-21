@@ -501,7 +501,9 @@ def make_server(settings: Settings, sessions: Sessions):
 
     @server.tool()
     def release_handle(config: str, handle: str) -> dict:
-        """Release a held result, after which GeoDMS may free it.
+        """Release a held result, after which GeoDMS may free it. The server then has GeoDMS hand
+        the memory that it freed and keeps for its next calculations back to the operating system,
+        also that of the released result; 'freed_bytes' says how much.
 
         handle: the name that hold_result gave, such as h1."""
         if not _HANDLE.match(handle):

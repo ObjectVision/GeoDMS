@@ -23,7 +23,8 @@ it again; now and then the result outlives the request.
 A held result, a DataHandle of the geodms module, keeps that interest from hold to release: requests that
 read the item, or calculate something from it, use it, until something it depends on changes. Freed
 memory the engine keeps in part for its next calculations (pieces of 8 KB to 1 MB), so memory_bytes need
-not fall when a result is released. When an allocation is refused at the memory limit of the job on
+not fall when a result is freed; a release hands that memory back to the operating system right after it
+lets go of the result, so that memory_bytes falls with it. When an allocation is refused at the memory limit of the job on
 Windows, the engine fails that calculation, keeps the held results and refuses every large allocation
 after it, and the worker goes on; in rare cases the process ends instead (#1418).
 
@@ -44,7 +45,7 @@ The operations:
                                               with calculate false it is kept from its next calculation on,
                                               and lost says why an earlier worker lost it
     handles                                   the records of the held results
-    release   id                              releases a held result
+    release   id                              releases a held result, then does what free does; how many bytes
     free                                      hands the freed memory that the engine keeps for its next
                                               calculations back to the operating system; how many bytes
     quit                                      ends the worker
@@ -371,7 +372,13 @@ class Worker:
             raise RequestError(f'there is no held result {id}; list_handles lists them')
         self.lost.pop(id, None)
         h.release()
-        return {'released': {'handle': id, 'item': h.full_name()}}
+        # A client releases a result to make room. The engine keeps the memory it freed for its next
+        # calculations, also that of the released result, so the worker hands it back to the operating system
+        # here, and the next calculation takes it from the operating system again (#1356).
+        result = {'released': {'handle': id, 'item': h.full_name()}}
+        if hasattr(self.geodms, 'release_free_memory'):  # since GeoDMS 20.31.0
+            result['freed_bytes'] = self.geodms.release_free_memory()
+        return result
 
     def op_free(self) -> dict:
         if not hasattr(self.geodms, 'release_free_memory'):

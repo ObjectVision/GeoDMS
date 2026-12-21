@@ -42,7 +42,8 @@ calculates it again. The held results count against the memory limit, and every 
 them with their state, next to the memory of the worker. That memory also counts what GeoDMS freed
 and keeps for its next calculations: freed pieces of 8 KB to 1 MB, such as the tiles of a result,
 which it hands back in part only on Windows, once the process has allocated 8 GB in pieces of 4 KB
-or more and the RAM use of the computer passes its MemoryFlushThreshold.
+or more and the RAM use of the computer passes its MemoryFlushThreshold. `release_handle` has
+GeoDMS hand all of it back right after the release, and says how much under `freed_bytes`.
 
 GeoDMS takes any expression that `set_expr` gives it, also one with a syntax error, an unknown
 name, or another value type or domain than the item has. `set_expr` then returns `changed: true`
@@ -71,7 +72,7 @@ at a time unless `--max-sessions` says otherwise.
 | `set_expr` | changes the expression of an item of the loaded configuration, and says whether the item works with it |
 | `hold_result` | calculates an attribute, parameter or unit and holds its result under a name such as `h1` |
 | `list_handles` | the held results of a configuration, with their state |
-| `release_handle` | releases a held result |
+| `release_handle` | releases a held result, and hands the memory that GeoDMS freed back to the operating system |
 
 A call on a configuration that is not loaded loads it first. Added items and changed expressions
 are not written to the `.dms` file.

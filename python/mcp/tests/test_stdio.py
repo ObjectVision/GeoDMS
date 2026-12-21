@@ -15,7 +15,8 @@ mode, and so does exec_ec, also in an added item; a write in the export folder s
 beyond the number of configurations that the server keeps loaded is refused until close_config
 closes one. A result held with hold_result, a sort of 10 million values, is read by compute and
 get_values, and an item is calculated from it, in a fraction of the time that holding it took; after
-set_expr of a supplier it is stale and the next read calculates it again; release_handle releases it.
+set_expr of a supplier it is stale and the next read calculates it again; release_handle releases it
+and hands the memory that GeoDMS freed back to the operating system.
 set_expr into an expression with an unknown name changes it and fails. A call over the memory limit
 returns LIMIT(commit) on Windows, after which the worker goes on with its held result, but refuses a
 calculation that needs memory until load_config loads the configuration afresh; or GeoDMS ended at
@@ -206,10 +207,16 @@ async def held_checks(session: ClientSession, held_dms: str) -> None:
     check(not error and data.get('ok') and data.get('held') == [{'handle': 'h1', 'state': 'stale', 'recalculated': True}]
           and data.get('values') != before and handle_states(data).get('h1') == 'current',
           'the next read calculates the stale h1 again, with other values, and it is current again', data)
+    memory_before = (data.get('session') or {}).get('memory_gb', 0)
 
     data, error = await call(session, 'release_handle', config=held_dms, handle='h1')
     check(not error and data.get('ok') and (data.get('released') or {}).get('item') == '/sorted' and handle_states(data) == {'h2': 'stale'},
           'release_handle releases h1', data)
+    freed = data.get('freed_bytes')
+    memory_after = (data.get('session') or {}).get('memory_gb', 0)
+    check(isinstance(freed, int) and freed > 0 and memory_after <= memory_before - freed / 2 ** 30 / 2,
+          f'release_handle hands the memory that GeoDMS freed and keeps for reuse back to the operating system '
+          f'({freed} bytes), and the memory of the worker falls with it ({memory_before} GB to {memory_after} GB)', data)
     data, error = await call(session, 'release_handle', config=held_dms, handle='h1')
     check(not error and data.get('ok') is False and any('no held result h1' in e for e in data.get('errors', [])),
           'releasing h1 again is refused', data)
