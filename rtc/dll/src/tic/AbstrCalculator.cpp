@@ -397,6 +397,17 @@ bool AbstrCalculator::IsSourceRef() const
 		return false;
 	if (token::isConst(symbID))
 		return false;
+	// A check that is only the name of the item it guards, or 'this', means that the item must be true.
+	// As a source reference it would update the meta info of that item while the item determines its
+	// state, an invalid recursion; substituted as an expression, slSupplierExprImpl takes the item's
+	// raw key, as for '<name> == true' (#1432).
+	if (m_CalcRole == CalcRole::Checker)
+	{
+		if (symbID == thisToken)
+			return false;
+		if (auto holder = m_Holder.lock(); holder && symbID == holder->GetNameID())
+			return false;
+	}
 	return true;
 }
 

@@ -1,0 +1,16 @@
+// An IntegrityCheck that is only the name of the Boolean item it guards, or 'this', means that
+// the item must be true, as '<name> == true' does. Before #1432 both forms failed the item with
+// "Invalid Recursion in UpdateMetaInfo".
+container fn_test_icheck_self_name
+{
+	container results
+	{
+		parameter<uint32> x := 3;
+	}
+	container checks
+	{
+		parameter<bool> ok_bare := results/x == 3, IntegrityCheck = "ok_bare";
+		parameter<bool> ok_this := results/x == 3, IntegrityCheck = "this";
+		parameter<bool> ok_cmp  := results/x == 3, IntegrityCheck = "ok_cmp == true";
+	}
+}

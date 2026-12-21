@@ -1,0 +1,14 @@
+// EXPECT-FAILURE: IntegrityCheck : 'ok_bare' is not true
+// Negative twin of fn_test_icheck_self_name: a check that is only the name of its own item fails
+// when that item is false, with the message of any other failed check (#1432).
+container fn_test_icheck_self_name_neg1
+{
+	container results
+	{
+		parameter<uint32> x := 3;
+	}
+	container checks
+	{
+		parameter<bool> ok_bare := results/x == 4, IntegrityCheck = "ok_bare";
+	}
+}

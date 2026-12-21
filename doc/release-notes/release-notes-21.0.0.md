@@ -71,6 +71,10 @@ A pre-release is not published on PyPI; install a wheel from the assets with `pi
 - GeoDmsRun and `load_config()` of the Python binding read a configuration given by a relative name, with or without a folder part, relative to the current folder, as GeoDmsGuiQt already did (#1379). Before, a name such as `sub/cfg.dms` was looked for as `sub/sub/cfg.dms`: the load failed with "Cannot open configuration file", or read that other file without a warning when it existed (#1407, [User Guide GeoDMS Run](https://github.com/ObjectVision/GeoDMS/wiki/User-Guide-GeoDMS-Run), [Python bindings](https://github.com/ObjectVision/GeoDMS/wiki/Python-bindings)).
 - A LocalDataDir or SourceDataDir set with `GEODMS_directories_LocalDataDir` or `GEODMS_directories_SourceDataDir` may be written with backslashes, as a value in the registry already could. Before, the backslashes stayed in the paths that GeoDMS built from it, and a Debug build stopped on them as soon as it wrote a file there (#1444).
 
+## Integrity checks
+
+- An IntegrityCheck that is only the name of its own Boolean item, or `this`, means that the item must be true, as `<name> == true` does. Before, both forms failed the item with "Invalid Recursion in UpdateMetaInfo" (#1432, [IntegrityCheck](https://github.com/ObjectVision/GeoDMS/wiki/IntegrityCheck)).
+
 ## Speed
 
 - In the `.c` build, `proximity` is as fast as in the `.m` build: on the probe of #1448, with a kernel of 201 x 201 cells, it takes 3.2 to 3.4 s, against 13.7 to 15.6 s in 20.32.0.c. The CMake build compiled all of the Geo library with `/fp:strict`, which CGAL asks for, and under that option the inner loop of `proximity` could not use the maximum instruction of the processor. Now only the sources that use CGAL get `/fp:strict`, and the rest of the library is compiled with `/fp:precise`, as in the `.m` build (#1448).

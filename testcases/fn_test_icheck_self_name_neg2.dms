@@ -1,0 +1,13 @@
+// EXPECT-FAILURE: IntegrityCheck : 'this' is not true
+// Negative twin of fn_test_icheck_self_name: the check 'this' fails when its item is false (#1432).
+container fn_test_icheck_self_name_neg2
+{
+	container results
+	{
+		parameter<uint32> x := 3;
+	}
+	container checks
+	{
+		parameter<bool> ok_this := results/x == 4, IntegrityCheck = "this";
+	}
+}
