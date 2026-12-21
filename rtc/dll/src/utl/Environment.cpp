@@ -712,10 +712,12 @@ RTC_CALL bool SetGeoDmsRegKeyMultiString(CharPtr key, const std::vector<SharedSt
 
 SharedStr GetConvertedGeoDmsRegKey(CharPtr key)
 {
+	// The value from GEODMS_directories_<key> gets the same conversion as the one from the registry,
+	// so that a Windows path written with backslashes reaches MakeDirsForFile with forward slashes (#1444).
 	SharedStr result;
 	if (!PlatformInfo::GetEnvString("directories", key, result))
-		result = ConvertDosFileName(GetGeoDmsRegKey(key));
-	return result;
+		result = GetGeoDmsRegKey(key);
+	return ConvertDosFileName(result);
 }
 
 SharedStr GetLocalDataDirImpl()
@@ -2892,7 +2894,7 @@ SharedStr GetConvertedGeoDmsRegKey(CharPtr key)
 	SharedStr result;
 	if (!PlatformInfo::GetEnvString("directories", key, result))
 		result = GetGeoDmsRegKey(key);
-	return result;
+	return ConvertDosFileName(result); // as on Windows (#1444)
 }
 
 SharedStr GetLocalDataDirImpl()
