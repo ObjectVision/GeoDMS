@@ -1,10 +1,11 @@
 // STACK-HANDOFF: 65024 64
 // PLN-A02: a chain of 2000 parameters, each one step on from the previous, run with a hand-off
 // threshold of 63.5 MB and a hand-off thread of 64 MB. A thread then hands its work to a new one once
-// it has used about 0.5 MB of its stack. By the stack a step takes (about 1.4 KB while interest is
-// taken, about 5.4 KB while the meta info is updated) that would be every few hundred or every hundred
-// or so steps, but UpdateMetaInfo hands off far more often, some 1,500 times in this chain, for a
-// reason not known yet (doc/development/recursion-refactor-plan.md). At the default threshold of 320 KB no
+// it has used about 0.5 MB of its stack. By the stack a step takes (about 1.7 KB while interest is
+// taken, about 5.8 KB while the meta info is updated) that is every few hundred or every 90 or so
+// steps. UpdateMetaInfo hands off 69 to 113 times in the Release build, more than the 22 of the descent:
+// a thread that has handed off the descent then updates the meta info of a few more items, each on
+// a thread of its own (doc/development/recursion-refactor-plan.md, step 1). At the default threshold of 320 KB no
 // case of the battery reaches a hand-off on a stack of 64 MB. GeoDmsRun reports the hand-offs at the
 // end of the run in lines that start with "Stack hand-offs in ".
 container stack_handoff_chain_2000

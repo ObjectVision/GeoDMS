@@ -1,6 +1,6 @@
 # Recursion and the stack
 
-*Status (2026-12-20): a policy for deep recursion, with the next steps at the end. Steps 1 and 2 are
+*Status (2026-12-21): a policy for deep recursion, with the next steps at the end. Steps 1 and 2 are
 done (PLN-A02 on OVSRV10, eb91d4ba2): two settings for the hand-off, its counters in GeoDmsRun, the
 testcase line `// STACK-HANDOFF:`, the hand-off in `Actor::IncInterestCount` and the guard of the
 parser. Step 4 is done for releasing interest and for ending an operation context: both empty their
@@ -8,7 +8,8 @@ garbage through a worklist per thread (`dispose_garbage`, see "Where a loop is u
 were measured on the regression machine on 2026-12-20: the chain now overflows in the data phase,
 and the time grows quadratically in reading the configuration and in `OperationContext::Join`. The
 data phase got its hand-off in `FuncDC::CallCalcResult` the same day, and destroying the data
-controllers of a chain became a loop; the two quadratic costs are not addressed.*
+controllers of a chain became a loop; the two quadratic costs are not addressed. On 2026-12-21 the
+1,500 or so hand-offs of the chain of 2,000 steps were traced to that data phase (see step 1).*
 
 GeoDMS recurses as deep as a configuration nests. An iterated calculation, in which step i refers to
 step i-1, nests as deep as it has steps, and it does so in several places: in substituting the
@@ -334,10 +335,20 @@ parentheses.
    `calc_rule_self_cycle_neg.dms`, `calc_rule_two_item_cycle_neg.dms` and
    `stack_handoff_chain_cycle_neg.dms`. In the Release build of that day the chain of 2,000 steps
    handed off about 1,500 times in `UpdateMetaInfo` (1,468, 1,491 and 1,493 in three runs; 1,593 on
-   Linux), 12 or 13 times in `IncInterestCount` and 4 times in `SuspendibleUpdate`. That `UpdateMetaInfo` hands off far more often than the 20 or so that the
-   chain needs at about 5 KB a step (the chain with a cycle hands off 22 times before the cycle is
-   found on Windows, 86 times on Linux) means that `UpdateMetaInfo` is called with work to do many times at a low stack, not once per
-   step; why is not known yet, and step 3 or 5 can look at it. In `stack_chain_7000.dms` at the
+   Linux), 12 or 13 times in `IncInterestCount` and 4 times in `SuspendibleUpdate`. The descent of
+   the meta info needs about 22 of them: at 5,792 bytes a step about 90 steps fit in the 0.5 MB that a
+   thread may use (the chain with a cycle hands off 22 times before the cycle is found on Windows, 86
+   times on Linux). The rest came from the data phase, which had no hand-off yet. At 992 bytes a step
+   it reached the threshold after about 529 steps, and from there every step called `UpdateMetaInfo`
+   for an item whose meta info was not current yet, with too little stack left, which handed that
+   call off. That accounts for the order of the count, and for a lowest remaining stack about
+   1,100 KB past the threshold. Since the hand-off in `FuncDC::CallCalcResult` the chain hands off
+   69 to 113 times in `UpdateMetaInfo` in the Release build, a number that varies from run to run.
+   About 21 of them are the descent. The others come from a thread that has handed off the descent:
+   when that returns, the thread finishes its own step and calls `UpdateMetaInfo` for the result
+   items of the arguments (`FuncDC::GetArgs`) and for the units that `AbstrDataItem::CheckResultItem`
+   compares, items not current yet, and each such call starts a thread of its own. That costs threads
+   but is not wrong, and at the default threshold no case of the battery hands off at all. In `stack_chain_7000.dms` at the
    defaults, the lowest remaining stack in `UpdateMetaInfo` was 26,154 KB of 65,536, about 5.6 KB a
    step, and in `IncInterestCount` 53,825 KB, about 1.7 KB a step.
 2. A hand-off in `Actor::IncInterestCount` around `StartInterest()`, with the scope guard for
@@ -360,8 +371,8 @@ parentheses.
    configuration can nest its containers and parentheses was measured for the parser on 2026-12-18;
    step 3 measures it again on the new build.
    Done on 2026-12-20 on the regression machine; see "Measured: step 3". The chain overflows in the
-   data phase, in `FuncDC::CallCalcResult`, which got a hand-off the same day. Why `UpdateMetaInfo`
-   hands off about 1,500 times in the chain of 2,000 steps is still not known.
+   data phase, in `FuncDC::CallCalcResult`, which got a hand-off the same day. The same data phase
+   explains the 1,500 or so hand-offs in `UpdateMetaInfo` in the chain of 2,000 steps (see step 1).
 4. Done for releasing interest and for ending a context: both empty their garbage through the
    worklist of `dispose_garbage` (see "Where a loop is used" and "Measured: releasing interest"). The
    other paths that step 3 finds get a hand-off or a loop by the rule above: a hand-off where a path
