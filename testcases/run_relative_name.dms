@@ -1,0 +1,10 @@
+// RELATIVE-NAME: GeoDmsRun loads a configuration given by a relative name with a folder part
+// The runner starts this case from the folder above the suite folder, as testcases/run_relative_name.dms.
+// Before #1407, GeoDmsRun looked for it as testcases/testcases/run_relative_name.dms and exited with 2.
+container run_relative_name
+{
+	container checks
+	{
+		parameter<bool> loaded := true, IntegrityCheck = "loaded";
+	}
+}

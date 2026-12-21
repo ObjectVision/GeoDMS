@@ -79,6 +79,10 @@
 # to fill a stack of 64 MB. Every other case runs without either variable. A line of that kind
 # without two numbers fails the case as BAD-STACK-HANDOFF.
 #
+# A case with a line '// RELATIVE-NAME: <what it shows>' in its .dms is started from the folder
+# above the suite folder, with the configuration given by the relative name
+# '<suite folder>/<file>.dms' instead of by its full path (#1407). Every other case gets its full path.
+#
 # Each case runs under the limits of case_guard.ps1: at most -MaxCommitGB of commit (default 8)
 # and -TimeoutSec of wall clock (default 300); 0 switches a limit off. A case that reaches one is
 # a failure, LIMIT(commit) or LIMIT(time), whatever its exit code and whether or not it is a
@@ -151,6 +155,7 @@ $restrictedPattern = '^\s*//\s*RESTRICTED-MODE:'         # a line of a case's .d
 $removeFirstPattern = '^\s*//\s*REMOVE-FIRST:(.*)$'      # a line of a case's .dms that names a file to remove before it runs
 $needsFilePattern = '^\s*//\s*NEEDS-FILE:(.*)$'          # a line of a case's .dms that names a file the exe folder must hold
 $stackHandoffPattern = '^\s*//\s*STACK-HANDOFF:(.*)$'    # a line of a case's .dms that sets the two hand-off settings
+$relativeNamePattern = '^\s*//\s*RELATIVE-NAME:'          # a line of a case's .dms that starts it by a relative name
 $stackHandoffValues = '^\s*(\d+)\s+(\d+)\s*$'            # what must follow it: the threshold in KB and the stack size in MB
 $errorPattern  = '^(Failure:|Last ErrMsg:|\[E\])'       # a line of its output that starts a message
 $msgEndPattern = '^(\[|\s*Context:|Update \[\[)'         # a line that ends the lines continuing a message
@@ -190,12 +195,14 @@ try {
         $out  = Join-Path $OutDir "$stem.out"
         $expects = @()
         $restricted = $false
+        $relativeName = $false
         $stackHandoff = $null    # the two numbers of a STACK-HANDOFF line
         $badStackHandoff = $null # the text of a STACK-HANDOFF line without them
         $missingFiles = @()
         foreach ($l in [IO.File]::ReadAllLines($cfg.FullName, $utf8)) {
             if ($l -cmatch $expectPattern) { $expects += $Matches[1].Trim() }
             elseif ($l -cmatch $restrictedPattern) { $restricted = $true }
+            elseif ($l -cmatch $relativeNamePattern) { $relativeName = $true }
             elseif ($l -cmatch $stackHandoffPattern) {
                 $v = $Matches[1]
                 if ($v -cmatch $stackHandoffValues) { $stackHandoff = @($Matches[1], $Matches[2]) } else { $badStackHandoff = $v.Trim() }
@@ -226,8 +233,15 @@ try {
             $env:GEODMS_settings_StackHandoffThresholdKB = $stackHandoff[0]
             $env:GEODMS_settings_HandoffThreadStackSizeMB = $stackHandoff[1]
         }
-        try { $r = Invoke-GuardedRun $Exe (@("/L$log", $cfg.FullName) + $itemArgs) $out $MaxCommitGB $TimeoutSec $stem }
-        finally { Remove-Item Env:GEODMS_RestrictedMode, Env:GEODMS_directories_ExportDir, Env:GEODMS_settings_StackHandoffThresholdKB, Env:GEODMS_settings_HandoffThreadStackSizeMB -ErrorAction SilentlyContinue }
+        $cfgArg = $cfg.FullName
+        if ($relativeName) {
+            Push-Location (Split-Path -Parent $here)
+            $cfgArg = "$(Split-Path -Leaf $here)/$name"
+        }
+        try { $r = Invoke-GuardedRun $Exe (@("/L$log", $cfgArg) + $itemArgs) $out $MaxCommitGB $TimeoutSec $stem }
+        finally {
+            if ($relativeName) { Pop-Location }
+            Remove-Item Env:GEODMS_RestrictedMode, Env:GEODMS_directories_ExportDir, Env:GEODMS_settings_StackHandoffThresholdKB, Env:GEODMS_settings_HandoffThreadStackSizeMB -ErrorAction SilentlyContinue }
         $code = $r.ExitCode
         $isNeg = ($stem -match '_neg\d*(_|$)') -or ($stem -eq 'fn_test_defcheck')
         if ($isNeg) { $negSeen[$stem] = $true }

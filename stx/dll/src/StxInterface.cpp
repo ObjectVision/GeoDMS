@@ -64,6 +64,18 @@ SYNTAX_CALL TreeItem* CreateTreeFromConfiguration(CharPtr sourceFilename)
 		SharedStr sourceFileNameStr(sourceFilename MG_DEBUG_ALLOCATOR_SRC("CreateTreeFromConfiguration"));
 		sourceFileNameStr = ConvertDosFileName(sourceFileNameStr);
 
+		// A relative name is relative to the current folder. It is made absolute here, because
+		// AppendTreeFromConfiguration puts the load folder in front of the name once more, which for a
+		// relative folder part such as sub/cfg.dms would read sub/sub/cfg.dms (#1407).
+		// MakeAbsolutePath leaves an absolute name as it is.
+		if (!sourceFileNameStr.empty())
+		{
+			CharPtr name = sourceFileNameStr.c_str();
+			while (name[0] == '.' && name[1] == '/')
+				name += 2;
+			sourceFileNameStr = MakeAbsolutePath(name);
+		}
+
 		SharedStr configLoadDir = splitFullPath(sourceFileNameStr.begin());
 		CharPtr fileName = sourceFileNameStr.c_str();
 		if (configLoadDir.ssize()) fileName += (configLoadDir.ssize() + 1);
@@ -243,8 +255,11 @@ SharedMutableTreeItem AppendTreeFromConfiguration(CharPtr sourceFileName, TreeIt
 	ConfigurationFilenameLock reserveThisName(sourcePathNameStr, relPath);
 	SharedStr sourcePathNameStrFromCurrent = DelimitedConcat(ConfigurationFilenameContainer::GetConfigLoadDirFromCurrentDir().c_str(), sourcePathName);
 	if (!IsFileOrDirAccessible(sourcePathNameStrFromCurrent))
-		throwErrorF("File Open", "Cannot open configuration file '{}'.\nCWD: {}{}"
+		throwErrorF("File Open", "Cannot open configuration file '{}'.{}{}\nCWD: {}{}"
 			, sourcePathName
+			// name the file that was looked for as well when it differs, so that a wrong folder shows (#1407)
+			, strcmp(sourcePathName, sourcePathNameStrFromCurrent.c_str()) ? "\nLooked for: " : ""
+			, strcmp(sourcePathName, sourcePathNameStrFromCurrent.c_str()) ? sourcePathNameStrFromCurrent.c_str() : ""
 			, GetCurrentDir().c_str()
 			, context ? "\nNote that #include statements are relative to the subdir that accompanies the referent" : "");
 

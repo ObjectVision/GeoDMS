@@ -68,6 +68,7 @@ A pre-release is not published on PyPI; install a wheel from the assets with `pi
 
 ## Loading a configuration
 
+- GeoDmsRun and `load_config()` of the Python binding read a configuration given by a relative name, with or without a folder part, relative to the current folder, as GeoDmsGuiQt already did (#1379). Before, a name such as `sub/cfg.dms` was looked for as `sub/sub/cfg.dms`: the load failed with "Cannot open configuration file", or read that other file without a warning when it existed (#1407, [User Guide GeoDMS Run](https://github.com/ObjectVision/GeoDMS/wiki/User-Guide-GeoDMS-Run), [Python bindings](https://github.com/ObjectVision/GeoDMS/wiki/Python-bindings)).
 - A LocalDataDir or SourceDataDir set with `GEODMS_directories_LocalDataDir` or `GEODMS_directories_SourceDataDir` may be written with backslashes, as a value in the registry already could. Before, the backslashes stayed in the paths that GeoDMS built from it, and a Debug build stopped on them as soon as it wrote a file there (#1444).
 
 ## Speed
@@ -99,4 +100,5 @@ A pre-release is not published on PyPI; install a wheel from the assets with `pi
 - A direct call of a function whose body has an IntegrityCheck that is false for the arguments of the call now fails, where it gave a value before. A direct call of a function with an IntegrityCheck on a unit in its body, or with an indirect expression in the check of a body item, is now refused. A function with a name in the check of a body item that does not resolve now fails at its definition (#1431).
 - A configuration that relied on `gdalwrite.vect` calculating a column from a file that was not yet written now gets the column from the file after it is written (#1426).
 - A configuration in the XML notation with a function that has neither `result=` in its `FunctionSpec` nor a body item named `result`, or with a `DataBlock` element without text, now gets an error when the XML is read, also when the item is never used, and the load stops (#1442). A function that has such a body item now gives its value, where it failed before (#1434).
+- GeoDmsRun or `load_config()` with a relative configuration name that has a folder part, such as `sub/cfg.dms`, now reads `sub/cfg.dms` relative to the current folder. Where a file `sub/sub/cfg.dms` existed, that file was read before (#1407).
 - A configuration in the XML notation with any other read error, such as an unknown element or an unknown entity, now stops at that error. Before, the load went on without the rest of that XML file, and a run that did not use what was left out ended without an error (#1442).

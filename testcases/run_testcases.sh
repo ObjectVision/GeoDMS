@@ -17,6 +17,9 @@
 #   GEODMS_settings_StackHandoffThresholdKB and GEODMS_settings_HandoffThreadStackSizeMB set to those
 #   two numbers (PLN-A02); no other case gets them. Such a line without two numbers fails the case as
 #   BAD-STACK-HANDOFF.
+#   A line '// RELATIVE-NAME: <what it shows>' starts the case from the folder above the suite
+#   folder, with the configuration given as '<suite folder>/<file>.dms' instead of by its full path
+#   (#1407); every other case gets its full path.
 #   A case whose output has a line with 'Caught at Main:', where GeoDmsRun's exception translator
 #   writes an error to stderr and not to the /L log, fails as CAUGHT-AT-MAIN when it would otherwise
 #   pass: until #1384 that was how the Linux engine reported an error caught inside a nested call.
@@ -262,7 +265,13 @@ for name in "${NAMES[@]}"; do
     fi
     run_env=()
     (( ${#run_vars[@]} )) && run_env=(env "${run_vars[@]}")
-    run_guarded "$out" "${run_env[@]}" "$EXE" "/L$OUT_DIR/$stem.log" "$cfg" "${item_args[@]}"
+    if (( $(tag_lines RELATIVE-NAME "$cfg" | wc -l) )); then
+        pushd "$HERE/.." > /dev/null
+        run_guarded "$out" "${run_env[@]}" "$EXE" "/L$OUT_DIR/$stem.log" "$(basename "$HERE")/$name" "${item_args[@]}"
+        popd > /dev/null
+    else
+        run_guarded "$out" "${run_env[@]}" "$EXE" "/L$OUT_DIR/$stem.log" "$cfg" "${item_args[@]}"
+    fi
     code=$RG_CODE
     if (( RG_PEAK_KB > PEAK_KB )); then PEAK_KB=$RG_PEAK_KB; PEAK_CASE=$stem; fi
     if (( RG_US > LONGEST_US )); then LONGEST_US=$RG_US; LONGEST_CASE=$stem; fi

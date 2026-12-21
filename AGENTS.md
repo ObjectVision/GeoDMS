@@ -77,6 +77,12 @@ without two numbers fails the case as `BAD-STACK-HANDOFF`. GeoDmsRun reports at 
 place, how often it handed off and the lowest remaining stack, in lines that start with
 `Stack hand-offs in `.
 
+**A case with a line `// RELATIVE-NAME: <what it tests>` is started by a relative name** (#1407): both
+runners start its GeoDmsRun from the folder above the suite folder, with the configuration given as
+`testcases/<file>.dms` (in the shipped copy, the name of that folder) instead of by its full path.
+Every other case gets its full path, which does not catch a regression in how GeoDmsRun reads a
+relative name. `run_relative_name.dms` is such a case.
+
 A case whose output has a line with `Caught at Main:` fails as `CAUGHT-AT-MAIN`, a positive as well
 as a negative, unless it failed already for another reason. Those words come from GeoDmsRun's
 exception translator (`reportMsg` in `run/exe/src/MainRun.cpp`), which writes the error to stderr

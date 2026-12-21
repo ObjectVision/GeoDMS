@@ -537,6 +537,25 @@ try:
             check('ValidateCount' in d.fail_reason() and 'ValidateCount' in z.fail_reason(),
                   f"after {name} fails, the parameter and its failing supplier give the reason (got {d.fail_reason()!r}, {z.fail_reason()!r})")
 
+    # #1407: a configuration given by a relative name with a folder part is read from that folder, relative to
+    # the current folder, and not from that folder inside that folder. A decoy in sub/sub tells the two apart.
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        os.makedirs(os.path.join(tmp, 'sub', 'sub'))
+        for folder, which in ((os.path.join(tmp, 'sub'), 1), (os.path.join(tmp, 'sub', 'sub'), 2)):
+            with open(os.path.join(folder, 'cfg.dms'), 'w') as f:
+                f.write("container cfg\n{\n\tparameter<int32> which := %di;\n}\n" % which)
+        old_cwd = os.getcwd()
+        os.chdir(tmp)
+        try:
+            names = ['sub/cfg.dms', './sub/cfg.dms'] + (['sub\\cfg.dms'] if os.name == 'nt' else [])
+            for name in names:
+                with engine.load_config(name) as config:
+                    which = config.root().find('/which').asDataItem().get_value_as_int(0)
+                    check(which == 1, f"load_config('{name}') reads sub/cfg.dms (got which={which})")
+        finally:
+            os.chdir(old_cwd)
+
     # #1403: a message reaches the callback during the call that caused it. The callback writes to the
     # stderr of the process, so a child process runs the call, with its stdout and stderr in one pipe. The
     # call is update_metainfo() of a broken item, which reports the error without raising, and whose C
