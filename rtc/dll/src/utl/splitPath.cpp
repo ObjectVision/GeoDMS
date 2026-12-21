@@ -183,11 +183,23 @@ bool IsAbsolutePath(CharPtrRange full_path)
 	return false;
 }
 
+void CheckNoDosDelimiters(CharPtr path, CharPtr sourceFile, int line)
+{
+	if (HasDosDelimiters(path))
+		throwCheckFailed(sourceFile, line, mySSPrintF("a path with a backslash or a leading //, where a path with forward slashes is expected: '{}'", path).c_str());
+}
+
+void CheckNoDosDelimiters(CharPtrRange path, CharPtr sourceFile, int line)
+{
+	if (HasDosDelimiters(path))
+		CheckNoDosDelimiters(SharedStr(path).c_str(), sourceFile, line);
+}
+
 SharedStr DelimitedConcat(CharPtr a, CharPtr b)
 {
 	dms_assert(a && b);
-	dms_assert(!HasDosDelimiters(a));
-	dms_assert(!HasDosDelimiters(b));
+	MG_CHECK_NO_DOS_DELIMITERS(a);
+	MG_CHECK_NO_DOS_DELIMITERS(b);
 
 	if (!*a || IsAbsolutePath(b))
 		return SharedStr(b MG_DEBUG_ALLOCATOR_SRC("DelimitedConcat"));
@@ -213,8 +225,8 @@ SharedStr DelimitedConcat(CharPtr a, CharPtr b)
 SharedStr DelimitedConcat(CharPtrRange a, CharPtrRange b)
 {
 	dms_assert(a.IsDefined() && b.IsDefined());
-	dms_assert(!HasDosDelimiters(a));
-	dms_assert(!HasDosDelimiters(b));
+	MG_CHECK_NO_DOS_DELIMITERS(a);
+	MG_CHECK_NO_DOS_DELIMITERS(b);
 
 	if (a.empty() || IsAbsolutePath(b))
 		return SharedStr(b);

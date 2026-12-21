@@ -80,6 +80,13 @@ RTC_CALL auto   GetFileOrDirDateTimeAsReadableString(WeakStr fileOrDirName) -> S
 RTC_CALL void   MakeDirsForFile(WeakStr fileName);
 bool   HasDosDelimiters(CharPtr source);
 bool   HasDosDelimiters(CharPtrRange source);
+
+// A path that reaches the file functions must have forward slashes. A path can come from the
+// registry, the environment, configuration text or the command line, so this is checked in a
+// Release build as well, with the path in the message, instead of assumed by a dms_assert (#1450).
+void CheckNoDosDelimiters(CharPtr path, CharPtr sourceFile, int line);
+void CheckNoDosDelimiters(CharPtrRange path, CharPtr sourceFile, int line);
+#define MG_CHECK_NO_DOS_DELIMITERS(path) CheckNoDosDelimiters(path, MG_POS)
 bool   IsRelative(CharPtr source);
 
 // Throws when dir cannot be made the current folder, naming the folder and the reason the system

@@ -1146,7 +1146,7 @@ void MakeDirsForFileImpl(WeakStr fullFileName)
 void MakeDirsForFile(WeakStr fullFileName)
 {
 	dms_assert(fullFileName.c_str());
-	dms_assert(!HasDosDelimiters(fullFileName.c_str()));
+	MG_CHECK_NO_DOS_DELIMITERS(fullFileName.c_str());
 	dms_assert(IsAbsolutePath(fullFileName.c_str()));
 
 	MakeDirsForFileImpl(fullFileName);
@@ -1304,13 +1304,12 @@ void SetWritable(CharPtr dosFileName)
 bool CopyOrMoveFileOrDirImpl(CharPtr srcFileOrDirName, CharPtr destFileOrDirName, bool mustCopy, bool mayBeMissing)
 {
 	SharedStr currDir = GetCurrentDir();
-	dms_assert(!HasDosDelimiters(currDir.c_str()  ));
-	dms_assert(!HasDosDelimiters(srcFileOrDirName ));
-	dms_assert(!HasDosDelimiters(destFileOrDirName));
+	MG_CHECK_NO_DOS_DELIMITERS(currDir.c_str());
+	MG_CHECK_NO_DOS_DELIMITERS(srcFileOrDirName);
+	MG_CHECK_NO_DOS_DELIMITERS(destFileOrDirName);
+	// DelimitedConcat checks its arguments, so the two full paths have no backslashes either.
 	SharedStr fullSrc = DelimitedConcat(currDir.c_str(), srcFileOrDirName );
 	SharedStr fullDst = DelimitedConcat(currDir.c_str(), destFileOrDirName);
-	dms_assert(!HasDosDelimiters(fullSrc.c_str()));
-	dms_assert(!HasDosDelimiters(fullDst.c_str()));
 
 	if (!stricmp(fullSrc.c_str(), fullDst.c_str()))
 		return false;

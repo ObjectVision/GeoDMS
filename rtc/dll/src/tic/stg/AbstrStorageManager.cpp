@@ -265,7 +265,7 @@ SharedStr GetProjDir(CharPtr configDir)
 {	
 	assert(IsMetaThread());
 	assert(*configDir);
-	assert(!HasDosDelimiters(configDir));
+	MG_CHECK_NO_DOS_DELIMITERS(configDir);
 	assert(IsAbsolutePath(configDir));
 
 	static SharedStr s_prevConfigDir;
@@ -311,7 +311,7 @@ SharedStr GetProjDir(CharPtr configDir)
 		}
 		s_prevConfigDir = configDir;
 	}
-	assert(!HasDosDelimiters(s_proj_dir.c_str()));
+	MG_CHECK_NO_DOS_DELIMITERS(s_proj_dir.c_str());
   	return s_proj_dir;
 }
 
