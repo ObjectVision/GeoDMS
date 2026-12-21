@@ -66,6 +66,10 @@ A pre-release is not published on PyPI; install a wheel from the assets with `pi
 
 - In a run of GeoDmsGuiQt with a test script (`/T`), an error that would open a modal dialog, such as a configuration that does not load, a view on a failed item or a failed export, is reported in the log and on stderr, and the run exits with 1. Before, the run exited with 0 when the configuration did not load, or waited until someone closed the dialog. Without `/T` nothing changes (#1380, #1424).
 
+## Installing on Linux
+
+- The Debian package now depends on every system library that its programs, its Python modules and its Qt libraries and plugins link, so that `apt install` also brings them in. Before, it named only the X11 libraries of the GUI and Python, and on a newly installed Ubuntu GeoDmsRun did not start, because libodbc.so.2 was missing; the GUI also missed libgomp.so.1 and libOpenGL.so.0 (#1445, [GeoDMS on Linux](https://github.com/ObjectVision/GeoDMS/wiki/GeoDMS-on-Linux)).
+
 ## Operators that GeoDms 20 refused
 
 - `subset` is removed; use `select_with_org_rel`, whose sub-item `org_rel` replaces `nr_OrgEntity`, or `select` with `collect_by_cond` (#1177, [select_with_org_rel](https://github.com/ObjectVision/GeoDMS/wiki/select_with_org_rel)).

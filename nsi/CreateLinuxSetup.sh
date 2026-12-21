@@ -315,13 +315,24 @@ if command -v dpkg-deb &>/dev/null; then
     mkdir -p "${DEBIAN_DIR}"
     INSTALLED_SIZE=$(du -sk "${DST}" | cut -f1)
 
+    # Depends names every system library that a file of the package links and
+    # that a newly installed Ubuntu lacks (#1445): libodbc2 for libDmStg.so, so
+    # for GeoDmsRun and the Python modules; libgomp1 and libopengl0 for the GUI;
+    # the rest for the Qt libraries and the platform, input, network and image
+    # plugins. The build machine has them all through the build packages, which
+    # is why a package that only names the xcb libraries passed there.
+    DEB_DEPENDS="libodbc2, libgomp1, libopengl0"
+    DEB_DEPENDS+=", libxcb-xinerama0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-randr0, libxcb-render-util0, libxcb-xkb1, libxcb-shape0, libxkbcommon-x11-0, libsm6, libice6"
+    DEB_DEPENDS+=", libproxy1v5, libmtdev1t64, libts0t64, libinput10, libjpeg-turbo8"
+    DEB_DEPENDS+=", python3, python3-psutil"
+
     cat > "${DEBIAN_DIR}/control" <<EOF
 Package: geodms
 Version: ${GeoDmsVersion}
 Architecture: amd64
 Maintainer: Object Vision B.V. <info@objectvision.nl>
 Installed-Size: ${INSTALLED_SIZE}
-Depends: libxcb-xinerama0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-randr0, libxcb-render-util0, libxcb-xkb1, libxkbcommon-x11-0, python3, python3-psutil
+Depends: ${DEB_DEPENDS}
 Description: GeoDMS ${GeoDmsVersion} -- Geographic Data & Model Software
  GeoDMS is a software environment for the specification and calculation
  of geographic data models. This package contains the GUI and runtime.
