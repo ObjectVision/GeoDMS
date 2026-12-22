@@ -22,6 +22,12 @@
 # list of the previous run in <OutDir>\fixtures.txt. The dumps of the previous run are removed as well,
 # so that <OutDir> holds no dump of a case that no longer exists.
 #
+# The lines '// NEEDS-FILE: <file name>' and '// REMOVE-FIRST: <file name>' of a case mean what they
+# mean in run_testcases.ps1. A case that needs a file the exe folder lacks, such as parquet.dll in the
+# GLOBIO build, is reported as skipped and does not fail the run. A file named by REMOVE-FIRST is
+# removed from <OutDir>\LocalData\GeoDmsTestcases before the reload, so that the reload cannot pass
+# on a file an earlier round wrote. Only a file name is taken, no folder.
+#
 # Each run is held to the limits of case_guard.ps1, as in run_testcases.ps1: -MaxCommitGB of
 # commit (default 8) and -TimeoutSec of wall clock (default 300), 0 switching one off. A run that
 # reaches one fails its configuration as LIMIT(commit) or LIMIT(time).
@@ -102,6 +108,22 @@ try {
         # typed: a one-element array leaves an if-expression as a bare string, which @-splats per character
         [string[]]$itemArgs = if ($map.ContainsKey($name)) { $map[$name] } else { '/checks' }
         $item = $itemArgs -join ' '
+        $missingFiles = @()
+        $removeFirst = @()
+        foreach ($l in [IO.File]::ReadAllLines($cfg.FullName)) {
+            if ($l -cmatch '^\s*//\s*NEEDS-FILE:(.*)$') {
+                $f = $Matches[1].Trim()
+                if (-not $f -or $f -match '[\\/]|\.\.' -or -not (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $Exe) $f))) { $missingFiles += $f }
+            }
+            elseif ($l -cmatch '^\s*//\s*REMOVE-FIRST:(.*)$') {
+                $f = $Matches[1].Trim()
+                if ($f -and $f -notmatch '[\\/]|\.\.') { $removeFirst += $f }
+            }
+        }
+        if ($missingFiles.Count) {
+            $results += [pscustomobject]@{ config = $stem; item = $item; verdict = 'skipped' }
+            continue
+        }
         $dump = Join-Path $OutDir "$stem.dms"
         Remove-Item $dump -ErrorAction SilentlyContinue
 
@@ -128,6 +150,7 @@ try {
             }
         }
         # 2. reload the DUMPED config and recompute the item (IntegrityChecks re-verify)
+        foreach ($f in $removeFirst) { Remove-Item -LiteralPath (Join-Path $localDataDir "GeoDmsTestcases\$f") -ErrorAction SilentlyContinue }
         $r = Invoke-GuardedRun $Exe (@("/L$(Join-Path $OutDir "$stem.reload.log")", $dump) + $itemArgs) (Join-Path $OutDir "$stem.reload.out") $MaxCommitGB $TimeoutSec "$stem.reload"
         if ($r.Limit) { "LIMIT: $stem, reload: $($r.Note)" }
         $verdict = if ($r.Limit) { "LIMIT($($r.Limit))" } elseif ($r.ExitCode -ne 0) { 'RELOAD-FAIL' } elseif ($wrongDump) { 'WRONG-DUMP' } else { 'ok' }
@@ -138,9 +161,11 @@ finally {
     $env:GEODMS_directories_LocalDataDir = $prevLocalDataDir # leave the caller's session as it was
 }
 $results | Format-Table -AutoSize | Out-String -Width 120
-$bad = @($results | Where-Object { $_.verdict -ne 'ok' }) # @(): one bad case has no .Count in PowerShell 5.1 otherwise
+$bad = @($results | Where-Object { $_.verdict -notin 'ok', 'skipped' }) # @(): one bad case has no .Count in PowerShell 5.1 otherwise
+$skipped = @($results | Where-Object verdict -eq 'skipped')
 Get-GuardSummary $MaxCommitGB $TimeoutSec
-"ROUNDTRIP TOTAL=$($results.Count) BAD=$($bad.Count)"
+"ROUNDTRIP TOTAL=$($results.Count) BAD=$($bad.Count) SKIPPED=$($skipped.Count)"
+if ($skipped.Count) { "SKIPPED (a file named by NEEDS-FILE is not next to the exe): $(($skipped | ForEach-Object config) -join ', ')" }
 if ($bad.Count) {
     "FAILURES (inspect $OutDir\<name>.dms and .reload.out):"
     $bad | Format-Table -AutoSize | Out-String -Width 120
