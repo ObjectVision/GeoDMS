@@ -500,14 +500,18 @@ void OutStream_DMS::EndSubItems()
 	++m_Level;
 }
 
+RTC_CALL bool(*s_IsParsableExprFunc)(CharPtr exprBegin, CharPtr exprEnd) = nullptr;
+
 void OutStream_DMS::DumpSubTag(CharPtr tagName, CharPtr tagValue, bool isPrimaryTag)
 {
 	assert(tagName);
 	assert(tagValue);
-	if (!tagValue || !*tagValue) 
+	if (!tagValue || !*tagValue)
 		return;
 
 	DumpSubTagDelim();
+	if (isPrimaryTag && s_IsParsableExprFunc && !s_IsParsableExprFunc(tagValue, tagValue + StrLen(tagValue)))
+		isPrimaryTag = false;
 	if (isPrimaryTag)
 		*this << " = " << tagValue;
 	else

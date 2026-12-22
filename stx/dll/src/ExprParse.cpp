@@ -102,12 +102,26 @@ SYNTAX_CALL void annotateExpr(OutStreamBase& outStream, const TreeItem* searchCo
 	}
 }
 
+bool isParsableExpr(CharPtr exprBegin, CharPtr exprEnd)
+{
+	try {
+		parseExpr(exprBegin, exprEnd);
+		return true;
+	}
+	catch (...)
+	{
+		return false;
+	}
+}
+
 namespace {
 	struct InitAnnotateFunc {
 		InitAnnotateFunc()
 		{
 			assert(s_AnnotateExprFunc == nullptr);
 			s_AnnotateExprFunc = annotateExpr;
+			assert(s_IsParsableExprFunc == nullptr);
+			s_IsParsableExprFunc = isParsableExpr;
 		}
 
 #if defined(MG_DEBUG)
@@ -115,6 +129,7 @@ namespace {
 		{
 			assert(s_AnnotateExprFunc != nullptr);
 			s_AnnotateExprFunc = nullptr;
+			s_IsParsableExprFunc = nullptr;
 		}
 #endif
 	};

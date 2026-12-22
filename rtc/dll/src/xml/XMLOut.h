@@ -202,6 +202,11 @@ private:
 
 };
 
+// Set by DmStx: whether a text parses as a calculation rule. OutStream_DMS writes a rule that does not
+// parse as a quoted property instead of after '=', so that the dump of a configuration with such a rule
+// can be read back; the rule is checked only when an item uses it (#1442).
+extern RTC_CALL bool(*s_IsParsableExprFunc)(CharPtr exprBegin, CharPtr exprEnd);
+
 //----------------------------------------------------------------------
 // XML_OutElement
 //----------------------------------------------------------------------
