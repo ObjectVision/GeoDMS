@@ -40,10 +40,12 @@ the calls in between, and the calculation of every item from it, use it. A held 
 `current`, or `stale` once `set_expr` changed something it depends on, and then the next read
 calculates it again. The held results count against the memory limit, and every result lists
 them with their state, next to the memory of the worker. That memory also counts what GeoDMS freed
-and keeps for its next calculations: freed pieces of 8 KB to 1 MB, such as the tiles of a result,
-which it hands back in part only on Windows, once the process has allocated 8 GB in pieces of 4 KB
-or more and the RAM use of the computer passes its MemoryFlushThreshold. `release_handle` has
-GeoDMS hand all of it back right after the release, and says how much under `freed_bytes`.
+and keeps for its next calculations: freed pieces of 8 KB to 1 MB, such as the tiles of a result.
+It hands part of them back by itself only during a calculation, once the process has allocated 8 GB
+in pieces of 4 KB or more and the computer runs short of RAM: on Windows when the RAM use passes
+the MemoryFlushThreshold, on Linux when no more than 12 percent of the RAM is available.
+`release_handle` has GeoDMS hand all of it back right after the release, and says how much under
+`freed_bytes`.
 
 GeoDMS takes any expression that `set_expr` gives it, also one with a syntax error, an unknown
 name, or another value type or domain than the item has. `set_expr` then returns `changed: true`

@@ -99,9 +99,9 @@ call that reads it calculates it again, so a read of a held result gives the val
 configuration as it is now. list_handles lists the held results and their state; the session record of every call lists
 them as well, with what the configuration has in memory against its memory limit, which the held
 results count against. That memory also counts what GeoDMS freed and keeps for its next calculations:
-it keeps freed pieces of 8 KB to 1 MB, such as the tiles of a result, and hands part of them back
-only on Windows, once the process has allocated 8 GB in pieces of 4 KB or more and the RAM use of
-the computer passes its MemoryFlushThreshold, so memory_gb need not fall when a call frees a result.
+it keeps freed pieces of 8 KB to 1 MB, such as the tiles of a result, and hands part of them back by
+itself only during a calculation, once the process has allocated 8 GB in pieces of 4 KB or more and
+the computer runs short of RAM, so memory_gb need not fall when a call frees a result.
 release_handle has GeoDMS hand all of it back right after the release, so memory_gb falls with it.
 
 GeoDMS runs in restricted mode: it runs no command line and writes only in a folder of its own and
