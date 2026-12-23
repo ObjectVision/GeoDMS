@@ -54,22 +54,23 @@ It declares a typed function, applies it to a road and a rail table, and checks 
 
 ## Python
 
-The `.m` and `.c` Windows setups contain the `geodms` module, which runs the engine inside a 64-bit CPython 3.12, 3.13 or 3.14 process. It is not on PyPI; Python finds it in the installation folder:
+The `geodms` module runs the engine inside a 64-bit CPython 3.12, 3.13 or 3.14 process, on Windows and on Linux with glibc 2.39 or newer. The package on PyPI contains the engine and needs no GeoDMS setup:
+
+```
+pip install geodms
+```
+
+This script calculates an item of `function.dms`. Run it in the folder [examples](examples), which holds that configuration:
 
 ```python
-import os, sys
-geodms_dir = r"C:\Program Files\ObjectVision\GeoDms20.28.0.m"
-sys.path.append(geodms_dir)
-os.add_dll_directory(geodms_dir)
-
 import geodms
 engine = geodms.Engine()
-config = engine.load_config(geodms_dir + r"\examples\function.dms")
+config = engine.load_config("function.dms")
 congestion = config.const_root().find("/congestion")
 print(congestion.asDataItem().get_values_as_float_list())   # [0.5, 1.0, 0.5, 1.0]
 ```
 
-The module uses the GDAL that comes with GeoDMS, so a process that also loads another GDAL build, such as that of QGIS, OSGeo4W or rasterio, is not safe; keep those in a separate process. The Linux package does not contain the module. [Python bindings](https://github.com/ObjectVision/GeoDMS/wiki/Python-bindings) describes the whole API.
+The setups contain the module as well. The module of a Windows setup should not share a process with another GDAL, such as that of QGIS or rasterio; the package from PyPI can. [Python bindings](https://github.com/ObjectVision/GeoDMS/wiki/Python-bindings) says how Python finds the module of a setup, and describes the whole API.
 
 Many projects do not need the module and exchange data files instead. A configuration reads and writes [parquet](https://github.com/ObjectVision/GeoDMS/wiki/Parquet), which pandas, pyarrow and GeoPandas read and write as well. Python can then run GeoDmsRun as a separate process and read its results, or the model can start a Python script itself through [exec_ec](https://github.com/ObjectVision/GeoDMS/wiki/Exec_ec) and read its output back. [GeoDMS through Python](https://github.com/ObjectVision/GeoDMS/wiki/GeoDMS-through-Python) compares these two routes with the module.
 
