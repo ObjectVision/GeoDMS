@@ -8,8 +8,10 @@ description: Producing GeoDMS setups and publishing them as a GitHub release. Th
 ## What a release is
 
 The version lives in `rtc\dll\src\RtcVersionNumbers.h`; `GeoDmsVersion.cmd` parses it for
-the scripts and `CMakeLists.txt` parses it independently. A bump is its own commit before
-anything is built.
+the scripts and `CMakeLists.txt` parses it independently. `python\mcp\server.json`, the entry of
+the MCP server in the MCP Registry (#1356), repeats it twice, and `tools\check-mcp-registry.ps1`,
+one of the source checks, fails when it differs. A bump changes both files, in its own commit
+before anything is built.
 
 | Flavour | Script | Assets in `distr\` |
 |---|---|---|
@@ -327,7 +329,9 @@ gh release create v<ver> --draft --title "GeoDms <ver>" --notes-file doc\release
    tag points to a commit from before the MCP step (v20.30.0 and earlier) gets its MCP wheel
    from a run by hand from `main` (`gh workflow run pypi-upload.yml -f tag=v<ver>`), which skips
    the wheels that are already there. A file on PyPI can never be replaced, so say so when
-   asking for the go-ahead of a full release; a pre-release stays off PyPI.
+   asking for the go-ahead of a full release; a pre-release stays off PyPI. After the upload the
+   same workflow publishes `python\mcp\server.json` of the tag to the MCP Registry
+   (registry.modelcontextprotocol.io), where the entry of a version cannot be changed either.
 4. Check `gh release view v<ver>` afterwards: title, target, assets, pre-release flag.
 
 Never test what a release or asset operation does by writing placeholder text to a live

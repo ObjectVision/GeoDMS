@@ -174,7 +174,7 @@ If the build cannot be run exactly this way, stop and ask.
 
 | Tier | What | Cost | Proves |
 |---|---|---|---|
-| S | `batch\run_source_checks.bat` | ~40 s, no build | the syntactic checks over the source: lock ceilings (`DMS_ENTERS`), token-registry lifetimes across sinks, ptr discipline, and one argument per placeholder in every format call with a literal format |
+| S | `batch\run_source_checks.bat` | ~40 s, no build | the syntactic checks over the source: lock ceilings (`DMS_ENTERS`), token-registry lifetimes across sinks, ptr discipline, the MCP Registry entry (`python\mcp\server.json`) against the version and the README, and one argument per placeholder in every format call with a literal format |
 | 0 | a headless `GeoDmsRun` probe with `@statistics` or an IntegrityCheck (geodms-debug) | seconds | the one thing you changed, on the data |
 | 1 | `testcases\run_testcases.bat`; on Linux its twin `testcases/run_testcases.sh` | minutes, offline | the typed-function battery, ~600 configs, positives exit 0, `_neg` exit nonzero with the message of their `// EXPECT-FAILURE:` lines, exit 3 and a guard limit always fail |
 | 2 | `batch\TestReleaseUnit.bat` / `TestDebugUnit.bat` (`.m`), `TestCMakeReleaseUnit.bat` / `TestCMakeDebugUnit.bat` (`.c`), `TestGlobioReleaseUnit.bat` / `TestGlobioDebugUnit.bat` (`.g`), `TestLinuxReleaseUnit.sh` / `TestLinuxDebugUnit.sh` (`.l`) | 5 to 15 min | the `tst` unit suite, plus tier 1 and (`.m`, `.g`) the XML and DMS round trips over its configurations (the DMS one also requires the `// EXPECT-DUMP:` fragments of a case in its dump), plus (Release) the shipped-content test |

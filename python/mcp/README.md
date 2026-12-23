@@ -82,7 +82,7 @@ are not written to the `.dms` file.
 The server needs a GeoDMS of the same version, installed by its setup, and a Python for which
 that GeoDMS has its `geodms` module: CPython 3.12, 3.13 or 3.14. Pin the version of that GeoDMS:
 
-    pip install geodms-mcp==20.30.0
+    pip install geodms-mcp==<version>
 
 PyPI has the full releases only. For a pre-release, install the wheel from the assets of its
 GitHub release, `pip install geodms_mcp-<version>-py3-none-any.whl`. pip installs the MCP Python
@@ -112,3 +112,5 @@ Options: `--config-root FOLDER` (required, may be given more than once), `--expo
 of each worker, with its log).
 
 The documentation is on the wiki: https://github.com/ObjectVision/GeoDMS/wiki/GeoDMS-MCP-server
+
+<!-- mcp-name: io.github.ObjectVision/geodms-mcp -->

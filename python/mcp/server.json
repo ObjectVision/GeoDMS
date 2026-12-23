@@ -1,0 +1,46 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.ObjectVision/geodms-mcp",
+  "title": "GeoDMS",
+  "description": "Load, inspect, extend and compute models with a locally installed GeoDMS of the same version",
+  "version": "21.0.0",
+  "websiteUrl": "https://github.com/ObjectVision/GeoDMS/wiki/GeoDMS-MCP-server",
+  "repository": {
+    "url": "https://github.com/ObjectVision/GeoDMS",
+    "source": "github",
+    "id": "538467274",
+    "subfolder": "python/mcp"
+  },
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "geodms-mcp",
+      "version": "21.0.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "named",
+          "name": "--config-root",
+          "description": "Folder with the GeoDMS configurations (.dms) that the server may load, subfolders included",
+          "format": "filepath",
+          "isRequired": true,
+          "isRepeated": true
+        },
+        {
+          "type": "named",
+          "name": "--export-dir",
+          "description": "Folder in which calculated items may be written",
+          "format": "filepath"
+        },
+        {
+          "type": "named",
+          "name": "--geodmsrun",
+          "description": "Path of GeoDmsRun, when it is not on PATH and not in the default installation folder",
+          "format": "filepath"
+        }
+      ]
+    }
+  ]
+}
