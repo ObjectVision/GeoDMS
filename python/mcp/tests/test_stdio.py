@@ -28,6 +28,10 @@ again, also one that fails, and held the held result again, not calculated and w
 an item path that is not one, a name that is not one or a storage outside the export folder is
 refused with a message that says why.
 
+Before that, on Windows, it checks the memory limit of a worker without GeoDMS: a small Python worker takes memory
+page by page until its peak is exactly at the limit, after which a request that needs none is not reported as one
+that reached the limit (#1451).
+
 With --installed the server comes from the installed wheel; otherwise from python/mcp beside this
 script. Exits 0 when every check passes, 1 otherwise.
 """
@@ -59,6 +63,29 @@ container held
 	attribute<float64> after_sort (cell) := sorted * 2.0;
 	parameter<float64> total := sum(after_sort);
 }
+'''
+
+# a worker without GeoDMS: at the request fill it commits memory in ever smaller blocks, down to one page of 4 KB,
+# until even that is refused, so that its peak commit is exactly at the limit, and then frees it
+FILL_WORKER = '''\
+import ctypes, sys
+kernel32 = ctypes.WinDLL('kernel32')
+kernel32.VirtualAlloc.restype = ctypes.c_void_p
+kernel32.VirtualAlloc.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32, ctypes.c_uint32]
+kernel32.VirtualFree.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32]
+blocks = [None] * 100000
+for line in sys.stdin:
+    if line.strip() == 'quit':
+        break
+    n = 0
+    if line.strip() == 'fill':
+        for size in (1 << 20, 1 << 16, 1 << 12):
+            while block := kernel32.VirtualAlloc(None, size, 0x3000, 4):  # MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE
+                blocks[n] = block
+                n += 1
+        for i in range(n):
+            kernel32.VirtualFree(blocks[i], 0, 0x8000)  # MEM_RELEASE
+    print(n, flush=True)
 '''
 
 SUPPLIER_WRITE = '''\
@@ -534,6 +561,29 @@ async def main_checks(args, examples: Path, configs: Path, export: Path, work: P
             check(data.get('result') == 'LIMIT(time)', 'a call over the time limit returns LIMIT(time)', data)
 
 
+def peak_checks(root: Path, installed: bool) -> None:
+    """The memory limit of a worker whose peak commit is exactly at it (#1451), which GeoDMS reaches only now and then."""
+    if not installed:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from geodms_mcp.runner import GuardedProcess
+    script = root / 'fill_worker.py'
+    script.write_text(FILL_WORKER, encoding='utf-8')
+    worker = GuardedProcess([sys.executable, '-I', str(script)], dict(os.environ), str(root), str(root / 'fill_worker.log'), 0.25)
+    try:
+        for request, limit, what in (
+                ('idle', '', 'a request before the memory limit is reached reports no limit'),
+                ('fill', 'commit', 'a request that is refused memory reports the limit commit'),
+                ('idle', '', 'with the peak at the limit, a request that needs no memory reports no limit'),
+                ('idle', '', 'and neither does the next one')):
+            reply = worker.exchange(request, 60)
+            check(reply.line is not None and reply.limit == limit, what, {'line': reply.line, 'limit': reply.limit, 'note': reply.note})
+            if request == 'fill':
+                check(worker.peak_bytes == worker.max_bytes, 'the peak commit of the worker is exactly at the limit',
+                      {'peak': worker.peak_bytes, 'limit': worker.max_bytes})
+    finally:
+        worker.close('quit', 5)
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description='Drives the GeoDMS MCP server over stdio (#1356).')
     p.add_argument('--geodmsrun', required=True)
@@ -554,6 +604,8 @@ def main() -> int:
         (configs / 'time.dms').write_text(TIME, encoding='utf-8')
         (configs / 'held.dms').write_text(HELD, encoding='utf-8')
         (outside / 'elsewhere.dms').write_text('container elsewhere { parameter<int32> x := 1; }\n', encoding='utf-8')
+        if sys.platform == 'win32':
+            peak_checks(root, args.installed)
         asyncio.run(main_checks(args, examples, configs, export, work, outside))
     finally:
         shutil.rmtree(root, ignore_errors=True)

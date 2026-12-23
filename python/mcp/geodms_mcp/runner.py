@@ -175,10 +175,14 @@ if sys.platform == 'win32':
         _ntdll.NtResumeProcess(handle)
         return proc
 
-    def _memory_limit_reached(job, port, max_bytes: int, wait_ms: int, until_exit: bool) -> tuple[bool, int]:
+    def _memory_limit_reached(job, port, max_bytes: int, wait_ms: int, until_exit: bool, seen_peak: int = 0) -> tuple[bool, int]:
         """Whether the job reported that a process ran into its memory limit, and the peak commit of its
-        process. With until_exit the port is read up to ACTIVE_PROCESS_ZERO, which comes last when the
-        process has ended; otherwise only what is queued now."""
+        process. The peak never goes down, so it counts only when it reached the limit since seen_peak, the
+        peak at the previous call; otherwise every later request to a worker whose peak is at the limit
+        would be reported as one that reached it (#1451). Windows sends the message once per process, so a
+        later refusal in the same worker is not reported here; the calculation still fails with the error of
+        GeoDMS. With until_exit the port is read up to ACTIVE_PROCESS_ZERO, which comes last when the process
+        has ended; otherwise only what is queued now."""
         hit = False
         message, key, overlapped = wintypes.DWORD(), ctypes.c_void_p(), ctypes.c_void_p()
         while _kernel32.GetQueuedCompletionStatus(port, ctypes.byref(message), ctypes.byref(key), ctypes.byref(overlapped), wait_ms):
@@ -190,7 +194,7 @@ if sys.platform == 'win32':
         peak = 0
         if _kernel32.QueryInformationJobObject(job, _JobObjectExtendedLimitInformation, ctypes.byref(used), ctypes.sizeof(used), None):
             peak = used.PeakProcessMemoryUsed
-        if max_bytes and peak >= max_bytes:  # delivery of job messages is not guaranteed
+        if max_bytes and peak >= max_bytes and seen_peak < max_bytes:  # delivery of job messages is not guaranteed
             hit = True
         return hit, peak
 
@@ -359,7 +363,7 @@ class GuardedProcess:
         if not self.max_bytes:
             return False
         if sys.platform == 'win32':
-            hit, self.peak_bytes = _memory_limit_reached(self._job, self._port, self.max_bytes, 0, False)
+            hit, self.peak_bytes = _memory_limit_reached(self._job, self._port, self.max_bytes, 0, False, self.peak_bytes)
             return hit
         kb, _ = _peak_resident_kb(self.proc.pid)
         self.peak_bytes = max(self.peak_bytes, kb * 1024)
