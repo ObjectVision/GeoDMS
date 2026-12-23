@@ -70,7 +70,7 @@ congestion = config.const_root().find("/congestion")
 print(congestion.asDataItem().get_values_as_float_list())   # [0.5, 1.0, 0.5, 1.0]
 ```
 
-The setups contain the module as well. The module of a Windows setup should not share a process with another GDAL, such as that of QGIS or rasterio; the package from PyPI can. [Python bindings](https://github.com/ObjectVision/GeoDMS/wiki/Python-bindings) says how Python finds the module of a setup, and describes the whole API.
+The setups contain the module as well, the GLOBIO setup only for CPython 3.9. The module of a Windows setup should not share a process with another GDAL, such as that of QGIS or rasterio; the package from PyPI can. [Python bindings](https://github.com/ObjectVision/GeoDMS/wiki/Python-bindings) says how Python finds the module of a setup, and describes the whole API.
 
 Many projects do not need the module and exchange data files instead. A configuration reads and writes [parquet](https://github.com/ObjectVision/GeoDMS/wiki/Parquet), which pandas, pyarrow and GeoPandas read and write as well. Python can then run GeoDmsRun as a separate process and read its results, or the model can start a Python script itself through [exec_ec](https://github.com/ObjectVision/GeoDMS/wiki/Exec_ec) and read its output back. [GeoDMS through Python](https://github.com/ObjectVision/GeoDMS/wiki/GeoDMS-through-Python) compares these two routes with the module.
 
