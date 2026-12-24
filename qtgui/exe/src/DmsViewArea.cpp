@@ -1464,7 +1464,11 @@ void QDmsViewArea::VH_ShowPopupMenu(GPoint clientPoint, const MenuData& menuData
         }
     }
 
-    QPoint screenPoint = mapToGlobal(QPoint(clientPoint.x, clientPoint.y));
+    // clientPoint counts device pixels from the corner of the contents, where the DataView is; the menu opens at a point of the
+    // widget, which includes its frame and title bar and counts device-independent pixels (QT-A07).
+    QPoint pixelPoint = contentsRectInPixelUnits().topLeft() + QPoint(clientPoint.x, clientPoint.y);
+    qreal dpr = devicePixelRatioF();
+    QPoint screenPoint = mapToGlobal(QPoint(qRound(pixelPoint.x() / dpr), qRound(pixelPoint.y() / dpr)));
     QAction* selected = rootMenu.exec(screenPoint);
     if (selected)
     {
