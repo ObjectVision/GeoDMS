@@ -32,7 +32,7 @@
 #define __RTC_VERSIONNUMBERS_H
 
 #define DMS_VERSION_MAJOR 21
-#define DMS_VERSION_MINOR 0
+#define DMS_VERSION_MINOR 1
 #define DMS_VERSION_PATCH 0
 
 // The major version from which the deprecations that depend on the version number are errors

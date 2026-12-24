@@ -3,7 +3,7 @@
   "name": "io.github.ObjectVision/geodms-mcp",
   "title": "GeoDMS",
   "description": "Load, inspect, extend and compute models with a locally installed GeoDMS of the same version",
-  "version": "21.0.0",
+  "version": "21.1.0",
   "websiteUrl": "https://github.com/ObjectVision/GeoDMS/wiki/GeoDMS-MCP-server",
   "repository": {
     "url": "https://github.com/ObjectVision/GeoDMS",
@@ -15,7 +15,7 @@
     {
       "registryType": "pypi",
       "identifier": "geodms-mcp",
-      "version": "21.0.0",
+      "version": "21.1.0",
       "transport": {
         "type": "stdio"
       },
