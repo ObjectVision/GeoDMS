@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<osm version="0.6" generator="hand-made">
+ <node id="101" lat="52.0" lon="4.0" version="1"><tag k="name" v="n1"/></node>
+ <node id="102" lat="52.1" lon="4.1" version="1"><tag k="name" v="n2"/></node>
+ <node id="103" lat="52.2" lon="4.2" version="1"><tag k="name" v="n3"/></node>
+ <node id="104" lat="52.3" lon="4.3" version="1"><tag k="name" v="n4"/></node>
+ <node id="105" lat="52.4" lon="4.4" version="1"><tag k="name" v="n5"/></node>
+</osm>

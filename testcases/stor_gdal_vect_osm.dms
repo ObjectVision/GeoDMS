@@ -1,0 +1,37 @@
+// STG-A26: gdal.vect reads the result of an SqlString on an OSM file. The layers of such a file yield their features
+// through the cursor of the dataset, and the reader looked there for the features of the result as well, which is not one
+// of those layers: every value came out null. The other two checks read the points in tiles, the last tile first.
+// Expected: exit 0 on /checks.
+container stor_gdal_vect_osm
+{
+	unit<uint8> Tiles: nrofrows = 3
+	{
+		attribute<uint32> LB : [0, 2, 3];
+		attribute<uint32> UB : [2, 3, 5];
+	}
+	unit<uint32> points := TiledUnit(Tiles/LB, Tiles/UB)
+	,	StorageName     = "%currDir%/read_osm_nodes.osm"
+	,	StorageType     = "gdal.vect"
+	,	StorageReadOnly = "True"
+	{
+		attribute<string> name;
+	}
+	unit<uint32> viaSql
+	:	StorageName     = "%currDir%/read_osm_nodes.osm"
+	,	StorageType     = "gdal.vect"
+	,	StorageReadOnly = "True"
+	,	SqlString       = "SELECT name FROM points WHERE name >= 'n3'"
+	{
+		attribute<string> name;
+	}
+
+	// the last tile is read first
+	parameter<string> last := points/name[value(4, points)];
+
+	container checks
+	{
+		parameter<bool> seek  := last == 'n5',                                 IntegrityCheck = "seek == true";
+		parameter<bool> tiled := asList(points/name, ',') == 'n1,n2,n3,n4,n5', IntegrityCheck = "tiled == true";
+		parameter<bool> sql   := asList(viaSql/name, ',') == 'n3,n4,n5',       IntegrityCheck = "sql == true";
+	}
+}

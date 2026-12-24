@@ -760,6 +760,19 @@ void AddMultiLineStringZM(typename DataArray<SeqType>::reference dataElemRef, OG
 	}
 }
 
+// The layers of a random-layer-read dataset (OSM, GMLAS and NGW) yield their features through the cursor of the dataset.
+// The result of an SqlString is not one of its layers, so that cursor never yields a feature of it: it is read as the
+// layer of any other dataset (STG-A26).
+bool IsReadInterleaved(OGRLayer* layer, GDALDataset* hDS)
+{
+	if (!hDS->TestCapability(ODsCRandomLayerRead))
+		return false;
+	for (int i = 0, n = hDS->GetLayerCount(); i != n; ++i)
+		if (hDS->GetLayer(i) == layer)
+			return true;
+	return false;
+}
+
 OGRFeature* GetNextFeatureInterleaved(OGRLayer* layer, ObserverPtr<GDALDataset> hDS)
 {
 	OGRFeature* nextFeature;
@@ -798,7 +811,7 @@ void ReadPointData(typename sequence_traits<PointType>::seq_t data, OGRLayer* la
 		[firstIndex, &i]() -> SharedStr { return mySSPrintF("Reading Point Feature {}", i + firstIndex); }
 	);
 
-	bool interleaved = hDS->TestCapability(ODsCRandomLayerRead); // once per read, not per feature (STG-A30)
+	bool interleaved = IsReadInterleaved(layer, hDS); // once per read, not per feature (STG-A30)
 	for (; i!=size; ++i)
 	{
 		typename DataArray<PointType>::reference dataElemRef = data[i];
@@ -832,7 +845,7 @@ void ReadPointZM(typename sequence_traits<T>::seq_t data, OGRLayer* layer, SizeT
 		[firstIndex, &i, isZ]() -> SharedStr { return mySSPrintF("Reading {} coordinate of Point Feature {}", isZ ? "Z" : "M", i + firstIndex); }
 	);
 
-	bool interleaved = hDS->TestCapability(ODsCRandomLayerRead); // once per read, not per feature (STG-A30)
+	bool interleaved = IsReadInterleaved(layer, hDS); // once per read, not per feature (STG-A30)
 	for (; i != size; ++i)
 	{
 		typename DataArray<T>::reference dataElemRef = data[i];
@@ -878,7 +891,7 @@ void ReadPolyData(typename sequence_traits<PolygonType>::seq_t dataArray, OGRLay
 		[firstIndex, &i]() -> SharedStr { return mySSPrintF("reading Points of Feature {}", i + firstIndex); }
 	);
 
-	bool interleaved = m_hDS->TestCapability(ODsCRandomLayerRead); // once per read, not per feature (STG-A30)
+	bool interleaved = IsReadInterleaved(layer, m_hDS); // once per read, not per feature (STG-A30)
 	for (; i!=size; ++i)
 	{
 		typename DataArray<PolygonType>::reference dataElemRef = data[i];
@@ -1002,7 +1015,7 @@ void ReadMultiPointData(typename sequence_traits<PolygonType>::seq_t dataArray, 
 		[firstIndex, &i]() -> SharedStr { return mySSPrintF("reading Points of Feature {}", i + firstIndex); }
 	);
 
-	bool interleaved = m_hDS->TestCapability(ODsCRandomLayerRead); // once per read, not per feature (STG-A30)
+	bool interleaved = IsReadInterleaved(layer, m_hDS); // once per read, not per feature (STG-A30)
 	for (; i != size; ++i)
 	{
 		typename DataArray<PolygonType>::reference dataElemRef = data[i];
@@ -1054,7 +1067,7 @@ void ReadPolyZM(typename sequence_traits<SeqType>::seq_t dataArray, OGRLayer* la
 		[firstIndex, &i, isZ]() -> SharedStr { return mySSPrintF("reading {} coordinates of Feature {}", isZ ? "Z": "M", i + firstIndex); }
 	);
 
-	bool interleaved = m_hDS->TestCapability(ODsCRandomLayerRead); // once per read, not per feature (STG-A30)
+	bool interleaved = IsReadInterleaved(layer, m_hDS); // once per read, not per feature (STG-A30)
 	for (; i != size; ++i)
 	{
 		typename DataArray<SeqType>::reference dataElemRef = data[i];
@@ -1179,7 +1192,7 @@ void ReadLinestringData(typename sequence_traits<PolygonType>::seq_t dataArray, 
 		[firstIndex, &i]() -> SharedStr { return mySSPrintF("reading Points of Feature {}", i + firstIndex); }
 	);
 
-	bool interleaved = m_hDS->TestCapability(ODsCRandomLayerRead); // once per read, not per feature (STG-A30)
+	bool interleaved = IsReadInterleaved(layer, m_hDS); // once per read, not per feature (STG-A30)
 	for (; i != size; ++i)
 	{
 		typename DataArray<PolygonType>::reference dataElemRef = data[i];
@@ -1296,7 +1309,7 @@ void ReadLinestringZM(typename sequence_traits<SeqType>::seq_t dataArray, OGRLay
 		[firstIndex, &i, isZ]() -> SharedStr { return mySSPrintF("reading {} coordinates of Feature {}", isZ ? "Z": "M", i + firstIndex); }
 	);
 
-	bool interleaved = m_hDS->TestCapability(ODsCRandomLayerRead); // once per read, not per feature (STG-A30)
+	bool interleaved = IsReadInterleaved(layer, m_hDS); // once per read, not per feature (STG-A30)
 	for (; i != size; ++i)
 	{
 		typename DataArray<SeqType>::reference dataElemRef = data[i];
@@ -1412,7 +1425,7 @@ void ReadStringData(sequence_traits<SharedStr>::seq_t dataArray, OGRLayer* layer
 		[firstIndex, &i]() -> SharedStr { return mySSPrintF("Reading String Element {}", i + firstIndex); }
 	);
 
-	bool interleaved = hDS->TestCapability(ODsCRandomLayerRead); // once per read, not per feature (STG-A30)
+	bool interleaved = IsReadInterleaved(layer, hDS); // once per read, not per feature (STG-A30)
 	for (i=0; i!=size; ++i)
 	{
 		DataArray<SharedStr>::reference dataElemRef = data[i];
@@ -1630,7 +1643,7 @@ void ReadStrAttrData(OGRLayer* layer, SizeT currFieldIndex, sequence_traits<Shar
 		[firstIndex, &i]() -> SharedStr { return mySSPrintF("Reading String Field {}", i + firstIndex); }
 	);
 
-	bool interleaved = hDS->TestCapability(ODsCRandomLayerRead); // once per read, not per feature (STG-A30)
+	bool interleaved = IsReadInterleaved(layer, hDS); // once per read, not per feature (STG-A30)
 	for (; i!=size; ++i)
 	{
 		if (!(i & 0x0fff)) // every 4096 rows; 0xf000 checked 4096 rows in a row of every 65536 (STG-A30)
@@ -1701,7 +1714,7 @@ void ReadInt32AttrData(OGRLayer* layer, SizeT currFieldIndex, typename sequence_
 		[firstIndex, &i]() -> SharedStr { return mySSPrintF("Reading Int32 Field {}", i + firstIndex); }
 	);
 
-	if (hDS->TestCapability(ODsCRandomLayerRead))
+	if (IsReadInterleaved(layer, hDS))
 		for (; i != size; ++i)
 		{
 			typename DataArray<T>::reference dataElemRef = data[i];
@@ -1747,7 +1760,7 @@ void ReadInt64AttrData(OGRLayer* layer, SizeT currFieldIndex, typename sequence_
 		[firstIndex, &i]() -> SharedStr { return mySSPrintF("Reading Int64 Field {}", i + firstIndex); }
 	);
 
-	if (hDS->TestCapability(ODsCRandomLayerRead)) {
+	if (IsReadInterleaved(layer, hDS)) {
 		for (; i != size; ++i)
 		{
 			typename DataArray<T>::reference dataElemRef = data[i];
@@ -1793,7 +1806,7 @@ void ReadDoubleAttrData(OGRLayer* layer, SizeT currFieldIndex, typename sequence
 		[firstIndex, &i]() -> SharedStr { return mySSPrintF("Reading Float64 Field {}", i + firstIndex); }
 	);
 
-	if (hDS->TestCapability(ODsCRandomLayerRead)) {
+	if (IsReadInterleaved(layer, hDS)) {
 		for (; i != size; ++i)
 		{
 			typename DataArray<T>::reference dataElemRef = data[i];
@@ -2096,9 +2109,9 @@ void GdalVectSM::ReadDataItemsAtOnce(std::vector<ReadTarget>& targets)
 	auto trd = columns.front().m_Lock->get_ptr()->GetTiledRangeData();
 	MG_CHECK(trd);
 	GDALDataset* hDS = m_hDS;
-	bool interleaved = hDS->TestCapability(ODsCRandomLayerRead);
+	bool interleaved = IsReadInterleaved(layer, hDS);
 	// A pass starts at the first feature. GetNextFeatureInterleaved advances the dataset-level cursor
-	// of a random-layer-read dataset (geopackage), which the layer's ResetReading leaves where it is;
+	// of a random-layer-read dataset (OSM), which the layer's ResetReading leaves where it is;
 	// the geometry pass that follows this one under the same handle starts from that cursor.
 	layer->ResetReading();
 	if (interleaved)
@@ -2254,15 +2267,29 @@ void GdalVectSM::SetCurrFeatureIndex(SizeT firstFeatureIndex) const
 	assert(layer);
 
 	GDAL_ErrorFrame gdal_error_frame;
+	GDALDataset* hDS = m_hDS;
+	bool interleaved = IsReadInterleaved(layer, hDS);
+	if (firstFeatureIndex < m_CurrFeatureIndex)
+	{
+		// The index follows the cursor: left at its higher value, it made every later tile seek again, and a skip
+		// forward from it end at the wrong feature (STG-A26).
+		if (interleaved) // SetNextByIndex leaves the cursor of the dataset where it is
+		{
+			layer->ResetReading();
+			hDS->ResetReading();
+			m_CurrFeatureIndex = 0;
+		}
+		else
+		{
+			layer->SetNextByIndex(firstFeatureIndex);
+			m_CurrFeatureIndex = firstFeatureIndex;
+		}
+	}
 	while (m_CurrFeatureIndex < firstFeatureIndex)
 	{
-		gdalVectImpl::FeaturePtr feat = layer->GetNextFeature();
+		gdalVectImpl::FeaturePtr feat = interleaved ? GetNextFeatureInterleaved(layer, hDS) : layer->GetNextFeature();
 		++m_CurrFeatureIndex;
 	}
-	if (firstFeatureIndex == m_CurrFeatureIndex)
-		return;
-
-	layer->SetNextByIndex(firstFeatureIndex);
 }
 
 bool GdalVectSM::ReadLayerData(const GdalVectlMetaInfo* br, AbstrDataObject* ado, tile_id t)
@@ -2632,7 +2659,7 @@ SizeT ReadUnitRange(OGRLayer* layer, GDALDataset* m_hDS)
 
 	SizeT count = layer->GetFeatureCount();
 
-	const bool bRandomLayerReading = CPL_TO_BOOL(m_hDS->TestCapability(ODsCRandomLayerRead));
+	const bool bRandomLayerReading = IsReadInterleaved(layer, m_hDS);
 
 	if (count == SizeT(-1)) // the driver refused to count, even when forced
 	{
