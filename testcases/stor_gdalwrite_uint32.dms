@@ -1,0 +1,27 @@
+// STG-A29: gdalwrite.vect writes a uint32 attribute with values from 2^31 on. It wrote a uint32 as a signed integer of
+// 32 bits, so such a value, a hash or an OSM id, stopped the export. Null stays null.
+//
+// REMOVE-FIRST: stor_gdalwrite_uint32.gpkg
+// Expected: exit 0 on /checks.
+container stor_gdalwrite_uint32
+{
+	parameter<string> file := '%LocalDataDir%/GeoDmsTestcases/stor_gdalwrite_uint32.gpkg';
+	unit<uint32> Dom: nrofrows = 5
+	{
+		attribute<uint32> v : [0, 7, 2147483648, 4294967294, null];
+	}
+	container Export: StorageName = "=file", StorageType = "gdalwrite.vect"
+	{
+		attribute<uint32> v (Dom) := Dom/v;
+	}
+	unit<uint32> Read := Dom, StorageName = "=file", StorageType = "gdal.vect", StorageReadOnly = "True", SyncMode = "None", ExplicitSuppliers = "Export/v"
+	{
+		attribute<uint32> v;
+	}
+
+	container checks
+	{
+		parameter<bool> defined := sum(uint32(Read/v == Dom/v)) == 4, IntegrityCheck = "defined == true";
+		parameter<bool> isNull  := IsNull(Read/v[4]),                 IntegrityCheck = "isNull == true";
+	}
+}

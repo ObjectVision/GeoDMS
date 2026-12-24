@@ -1801,9 +1801,9 @@ void ReadInt64AttrData(OGRLayer* layer, SizeT currFieldIndex, typename sequence_
 				continue;
 			}
 
-			auto field_as_int = feat->GetFieldAsInteger(currFieldIndex);
+			auto field_as_int = feat->GetFieldAsInteger64(currFieldIndex);
 			if (GDALFieldHasGenuineIntegerValue(feat, currFieldIndex, field_as_int))
-				dataElemRef = feat->GetFieldAsInteger64(currFieldIndex);
+				dataElemRef = field_as_int;
 			else
 				Assign(dataElemRef, Undefined());
 		}
@@ -2581,7 +2581,7 @@ void SetField(OGRFeature* feature, int i, UInt16 b)
 void SetField(OGRFeature* feature, int i, UInt32 b)
 {
 	if (IsDefined(b))
-		feature->SetField(i, ThrowingConvert<Int32>(b));
+		feature->SetField(i, static_cast<GIntBig>(b));
 }
 
 void SetField(OGRFeature* feature, int i, UInt64 b)
@@ -2712,7 +2712,7 @@ OGRFieldType DmsType2OGRFieldType(ValueClassID id)
 	case ValueClassID::VT_Int16:
 		return OFTInteger;
 	case ValueClassID::VT_UInt32:
-		return OFTInteger;
+		return OFTInteger64; // OGR has no unsigned type, and an Integer holds no value from 2^31 on (STG-A29)
 	case ValueClassID::VT_Int64:
 		return OFTInteger64;
 	case ValueClassID::VT_UInt64:
