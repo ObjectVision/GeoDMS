@@ -1,0 +1,21 @@
+// CLC-A27: asList with a relation refuses a separator that is an attribute with more than one value, with a message
+// that names the argument; it failed on an internal check.
+// EXPECT-FAILURE: the separator (2nd argument) must have one value, not 2
+container oper_aslist_part_separators_neg
+{
+	unit<uint8> Part: nrofrows = 2;
+	unit<uint32> Dom: nrofrows = 3
+	{
+		attribute<string> s : ['a', 'b', 'c'];
+		attribute<Part>   p : [0, 0, 1];
+	}
+	unit<uint32> Seps: nrofrows = 2
+	{
+		attribute<string> sep : [',', ';'];
+	}
+	attribute<string> list (Part) := asList(Dom/s, Seps/sep, Dom/p);
+	container checks
+	{
+		parameter<bool> c := list[0b] == 'a,b', IntegrityCheck = "c == true";
+	}
+}

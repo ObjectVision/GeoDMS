@@ -1,0 +1,15 @@
+// CLC-A27: expand refuses an attribute with more than one string, since its result is a parameter; it expanded the
+// first one and left out the rest.
+// EXPECT-FAILURE: the string to expand (2nd argument) must have one value, not 2
+container oper_expand_strings_neg
+{
+	unit<uint32> Dom: nrofrows = 2
+	{
+		attribute<string> s : ['a', 'b'];
+	}
+	parameter<string> expanded := expand(., Dom/s);
+	container checks
+	{
+		parameter<bool> c := expanded == 'a', IntegrityCheck = "c == true";
+	}
+}

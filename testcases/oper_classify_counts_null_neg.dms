@@ -1,0 +1,18 @@
+// CLC-A27: a classify function that takes a value-count table refuses one with a null value, which
+// made the class breaks null.
+// EXPECT-FAILURE: the values (1st argument) must be defined and in ascending order, as in the result of weeded_counts; element 3 is not
+container oper_classify_counts_null_neg
+{
+	unit<uint32> Pairs: nrofrows = 4
+	{
+		attribute<float32> Values : [1, 3, 5, null];
+		attribute<uint64>  count  : [1, 1, 1, 1];
+	}
+	unit<uint8> Class: nrofrows = 2;
+	attribute<float32> breaks (Class) := ClassifyEqualInterval(Pairs/Values, Pairs/count, Class);
+
+	container checks
+	{
+		parameter<bool> c := breaks[0b] < breaks[1b], IntegrityCheck = "c == true";
+	}
+}

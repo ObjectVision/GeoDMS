@@ -1,0 +1,17 @@
+// CLC-A27: asList refuses a separator that is an attribute with more than one value; it used the first one.
+// EXPECT-FAILURE: the separator (2nd argument) must have one value, not 2
+container oper_aslist_separators_neg
+{
+	unit<uint32> Dom: nrofrows = 3
+	{
+		attribute<string> s : ['a', 'b', 'c'];
+	}
+	unit<uint32> Seps: nrofrows = 2
+	{
+		attribute<string> sep : [',', ';'];
+	}
+	container checks
+	{
+		parameter<bool> c := asList(Dom/s, Seps/sep) == 'a,b,c', IntegrityCheck = "c == true";
+	}
+}

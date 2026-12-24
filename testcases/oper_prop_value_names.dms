@@ -1,0 +1,19 @@
+// CLC-A27: PropValue with an attribute of property names gives the value of each of them. It wrote every value in the
+// first element, and gave up its lock on the result after the first.
+// Expected: exit 0 on /checks.
+container oper_prop_value_names
+{
+	unit<uint32> Dom: nrofrows = 3, label = "the label", descr = "the description";
+	unit<uint32> Props: nrofrows = 4
+	{
+		attribute<string> name  : ['name', 'label', 'descr', 'label'];
+		attribute<string> value := PropValue(Dom, name);
+	}
+	parameter<string> one := PropValue(Dom, 'label');
+
+	container checks
+	{
+		parameter<bool> cAll := asList(Props/value, ';') == 'Dom;the label;the description;the label', IntegrityCheck = "cAll == true";
+		parameter<bool> cOne := one == 'the label', IntegrityCheck = "cOne == true";
+	}
+}

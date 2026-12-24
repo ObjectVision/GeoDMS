@@ -124,6 +124,27 @@ struct ItemSetProvider : AbstrItemSetProvider
 	}
 };
 
+// The value of a property of item or, when item has none, of the nearest of its source items that has one.
+static SharedStr GetPropValueOfItem(const TreeItem* item, TokenID propName)
+{
+	const Class* cls = item->GetDynamicClass();
+	assert(cls);
+	const AbstrPropDef* propDef = cls->FindPropDef(propName);
+	if (!propDef)
+		return mySSPrintF("{}::{} unknown", item->GetCurrentObjClass()->GetNameID(), propName);
+
+	// TODO: scan the string contents in FuncDC::VisitSuppliers, possibly with a dedicated Eval function
+	while (true)
+	{
+		SharedStr value = propDef->GetValueAsSharedStr(item);
+		if (!value.empty())
+			return value;
+		item = item->GetSourceItem();
+		if (!item)
+			return value;
+	}
+}
+
 //	DECL + DEF
 
 struct PropValueOperator : public BinaryOperator
@@ -176,77 +197,37 @@ struct PropValueOperator : public BinaryOperator
 		if (!mustCalc) 
 			return true;
 
-		if (m_ItemSetProvider)
+		if (!m_ItemSetProvider) // one attribute, with a value for each property
 		{
-			AsUnit(resultHolder.GetNew())->SetCount(m_ItemSetProvider->CountItems(arg1));
+			DataWriteLock resLock(AsDataItem(resultHolder.GetNew()));
+			auto resData = mutable_array_cast<SharedStr>(resLock)->GetDataWrite(no_tile, dms_rw_mode::write_only_mustzero);
+			assert(resData.size() == argDomain->GetCount());
+
+			for (SizeT p=0, pe = argDomain->GetCount(); p!=pe; ++p)
+				Assign(resData[p], GetPropValueOfItem(arg1, TokenID(GetCurrValue<SharedStr>(arg2A, p))));
+			resLock.Commit();
+			return true;
 		}
 
-		SizeT ri = 0;
+		AsUnit(resultHolder.GetNew())->SetCount(m_ItemSetProvider->CountItems(arg1));
 
-		DataWriteLock resLock;  AbstrDataItem* lockedRes = nullptr;
-		
-		for (SizeT p=0, pe = argDomain->GetCount(); p!=pe; ++p) // for all properties
+		for (SizeT p=0, pe = argDomain->GetCount(); p!=pe; ++p) // an attribute for each property, with a value for each item
 		{
 			TokenID propName = TokenID(GetCurrValue<SharedStr>(arg2A, p));
 
-			AbstrDataItem* res = AsDataItem(
-				m_ItemSetProvider 
-				?	resultHolder.GetNew()->GetSubTreeItemByID(propName)
-				:	resultHolder.GetNew()
-			);
-
-			if (res != lockedRes)
-			{
-				resLock = DataWriteLock(res);
-				lockedRes = res;
-			}
+			DataWriteLock resLock(AsDataItem(resultHolder.GetNew()->GetSubTreeItemByID(propName)));
 			ResultType* result = debug_valcast<ResultType*>(resLock.GetRefObjOrThrow()); // res from a name lookup can miss -> empty lock; fail here
 			assert(result);
 
 			auto resData = result->GetDataWrite(no_tile, dms_rw_mode::write_only_mustzero);
 
-			const TreeItem* item = arg1;
-			std::unique_ptr<AbstrItemSet> itemSet;
-			if (m_ItemSetProvider)
+			std::unique_ptr<AbstrItemSet> itemSet(m_ItemSetProvider->CreateItemSet(arg1));
+			SizeT ri = 0;
+			for (const TreeItem* item = **itemSet; item; item = **itemSet)
 			{
-				itemSet.reset(m_ItemSetProvider->CreateItemSet(arg1));
-				item = **itemSet;
-				ri = 0;
-			}
-			while (item)
-			{
-				const Class* cls = item->GetDynamicClass();
-				dms_assert(cls);
-				const AbstrPropDef* propDef = cls->FindPropDef(propName);
-
-				SharedStr value;
-				if (!propDef)
-					value = mySSPrintF("{}::{} unknown"
-					,	item->GetCurrentObjClass()->GetNameID()
-					,	propName
-					);
-				else while (true)
-				{
-					value = propDef->GetValueAsSharedStr(item);
-					if (!value.empty())
-						break;
-					const TreeItem* source = item->GetSourceItem();
-					if (!source)
-						break;
-					item = source;
-				}
-	//		TODO: scan the string contents in FuncDC::VisitSuppliers, possibly with a dedicated Eval function
-	//			value = AbstrCalculator::EvaluatePossibleStringExpr(arg1, value.c_str());
-
-				dms_assert(ri < resData.size());
-
-				Assign(resData[ri], value);
-
-				if (!itemSet)
-					break;
+				assert(ri < resData.size());
+				Assign(resData[ri++], GetPropValueOfItem(item, propName));
 				++*itemSet;
-				item = **itemSet;
-				++ri;
 			}
 			resLock.Commit();
 		}

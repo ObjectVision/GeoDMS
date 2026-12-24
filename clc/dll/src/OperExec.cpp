@@ -254,24 +254,25 @@ public:
 
 			auto argData = const_array_cast<SharedStr>(args[1])->GetDataRead();
 
+			// the result is a parameter: the rest of an attribute was dropped, and an empty one was read past its end (CLC-A27)
+			if (argData.size() != 1)
+				throwErrorF(GetGroup()->GetNameStr(), "the string to expand (2nd argument) must have one value, not {}", argData.size());
+
 			AbstrDataItem* res = AsDataItem(resultHolder.GetNew());
 			DataWriteLock resLock(res);
 			auto resData = mutable_array_cast<SharedStr>(resLock)->GetDataWrite(no_tile, dms_rw_mode::write_only_mustzero);
+			assert(resData.size() == 1);
 
-			auto n = resData.size();
-			assert(n == argData.size());
-
-			for (decltype(n) i=0; i!=n; ++i)
-				Assign(
-					resData[i]
-				,	AbstrStorageManager::Expand(
-						args[0]
-					,	SharedStr(CharPtrRange(
-							begin_ptr(argData[i])
-						,	end_ptr(argData[i])
-						))
-					)
-				);
+			Assign(
+				resData[0]
+			,	AbstrStorageManager::Expand(
+					args[0]
+				,	SharedStr(CharPtrRange(
+						begin_ptr(argData[0])
+					,	end_ptr(argData[0])
+					))
+				)
+			);
 
 			resLock.Commit();
 		}

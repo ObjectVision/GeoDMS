@@ -235,8 +235,16 @@ struct ClassifyCountsOperator : TernaryOperator
 
 			ValueCountPairContainer vcpc;
 			vcpc.reserve(n MG_DEBUG_ALLOCATOR_SRC("ClassifyCountsOperator"));
+			// The class break functions take the first and last value as minimum and maximum and divide by the counts,
+			// so a table without the shape of a weeded_counts result gave wrong class breaks without a message (CLC-A27).
 			for (SizeT i = 0; i != n; ++i)
+			{
+				if (!IsDefined(values[i]) || (i && values[i] < values[i - 1]))
+					throwErrorF(GetGroup()->GetNameStr(), "the values (1st argument) must be defined and in ascending order, as in the result of weeded_counts; element {} is not", i);
+				if (!IsDefined(countData[i]) || !countData[i])
+					throwErrorF(GetGroup()->GetNameStr(), "the counts (2nd argument) must be defined and positive, as in the result of weeded_counts; element {} is not", i);
 				vcpc.emplace_back(MG_DEBUG_ALLOCATOR_FIRST("ClassifyCountsOperator") values[i], countData[i]);
+			}
 
 			m_ClassBreakFunc(res, vcpc, valuesA->GetCurrRefObj()->GetAbstrValuesRangeData().get());
 		}

@@ -92,6 +92,13 @@ struct OperAccTotUniStr : OperAccTotUni<TAcc1Func>
 
 CommonOperGroup cogAsList("asList");
 
+// the first value of a separator attribute was taken without a message, and an empty one was read past its end (CLC-A27)
+static void CheckOneSeparator(SizeT nrSeparators)
+{
+	if (nrSeparators != 1)
+		throwErrorF("asList", "the separator (2nd argument) must have one value, not {}", nrSeparators);
+}
+
 class OperAsListTot : public BinaryOperator
 {
 	typedef aslist_total         TAcc2Func;
@@ -126,15 +133,16 @@ public:
 			const Arg1Type* arg1 = const_array_cast<SharedStr>(arg1A);
 			const Arg2Type* arg2 = const_array_cast<SharedStr>(arg2A);
 
+			auto arg2Data = arg2->GetDataRead();
+			CheckOneSeparator(arg2Data.size());
+
 			AbstrDataItem* res = AsDataItem(resultHolder.GetNew());
 			DataWriteLock resLock(res, dms_rw_mode::write_only_mustzero);
 
 			ResultType* result = mutable_array_cast<SharedStr>(resLock);
 			assert(result);
 
-			auto arg2Data = arg2->GetDataRead();
 			auto resData  = result->GetDataWrite(no_tile, dms_rw_mode::write_only_mustzero);
-			assert(arg2Data.size() == 1);
 			assert(resData .size() == 1);
 
 			Arg2Type::const_reference arg2Value = arg2Data[0];
@@ -248,7 +256,7 @@ public:
 
 		auto arg2Data = const_array_cast<SharedStr>(arg2A)->GetDataRead(); // no tiles, data locked by base class.
 
-		MG_CHECK(arg2Data.size() == 1);
+		CheckOneSeparator(arg2Data.size());
 
 		CalcOperAccPartUniSer< aslist_partial>(res, arg1A, arg3A, aslist_partial(arg2Data[0]));
 	}
