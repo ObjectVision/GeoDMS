@@ -498,17 +498,29 @@ void AddLineStringZM(typename DataArray<SeqType>::reference dataElemRef, OGRLine
 		AddLinePointZM<SeqType>(dataElemRef, lineString, p, isZ);
 }
 
+// Closes a ring that a file gives without its last point, as the shp reader does, and returns its number of points:
+// 0 for a ring that is absent or empty, which then adds nothing. An open ring failed the whole read (STG-A27).
+SizeT CloseRing(OGRLinearRing* ring)
+{
+	if (!ring || !ring->getNumPoints())
+		return 0;
+
+	// compared here, since closeRings also adds a point when only the z of the two ends differs
+	auto last = ring->getNumPoints() - 1;
+	if (ring->getX(0) != ring->getX(last) || ring->getY(0) != ring->getY(last))
+		ring->closeRings();
+	return ring->getNumPoints();
+}
+
 template <typename PolygonType>
 void AddLinearRing(typename DataArray<PolygonType>::reference dataElemRef, OGRLinearRing* ring, bool isExterior)
 {
-	if (!ring)
+	SizeT numPoints = CloseRing(ring);
+	if (!numPoints)
 		return;
 
 	if (!(ring->isClockwise()))
 		isExterior = !isExterior;
-	SizeT numPoints = ring->getNumPoints();
-	MG_CHECK(ring->getX(0) == ring->getX(numPoints-1));
-	MG_CHECK(ring->getY(0) == ring->getY(numPoints-1));
 	for (SizeT p = 0; p != numPoints; ++p)
 		AddLinePoint<PolygonType>(dataElemRef, ring, isExterior ? p : (numPoints - p - 1));
 }
@@ -516,14 +528,12 @@ void AddLinearRing(typename DataArray<PolygonType>::reference dataElemRef, OGRLi
 template <typename SeqType>
 void AddLinearRingZM(typename DataArray<SeqType>::reference dataElemRef, OGRLinearRing* ring, bool isExterior, bool isZ)
 {
-	if (!ring)
+	SizeT numPoints = CloseRing(ring);
+	if (!numPoints)
 		return;
 
 	if (!(ring->isClockwise()))
 		isExterior = !isExterior;
-	SizeT numPoints = ring->getNumPoints();
-	MG_CHECK(ring->getX(0) == ring->getX(numPoints - 1));
-	MG_CHECK(ring->getY(0) == ring->getY(numPoints - 1));
 	for (SizeT p = 0; p != numPoints; ++p)
 		AddLinePointZM<SeqType>(dataElemRef, ring, isExterior ? p : (numPoints - p - 1), isZ);
 }
@@ -565,13 +575,15 @@ void AddLinearRingZM(typename DataArray<SeqType>::reference dataElemRef, OGRLine
 template <typename PolygonType>
 void AddLineBegin(typename DataArray<PolygonType>::reference dataElemRef, OGRLineString* lineString)
 {
-	AddLinePoint<PolygonType>(dataElemRef, lineString, 0);
+	if (lineString && lineString->getNumPoints()) // an empty ring added nothing to come back to
+		AddLinePoint<PolygonType>(dataElemRef, lineString, 0);
 }
 
 template <typename SeqType>
 void AddLineBeginZM(typename DataArray<SeqType>::reference dataElemRef, OGRLineString* lineString, bool isZ)
 {
-	AddLinePointZM<SeqType>(dataElemRef, lineString, 0, isZ);
+	if (lineString && lineString->getNumPoints())
+		AddLinePointZM<SeqType>(dataElemRef, lineString, 0, isZ);
 }
 
 template <typename PolygonType>

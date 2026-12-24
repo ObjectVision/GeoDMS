@@ -1,0 +1,28 @@
+// STG-A27: gdal.vect reads a polygon with a ring that is not closed or that is empty. A ring without its last point
+// failed the whole read on an internal check, and an empty ring was read out of bounds. An open ring is closed, as the
+// shp reader does, and an empty one adds nothing.
+// The four polygons are a closed square of 4 by 4, the same square without its last point, that open square with an open
+// hole of 1 by 1, and a square with an empty hole.
+// Expected: exit 0 on /checks.
+container stor_gdal_vect_open_rings
+{
+	unit<dpoint> rdc;
+	unit<uint32> feats
+	:	StorageName     = "%currDir%/read_open_rings.geojson"
+	,	StorageType     = "gdal.vect"
+	,	StorageReadOnly = "True"
+	{
+		attribute<string> name;
+		attribute<rdc>    geometry (polygon);
+	}
+	attribute<float64> area (feats) := area(feats/geometry, float64);
+
+	container checks
+	{
+		parameter<bool> names  := asList(feats/name, ',') == 'closed,open,openhole,emptyhole', IntegrityCheck = "names == true";
+		parameter<bool> closed := abs(area[0]) == 16.0,      IntegrityCheck = "closed == true";
+		parameter<bool> open   := area[1] == area[0],        IntegrityCheck = "open == true";
+		parameter<bool> hole   := abs(area[2]) == 15.0,      IntegrityCheck = "hole == true";
+		parameter<bool> empty  := area[3] == area[0],        IntegrityCheck = "empty == true";
+	}
+}

@@ -1,0 +1,6 @@
+{"type":"FeatureCollection","features":[
+{"type":"Feature","properties":{"name":"closed"},"geometry":{"type":"Polygon","coordinates":[[[0,0],[4,0],[4,4],[0,4],[0,0]]]}},
+{"type":"Feature","properties":{"name":"open"},"geometry":{"type":"Polygon","coordinates":[[[10,0],[14,0],[14,4],[10,4]]]}},
+{"type":"Feature","properties":{"name":"openhole"},"geometry":{"type":"Polygon","coordinates":[[[20,0],[24,0],[24,4],[20,4]],[[21,1],[21,2],[22,2],[22,1]]]}},
+{"type":"Feature","properties":{"name":"emptyhole"},"geometry":{"type":"Polygon","coordinates":[[[30,0],[34,0],[34,4],[30,4],[30,0]],[]]}}
+]}
