@@ -671,7 +671,16 @@ ActorVisitState LayerControl::DoUpdate()
 void LayerControl::SetPaletteControl()
 {
 	if (NrEntries() == 3)
-		return;
+	{
+		// The legend is made for the domain that the layer's classification had then. Paste Classbreaks gives the layer
+		// a classification with a domain of its own, so that legend is replaced (SHV-A06). A WMS legend has no
+		// m_PaletteControl and stays.
+		auto legendDomain = m_Layer->GetLegendDomain();
+		if (!m_PaletteControl || !legendDomain || m_PaletteControl->GetPaletteDomain() == legendDomain)
+			return;
+		m_PaletteControl.reset();
+		RemoveEntry(2);
+	}
 
 	assert(NrEntries() == 2);
 
