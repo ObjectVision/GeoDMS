@@ -493,6 +493,10 @@ namespace nth {
 	template<typename RankType, typename WeightType, typename IndexIter, typename RankIter, typename WeightIter> 
 	RankType nth_element_weighted(IndexIter first, IndexIter last, RankIter firstRank, WeightIter firstWeight, WeightType cumulWeight)
 	{
+		// a null target gives null; both comparisons below are false for a NaN, which returned the first pivot (GEO-A58)
+		if (!IsDefined(cumulWeight))
+			return UNDEFINED_OR_MAX(RankType);
+
 		IndexIter originalLast = last;
 		while(1 < last - first)
 		{

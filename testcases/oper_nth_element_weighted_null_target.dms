@@ -1,0 +1,28 @@
+// GEO-A58: nth_element_weighted with a null target weight gives null, over the whole domain and per partition.
+// Both comparisons of the search are false for a null target, so it returned the value it happened to compare with
+// first, as if it was the answer. A target that is given still selects the value at which the cumulated weight
+// reaches it.
+// Expected: exit 0 on /checks.
+container oper_nth_element_weighted_null_target
+{
+	unit<uint32> Dom: nrofrows = 8
+	{
+		attribute<uint32>  v : [10, 20, 30, 40, 1, 2, 3, 4];
+		attribute<float32> w : [1, 1, 1, 1, 1, 1, 1, 1];
+		attribute<Part>    p : [0, 0, 0, 0, 1, 1, 1, 1];
+	}
+	unit<uint8> Part: nrofrows = 2;
+	attribute<float32> targetPart (Part) : [2.5, null];
+
+	parameter<uint32> given      := nth_element_weighted(Dom/v, 2.5f, Dom/w);
+	parameter<uint32> nullTarget := nth_element_weighted(Dom/v, null_f, Dom/w);
+	attribute<uint32> perPart (Part) := nth_element_weighted(Dom/v, targetPart, Dom/w, Dom/p);
+
+	container checks
+	{
+		parameter<bool> cGiven := given == 3,                IntegrityCheck = "cGiven == true";
+		parameter<bool> cNull  := IsNull(nullTarget),        IntegrityCheck = "cNull == true";
+		parameter<bool> cPart0 := perPart[0b] == 30,         IntegrityCheck = "cPart0 == true";
+		parameter<bool> cPart1 := IsNull(perPart[1b]),       IntegrityCheck = "cPart1 == true";
+	}
+}
