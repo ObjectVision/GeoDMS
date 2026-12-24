@@ -33,7 +33,7 @@ The Python packages are also on PyPI: `pip install geodms`, `pip install geodms-
 
 ## Known issue
 
-- Writing the output of the network model in test t406.6 is slower than in 20.31.0 (#1446). On Windows each of its seven steps takes about 5 s longer, about 30 % in all, with the same results. On Linux the steps take four to five times as long, so in the test report six of them run into their time limit of 240 s, and t406.7 and t406.8, which use their output, fail as well. The first step, run again without the limit, gave the same output as in 20.31.0.
+- Writing the output of the network model in test t406.6 is slower than in 20.31.0 (#1446). On Windows each of its seven steps takes about 5 s longer, about 30 % in all, with the same results. In the test report, which runs the Linux build in WSL with its output on the Windows drive, the steps take about five times as long, also with the same results. With its output on the Linux file system, the first step was as fast as in 20.31.0.
 
 ## Changes that can affect an existing configuration
 
