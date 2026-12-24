@@ -743,7 +743,7 @@ SharedStr GetSourceDataDirImpl()
 	return sourceDataDir;
 }
 
-SharedStr GetSourceDataDir()
+RTC_CALL SharedStr GetSourceDataDir()
 {
 	static SharedStr sourceDataDir = GetSourceDataDirImpl();
 	return sourceDataDir;
@@ -2918,7 +2918,7 @@ SharedStr GetSourceDataDirImpl()
 	return sourceDataDir;
 }
 
-SharedStr GetSourceDataDir()
+RTC_CALL SharedStr GetSourceDataDir()
 {
 	static SharedStr sourceDataDir = GetSourceDataDirImpl();
 	return sourceDataDir;

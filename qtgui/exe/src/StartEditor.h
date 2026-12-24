@@ -33,6 +33,10 @@ struct EditorChoice
 // installed); plain Notepad is appended only when Notepad++ is not available.
 std::vector<EditorChoice> getEditorChoices();
 
+// The command line that starts the editor: the one stored under DmsEditor or, when none is stored,
+// the default of this platform. Reading it does not store the default.
+std::string getEditorCommand();
+
 // Substitute %F (filename), %L (line) and %C (column) in `command`, each only when the
 // two-character token is followed by a non-alphanumeric, non-'%' character so that longer
 // placeholders such as %LocalDataDir% or %localAppData% are left intact for the subsequent

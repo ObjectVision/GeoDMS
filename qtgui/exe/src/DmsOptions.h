@@ -14,14 +14,6 @@
 
 struct TreeItem;
 
-enum string_option
-{
-    LocalDataDir,
-    SourceDataDir,
-    StartEditorCmd,
-    Count
-};
-
 enum class color_option
 {
     // background colors indicating processing status

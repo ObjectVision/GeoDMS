@@ -36,7 +36,7 @@ RTC_CALL SharedStr GetCurrentDir();
 
 RTC_CALL SharedStr GetExeDir();
 RTC_CALL SharedStr GetLocalDataDir();
-SharedStr GetSourceDataDir();
+RTC_CALL SharedStr GetSourceDataDir();
 RTC_CALL SharedStr ConvertDosFileName(WeakStr fileName);
 RTC_CALL SharedStr ConvertDmsFileName(WeakStr path);
 RTC_CALL SharedStr ConvertDmsFileNameAlways(SharedStr&& path); // for updated WinAPI funcs

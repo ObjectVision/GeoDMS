@@ -6,6 +6,7 @@
 #include "DmsEventLog.h"
 #include "dbg/DmsCatch.h"
 #include "utl/Environment.h"
+#include "utl/FileSystem.h"
 #include "utl/Registry.h"
 #include "mem/FixedAlloc.h" // SetFreeStackDrainageEnabled, for the F checkbox
 #include "Parallel.h"
@@ -417,68 +418,64 @@ DmsLocalMachineOptionsWindow::DmsLocalMachineOptionsWindow(QWidget* parent)
     setChanged(false);
 }
 
-struct string_option_attr {
-    CharPtr reg_key, default_value;
+// What the dialog shows for a data folder: the stored value or, when none is stored, the folder that the engine
+// uses then, which differs per platform. Opening the dialog stores nothing: it stored the Windows folder, also on
+// Linux and also when it was cancelled (QT-A08).
+static QString shownDataDir(CharPtr regKeyName, const SharedStr& effectiveDir)
+{
+    auto storedDir = GetGeoDmsRegKey(regKeyName);
+    return QString::fromUtf8(storedDir.empty() ? effectiveDir.c_str() : storedDir.c_str());
+}
+
+static QString shownLocalDataDir()  { return shownDataDir("LocalDataDir",  GetLocalDataDir()); }
+static QString shownSourceDataDir() { return shownDataDir("SourceDataDir", GetSourceDataDir()); }
+
+struct EditorFields
+{
+    QString application, parameters;
+    bool operator ==(const EditorFields&) const = default;
 };
 
-const string_option_attr sStringOptionsData[string_option::Count] = {
-    {"LocalDataDir", "C:\\LocalData"},
-    {"SourceDataDir", "C:\\SourceData"},
-    {"DmsEditor", "\"%env:ProgramFiles%\\Notepad++\\Notepad++.exe\" \"%F\" -n%L"},
-};
-
-void setInitialStringValue(string_option so, QLineEdit* widget)
+// The editor's command line, split into the two fields that show it.
+static EditorFields shownEditor()
 {
-    const auto& stringOptionsData = sStringOptionsData[so];
-    auto regKeyName = stringOptionsData.reg_key;
-    auto regKey = GetGeoDmsRegKey(regKeyName);
-    if (regKey.empty())
-    {
-        regKey = stringOptionsData.default_value;
-        SetGeoDmsRegKeyString(regKeyName, regKey.c_str());
-    }
-    widget->setText(regKey.c_str());
-}
-
-void DmsLocalMachineOptionsWindow::setInitialLocalDataDirValue()
-{
-    setInitialStringValue(string_option::LocalDataDir, m_ld_input);
-}
-
-void DmsLocalMachineOptionsWindow::setInitialSourceDatDirValue()
-{
-    setInitialStringValue(string_option::SourceDataDir, m_sd_input);
-}
-
-void DmsLocalMachineOptionsWindow::setInitialEditorValue()
-{
-    // Load the stored command line (Application + Parameters) into the two fields. The
-    // first token is the application; everything after it is the parameter string. The
+    // The first token is the application; everything after it is the parameter string. The
     // application's surrounding quotes must drive the split, while quotes inside the
     // parameters (e.g. around %F) must survive as literal characters: temporarily triple
     // up every quote, restore only the application's opening/closing pair to single quotes,
     // then split.
-    const auto& editorOptionsData = sStringOptionsData[string_option::StartEditorCmd];
-    auto regKey = GetGeoDmsRegKey(editorOptionsData.reg_key);
-    if (regKey.empty())
-    {
-        regKey = editorOptionsData.default_value;
-        SetGeoDmsRegKeyString(editorOptionsData.reg_key, regKey.c_str());
-    }
-
-    auto cmd_qstring = QString(regKey.c_str());
+    auto cmd_qstring = QString::fromStdString(getEditorCommand());
     cmd_qstring.replace(QString("\""), QString("\"\"\""));
-    auto first_index_of_triple_quotes = cmd_qstring.indexOf("\"\"\"");
-    if (first_index_of_triple_quotes == 0)
-        cmd_qstring.replace(first_index_of_triple_quotes, 3, "\"");
-    cmd_qstring.replace(cmd_qstring.indexOf("\"\"\""), 3, "\"");
+    if (cmd_qstring.startsWith("\"\"\""))
+    {
+        cmd_qstring.replace(0, 3, "\"");
+        auto closing_quotes = cmd_qstring.indexOf("\"\"\"");
+        if (closing_quotes >= 0)
+            cmd_qstring.replace(closing_quotes, 3, "\"");
+    }
 
     QStringList args = QProcess::splitCommand(cmd_qstring);
-    if (!args.isEmpty())
-    {
-        m_editor_input->setText("\"" + args.takeFirst() + "\"");
-        m_editor_parameters_input->setText(args.join(" "));
-    }
+    if (args.isEmpty())
+        return {};
+    QString application = "\"" + args.takeFirst() + "\"";
+    return { application, args.join(" ") };
+}
+
+void DmsLocalMachineOptionsWindow::setInitialLocalDataDirValue()
+{
+    m_ld_input->setText(shownLocalDataDir());
+}
+
+void DmsLocalMachineOptionsWindow::setInitialSourceDatDirValue()
+{
+    m_sd_input->setText(shownSourceDataDir());
+}
+
+void DmsLocalMachineOptionsWindow::setInitialEditorValue()
+{
+    auto editor = shownEditor();
+    m_editor_input->setText(editor.application);
+    m_editor_parameters_input->setText(editor.parameters);
 }
 
 void DmsLocalMachineOptionsWindow::setInitialMemoryFlushThresholdValue()
@@ -541,12 +538,18 @@ void DmsLocalMachineOptionsWindow::cancel()
 
 void DmsLocalMachineOptionsWindow::apply()
 {
-    SetGeoDmsRegKeyString("LocalDataDir", m_ld_input->text().toStdString().c_str());
-    SetGeoDmsRegKeyString("SourceDataDir", m_sd_input->text().toStdString().c_str());
+    // Store only what the user changed: a field can show a default, or a folder from the environment
+    // (GEODMS_directories_LocalDataDir), and changing another option must not make that the stored value.
+    if (m_ld_input->text() != shownLocalDataDir())
+        SetGeoDmsRegKeyString("LocalDataDir", m_ld_input->text().toStdString().c_str());
+    if (m_sd_input->text() != shownSourceDataDir())
+        SetGeoDmsRegKeyString("SourceDataDir", m_sd_input->text().toStdString().c_str());
 
     // Store the resulting command line (Application + Parameters); the editor type itself
     // is not remembered -- only these values are used to start the editor.
-    SetGeoDmsRegKeyString("DmsEditor", (m_editor_input->text() + " " + m_editor_parameters_input->text()).toStdString().c_str());
+    EditorFields editor{ m_editor_input->text(), m_editor_parameters_input->text() };
+    if (editor != shownEditor())
+        SetGeoDmsRegKeyString("DmsEditor", (editor.application + " " + editor.parameters).toStdString().c_str());
 
     SetStatusFlag(RSF_SuspendForGUI, m_pp0->isChecked());
     SetStatusFlag(RSF_MultiThreading1, m_pp1->isChecked());
@@ -622,7 +625,14 @@ void DmsLocalMachineOptionsWindow::setSourceDataDirThroughDialog()
 
 void DmsLocalMachineOptionsWindow::setEditorProgramThroughDialog()
 {
-    auto new_editor_program = m_folder_dialog->QFileDialog::getOpenFileName(this, tr("Select Editor Program"), "C:/Program Files", tr("Exe files (*.exe)"));
+#if defined(_WIN32)
+    auto programFolder = "C:/Program Files";
+    auto programFilter = tr("Exe files (*.exe)");
+#else
+    auto programFolder = "/usr/bin";
+    auto programFilter = tr("All files (*)"); // a program has no extension of its own here
+#endif
+    auto new_editor_program = m_folder_dialog->QFileDialog::getOpenFileName(this, tr("Select Editor Program"), programFolder, programFilter);
     if (!new_editor_program.isEmpty())
     {
         m_editor_input->setText("\"" + new_editor_program + "\""); // set quoted .exe editor program

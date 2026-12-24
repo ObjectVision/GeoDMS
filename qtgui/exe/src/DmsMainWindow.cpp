@@ -932,10 +932,9 @@ void MainWindow::openConfigSourceDirectly(std::string_view filename, std::string
             c = '/';
 
     // The editor is always launched from the single, user-editable command line stored
-    // under DmsEditor (Application + Parameters); we no longer remember an editor "type".
-    std::string commandTemplate = GetGeoDmsRegKey("DmsEditor").c_str();
-    if (commandTemplate.empty())
-        return;
+    // under DmsEditor (Application + Parameters), or the default when none is stored; we no
+    // longer remember an editor "type".
+    std::string commandTemplate = getEditorCommand();
 
     // 1. Substitute %F / %L / %C as before #1125, then 2. expand %projDir% and other
     //    %placeholder% values via AbstrStorageManager::Expand (needs TreeItem context).

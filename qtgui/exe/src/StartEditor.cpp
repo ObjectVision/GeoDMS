@@ -7,6 +7,7 @@
 #include "RtcInterface.h"
 #include "dbg/Diagnostics.h"
 #include "dbg/SeverityType.h"
+#include "utl/Registry.h"
 
 #include <QFileInfo>
 #include <QProcess>
@@ -123,6 +124,17 @@ EditorChoice namedEditor(const char* label, const QString& exe, const char* bare
 }
 
 } // namespace
+
+std::string getEditorCommand()
+{
+#if defined(_WIN32)
+    constexpr CharPtr defaultCommand = R"("%env:ProgramFiles%\Notepad++\Notepad++.exe" "%F" -n%L)";
+#else
+    constexpr CharPtr defaultCommand = R"("xdg-open" "%F")"; // the desktop's own choice for a text file; it takes no line number
+#endif
+    auto storedCommand = GetGeoDmsRegKey("DmsEditor");
+    return storedCommand.empty() ? defaultCommand : storedCommand.c_str();
+}
 
 std::vector<EditorChoice> getEditorChoices()
 {
