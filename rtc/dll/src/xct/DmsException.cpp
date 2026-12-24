@@ -529,6 +529,7 @@ ErrMsgPtr catchExceptionImpl(bool rethrowCancelation)
 RTC_CALL ErrMsgPtr catchException(bool rethrowCancelation)
 {
 	auto result = catchExceptionImpl(rethrowCancelation);
+	SetLastHandledErrMsg(result); // a DmsException does so in its destructor, any other exception only here (INF-A08)
 	return result;
 }
 
@@ -564,6 +565,9 @@ SharedStr GetLastErrorMsgStr()
 	assert(IsMetaThread());
 	if (!IsMetaThread())
 		return {};
+
+	if (!g_LastHandledErrMsgPtr)
+		return {}; // no exception was handled yet
 
 	return g_LastHandledErrMsgPtr->Why();
 }
