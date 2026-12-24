@@ -1,0 +1,21 @@
+// GEO-A60: griddist_zonal refuses a zone barrier that is null; every step to another zone was then
+// skipped, so the cells of the other zones came out as unreachable.
+// EXPECT-FAILURE: griddist: Boundary impedance parameter (4th argument) must be defined and not negative
+container geo_griddist_zonal_null_barrier_neg
+{
+	unit<dpoint> rdc := range(dpoint, point_yx(0.0, 0.0), point_yx(100.0, 100.0));
+	unit<spoint> Grid := range(gridset(rdc, point_yx(1.0, 1.0), point_yx(0.0, 0.0), spoint), point_yx(0s, 0s), point_yx(4s, 4s));
+	attribute<float32> imp  (Grid) := const(1f, Grid);
+	attribute<uint16>  zone (Grid) := uint16(pointCol(id(Grid)) / 2s);
+
+	unit<uint32> Start: nrofrows = 1
+	{
+		attribute<Grid> loc := value(const(point_yx(0s, 0s), Start), Grid);
+	}
+	attribute<float32> dist (Grid) := griddist_zonal(imp, Start/loc, zone, null_f);
+
+	container checks
+	{
+		parameter<bool> c := all(IsDefined(dist)), IntegrityCheck = "c == true";
+	}
+}

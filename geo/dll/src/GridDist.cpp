@@ -299,6 +299,9 @@ public:
 		{
 			DataReadLock argBILock(adiBoundaryImp);
 			boundaryFactor = const_array_cast<ImpType>(adiBoundaryImp)->GetTile(0)[0];
+			// unlike a cell impedance, it is not raised to zero: a negative one gives the search negative costs, and
+			// with null every step to another zone is skipped without a message (GEO-A60)
+			MG_USERCHECK2(IsDefined(boundaryFactor) && boundaryFactor >= 0, "griddist: Boundary impedance parameter (4th argument) must be defined and not negative");
 		}
 
 
