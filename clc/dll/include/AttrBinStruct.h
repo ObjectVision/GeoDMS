@@ -498,9 +498,6 @@ template<typename T> struct is_safe_for_undefines<minus_func<T>> : std::true_typ
 template<typename T> struct is_safe_for_undefines<mul_func<T>> : std::true_type {};
 template<typename T> struct is_safe_for_undefines<div_func<T> > : std::true_type {};
 
-template <typename T> struct qint_t          { typedef Int64 type; };
-template <>           struct qint_t<Float32> { typedef Int32 type; };
-
 template <typename T> 
 T mod_func_impl(const T& counter, const T& divider)
 	requires(std::is_integral_v<T>)
@@ -512,8 +509,17 @@ template <typename T>
 T mod_func_impl(const T& counter, const T& divider)
 	requires(std::is_floating_point_v<T>)
 {
-	typename qint_t<T>::type quotient = counter / divider;
-	return counter - quotient * divider;
+	// From 2^digits on, T no longer holds every integer, so a quotient of that size does not say how often the
+	// divider goes into the counter; the result was then not even smaller than the divider, and a quotient beyond
+	// the integer type that it was cast to was undefined behaviour (CLC-A22). std::fmod is exact there.
+	// It is not used for the smaller quotients, because it takes 0.1 as the slightly larger value that a Float64
+	// holds: std::fmod(1.0, 0.1) is 0.0999..., where the rounded quotient 10 gives the 0 that a modeller expects.
+	constexpr T maxExactQuotient = T(Int64(1) << std::numeric_limits<T>::digits);
+
+	T quotient = counter / divider;
+	if (!(quotient > -maxExactQuotient && quotient < maxExactQuotient)) // also when it is not a number
+		return std::fmod(counter, divider);
+	return counter - T(Int64(quotient)) * divider;
 }
 
 template <typename T>

@@ -1,0 +1,27 @@
+// CLC-A22: mod of two float values whose quotient has more digits than the value type holds. The quotient was
+// rounded to an integer first, which then is not the number of times that the divider goes into the value: mod gave
+// a result larger than the divider, and undefined behaviour beyond the integer type.
+// 10^20 and 2^26 are both 1 more than a multiple of 3; 10^20 fits a float64 exactly, 2^26 a float32.
+// The smaller quotients are calculated as before: 1.0 % 0.1 is 0, although a float64 holds a value just above 0.1.
+// Expected: exit 0 on /checks.
+container oper_mod_large_quotient
+{
+	parameter<float64> big64   := mod(100000000000000000000.0, 3.0);
+	parameter<float64> neg64   := mod(-100000000000000000000.0, 3.0);
+	parameter<float32> big32   := mod(67108864f, 3f);
+	parameter<float64> tenth   := mod(1.0, 0.1);
+	parameter<float32> seven   := mod(7f, 3f);
+	parameter<float32> negFive := mod(-5f, -2f);
+	parameter<float64> byZero  := mod(1.0, 0.0);
+
+	container checks
+	{
+		parameter<bool> cBig64  := big64 == 1.0,     IntegrityCheck = "cBig64 == true";
+		parameter<bool> cNeg64  := neg64 == -1.0,    IntegrityCheck = "cNeg64 == true";
+		parameter<bool> cBig32  := big32 == 1f,      IntegrityCheck = "cBig32 == true";
+		parameter<bool> cTenth  := tenth == 0.0,     IntegrityCheck = "cTenth == true";
+		parameter<bool> cSeven  := seven == 1f,      IntegrityCheck = "cSeven == true";
+		parameter<bool> cNeg    := negFive == -1f,   IntegrityCheck = "cNeg == true";
+		parameter<bool> cByZero := IsNull(byZero),   IntegrityCheck = "cByZero == true";
+	}
+}
