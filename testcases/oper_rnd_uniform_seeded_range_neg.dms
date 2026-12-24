@@ -1,0 +1,15 @@
+// CLC-A24: rnd_uniform with a seed for each element refuses a values unit without a range, with the message that the
+// form with one seed already gave. It drew from a range without bounds, and returned infinite values or nulls.
+// EXPECT-FAILURE: The values unit provided as 3rd argument has an invalid range, use the range function to define a values unit with a valid range
+container oper_rnd_uniform_seeded_range_neg
+{
+	unit<uint32> Dom: nrofrows = 5
+	{
+		attribute<uint32>  seed := id(.);
+		attribute<float32> r    := rnd_uniform(0, seed, float32);
+	}
+	container checks
+	{
+		parameter<bool> c := all(IsDefined(Dom/r)), IntegrityCheck = "c == true";
+	}
+}

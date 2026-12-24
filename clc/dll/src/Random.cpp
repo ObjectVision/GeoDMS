@@ -359,6 +359,16 @@ bool FloatRangeOK(const Range<T>& r)
 	return r.first > MIN_VALUE(T) && r.second < MAX_VALUE(T) && r.first < r.second;
 }
 
+// for both forms of rnd_uniform, the one with a seed for the whole domain and the one with a seed per element (CLC-A24)
+template <typename T>
+Range<T> GetUniformRange(const Unit<T>* valuesUnit)
+{
+	Range<T> range = valuesUnit->GetRange();
+	if (!(range.first < range.second) || !FloatRangeOK(range))
+		throwErrorD("rnd_uniform", "The values unit provided as 3rd argument has an invalid range, use the range function to define a values unit with a valid range");
+	return range;
+}
+
 template <class T>
 class RndUniformOperator : public AbstrRndUniformOperator
 {
@@ -375,9 +385,7 @@ public:
 
 	void Calculate(DataWriteLock& res, uniform_engine_t::result_type seed, tile_id te, const AbstrUnit* arg3) const override
 	{
-		Range<T> range = const_unit_cast<T>(arg3)->GetRange();
-		if (!(range.first < range.second) || !FloatRangeOK(range))
-			throwErrorD("rnd_uniform", "The values unit provided as 3rd argument has an invalid range, use the range function to define a values unit with a valid range");
+		Range<T> range = GetUniformRange(const_unit_cast<T>(arg3));
 
 		ResultType* result = mutable_array_cast<T>(res);
 
@@ -440,6 +448,8 @@ public:
 
 		if (mustCalc)
 		{
+			auto range = GetUniformRange(values);
+
 			AbstrDataItem* res = AsDataItem(resultHolder.GetNew());
 			auto seed1 = GetTheCurrValue<rnd_seed_t>(seedParam);
 
@@ -447,8 +457,6 @@ public:
 			auto seedTileArray = const_array_cast<rnd_seed_t>(seedAttr);
 			DataWriteLock resLock(res);
 			auto resTileArray = mutable_array_cast<V>(resLock);
-
-			auto range = values->GetRange();
 
 			// todo: enable MT3
 			parallel_tileloop(domain->GetNrTiles(), [seed1, seedTileArray, range, resTileArray](tile_id t)
