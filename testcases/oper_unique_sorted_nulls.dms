@@ -1,0 +1,27 @@
+// CLC-A23: unique_with_null of a float attribute that is known to be sorted gives one row for all nulls. The path
+// for sorted values compared with ==, which is false for two nulls, so each null became a row of its own; the path
+// for unsorted values always gave one.
+// The class breaks of an attribute without defined values are all null, and class breaks are marked as sorted.
+// Expected: exit 0 on /checks.
+container oper_unique_sorted_nulls
+{
+	unit<uint32> Dom: nrofrows = 3
+	{
+		attribute<float32> allNull : [null, null, null];
+	}
+	unit<uint8> Class: nrofrows = 4;
+	attribute<float32> sortedNulls   (Class) := ClassifyEqualCount(Dom/allNull, Class);
+	attribute<float32> unsortedNulls (Class) := id(Class) >= 0b ? null_f : 0f;
+
+	unit<uint32> uSorted   := unique_uint32_with_null(sortedNulls);
+	unit<uint32> uUnsorted := unique_uint32_with_null(unsortedNulls);
+	unit<uint32> uWithout  := unique_uint32(sortedNulls);
+
+	container checks
+	{
+		parameter<bool> cInput    := all(IsNull(sortedNulls)), IntegrityCheck = "cInput == true";
+		parameter<bool> cSorted   := #uSorted == 1,            IntegrityCheck = "cSorted == true";
+		parameter<bool> cUnsorted := #uUnsorted == 1,          IntegrityCheck = "cUnsorted == true";
+		parameter<bool> cWithout  := #uWithout == 0,           IntegrityCheck = "cWithout == true";
+	}
+}

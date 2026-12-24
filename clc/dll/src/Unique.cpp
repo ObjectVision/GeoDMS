@@ -335,6 +335,8 @@ void GetUniqueValues(AbstrUnit* res, AbstrDataItem* resSub, const AbstrDataItem*
 	{
 		if (adi->m_StatusFlags.HasSortedValues())
 		{
+			// nulls are equal here, as in the unsorted path; for a float, null == null is false, which gave a row for each null (CLC-A23)
+			DataEqualityCompare<V> areEqual;
 			auto tileChannel = tile_read_channel<V>(ado);
 			while (!tileChannel.AtEnd())
 			{
@@ -347,8 +349,8 @@ void GetUniqueValues(AbstrUnit* res, AbstrDataItem* resSub, const AbstrDataItem*
 				do
 				{
 					++tileChannel;
-				} while (!tileChannel.AtEnd() && *tileChannel == currValue);
-				assert(tileChannel.AtEnd() || !IsDefined(*tileChannel) || currValue < *tileChannel); // we were guarteeded that values are sorted
+				} while (!tileChannel.AtEnd() && areEqual(*tileChannel, currValue));
+				assert(tileChannel.AtEnd() || !IsDefined(currValue) || !IsDefined(*tileChannel) || currValue < *tileChannel); // we were guaranteed that values are sorted
 				values.push_back(currValue);
 			}
 		}
