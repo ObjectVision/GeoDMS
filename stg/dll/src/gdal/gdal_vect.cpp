@@ -3166,7 +3166,7 @@ namespace {
 // layer is written, so the sibling's own commit has nothing left to store (see the fieldIsWritten
 // guard in WriteDataItem). What a calculation cannot do is honour ExplicitSuppliers; those are
 // updated through the actor path first (ExplicitSupplierUpdater, #1426).
-void GdalVectSM::PrepareLayerFieldsForWriting(const TreeItem* layerHolder, TokenID layer_id, const AbstrDataItem* self) const
+void GdalVectSM::PrepareLayerFieldsForWriting(const TreeItem* storageHolder, const TreeItem* layerHolder, TokenID layer_id, const AbstrDataItem* self) const
 {
 	assert(IsMetaThread());
 
@@ -3178,11 +3178,12 @@ void GdalVectSM::PrepareLayerFieldsForWriting(const TreeItem* layerHolder, Token
 		return fieldInfoPtr != fieldIDMapping.end() and (fieldInfoPtr->second.isWritten or fieldInfoPtr->second.m_DataHolder.has_ptr());
 	};
 	std::vector<const AbstrDataItem*> columnsToProduce; // owned by the tree, which does not change during a write
+	auto writableHolder = GetWritableHolder(storageHolder); // #1446: this walk runs once per column of a layer
 	for (auto column = layerHolder->WalkConstSubTree(nullptr); column; column = layerHolder->WalkConstSubTree(column))
 	{
 		if (column == self)
 			continue;
-		if (not (IsDataItem(column) and column->IsStorable()))
+		if (not (IsDataItem(column) and column->IsStorableIn(writableHolder)))
 			continue;
 		if (not column->GetInterestCount())
 			continue; // nobody asked for this column, thus no field for it either
@@ -3238,13 +3239,16 @@ void GdalVectSM::PrepareLayerFieldsForWriting(const TreeItem* layerHolder, Token
 // for itself, or for a column calculated from it. Its ExplicitSuppliers then only order the calculation.
 ActorVisitState GdalWritableVectSM::VisitWrittenTogether(const TreeItem* storageHolder, const TreeItem* waiter, const TreeItem* item, const ActorVisitor& visitor) const
 {
-	if (not (IsDataItem(item) and item->IsStorable()))
+	if (not IsDataItem(item))
+		return AVS_Ready;
+	auto writableHolder = GetWritableHolder(storageHolder); // #1446: a fence around a layer comes here for each of its columns
+	if (not item->IsStorableIn(writableHolder))
 		return AVS_Ready;
 	auto layerHolder = GetLayerHolderFromDataItem(storageHolder, item);
 	if (not layerHolder)
 		return AVS_Ready;
 	auto layerID = layerHolder->GetNameID();
-	if (waiter and IsDataItem(waiter) and waiter->IsStorable() and storageHolder->DoesContain(waiter))
+	if (waiter and IsDataItem(waiter) and waiter->IsStorableIn(writableHolder) and storageHolder->DoesContain(waiter))
 	{
 		auto waiterLayerHolder = GetLayerHolderFromDataItem(storageHolder, waiter);
 		if (waiterLayerHolder == layerHolder)
@@ -3252,7 +3256,7 @@ ActorVisitState GdalWritableVectSM::VisitWrittenTogether(const TreeItem* storage
 	}
 	for (auto column = storageHolder->WalkConstSubTree(nullptr); column; column = storageHolder->WalkConstSubTree(column))
 	{
-		if (column == item or not (IsDataItem(column) and column->IsStorable()) or column->WasFailed())
+		if (column == item or not (IsDataItem(column) and column->IsStorableIn(writableHolder)) or column->WasFailed())
 			continue;
 		auto columnLayerHolder = GetLayerHolderFromDataItem(storageHolder, column);
 		if (not columnLayerHolder or columnLayerHolder->GetNameID() != layerID)
@@ -3310,7 +3314,7 @@ FileResult GdalVectSM::WriteDataItem(StorageMetaInfoPtr&& smiHolder)
 		// (issue #711). Producing a column registers its data holder; a commit of an already-produced column
 		// that arrives later leaves through the fieldIsWritten guard above. When other columns are left to
 		// their own commits, the layer is written when the last of them arrives.
-		PrepareLayerFieldsForWriting(unit_item, layer_id, adi.get());
+		PrepareLayerFieldsForWriting(storage_holder, unit_item, layer_id, adi.get());
 
 		if (not m_DataItemsStatusInfo.LayerIsReadyForWriting(layer_id))
 			return {};

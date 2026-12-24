@@ -1668,10 +1668,17 @@ bool TreeItem::IsCurrLoadable() const
 
 bool TreeItem::IsStorable() const
 {
+	return IsStorableIn(nullptr);
+}
+
+bool TreeItem::IsStorableIn(const TreeItem* writableHolder) const
+{
 	if (!IsDataItem(this) && !IsUnit(this)) 
 		return false;
 	auto storageParent = GetStorageParent(true);
-	if (!storageParent || !storageParent->GetStorageManager()->IsWritable())
+	if (!storageParent)
+		return false;
+	if (storageParent.get() != writableHolder && !storageParent->GetStorageManager()->IsWritable())
 		return false;
 	if (storageParent->GetStorageManager()->IsOptionItem(storageParent.get(), this)) // #1333: it configures the storage, it is not stored in it
 		return false;

@@ -271,6 +271,10 @@ public:
 	void DoNotCommitOnClose() { m_Commit = false; }
 	TIC_CALL bool DoesExist(const TreeItem* storageHolder)  const; // returns IsOpen() || DoCheckExistence()
 	bool IsWritable() const;
+	// #1446: storageHolder, the holder of this storage, when the storage can be written now, else null. A walk
+	// over the items of a storage asks this once, before it starts, and tests each item with
+	// TreeItem::IsStorableIn. Do not keep the answer longer than that walk: a file can become read-only.
+	TIC_CALL const TreeItem* GetWritableHolder(const TreeItem* storageHolder) const;
 	bool IsOpen() const { return m_IsOpen; }
 	bool IsReadOnly() const { return m_IsReadOnly; }
 	bool IsOpenForWrite() const { return IsOpen() && !IsReadOnly(); }

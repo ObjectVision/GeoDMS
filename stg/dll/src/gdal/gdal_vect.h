@@ -80,7 +80,7 @@ struct GdalVectSM : NonmappableStorageManager, gdalVectComponent
 	void ReadDataItemsAtOnce(std::vector<ReadTarget>& targets) override;
 	FileResult WriteDataItem(StorageMetaInfoPtr&& smiHolder) override;
 	void WriteLayer(TokenID layer_id, const GdalMetaInfo& gmi);
-	void PrepareLayerFieldsForWriting(const TreeItem* layerHolder, TokenID layer_id, const AbstrDataItem* self) const;
+	void PrepareLayerFieldsForWriting(const TreeItem* storageHolder, const TreeItem* layerHolder, TokenID layer_id, const AbstrDataItem* self) const;
 	void DoUpdateTable(const TreeItem* storageHolder, AbstrUnit* curr, OGRLayer* layer) const;
 	prop_tables GetPropTables(const TreeItem* storageHolder = nullptr, TreeItem* curr = nullptr) const override;
 	mutable DataItemsWriteStatusInfo m_DataItemsStatusInfo;

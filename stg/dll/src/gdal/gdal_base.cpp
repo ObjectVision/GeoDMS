@@ -1167,9 +1167,10 @@ void DataItemsWriteStatusInfo::HoldSiblingInterest(const TreeItem* storageHolder
 		return; // already holding the columns of this layer
 
 	auto& siblingInterest = m_SiblingInterest[layerID];
+	auto writableHolder = storageHolder->GetStorageManager()->GetWritableHolder(storageHolder); // #1446: ask the file system once, not per column
 	for (auto sub_item = storageHolder->WalkConstSubTree(nullptr); sub_item; sub_item = storageHolder->WalkConstSubTree(sub_item))
 	{
-		if (not (IsDataItem(sub_item) and sub_item->IsStorable()))
+		if (not (IsDataItem(sub_item) and sub_item->IsStorableIn(writableHolder)))
 			continue;
 
 		auto layer_holder = GetLayerHolderFromDataItem(storageHolder, sub_item);
@@ -1212,9 +1213,10 @@ void DataItemsWriteStatusInfo::SetLaunderedName(TokenID layerID, TokenID fieldID
 
 void DataItemsWriteStatusInfo::RefreshInterest(const TreeItem* storageHolder)
 {
+	auto writableHolder = storageHolder->GetStorageManager()->GetWritableHolder(storageHolder); // #1446: this walk runs once per column of a layer
 	for (auto sub_item = storageHolder->WalkConstSubTree(nullptr); sub_item; sub_item = storageHolder->WalkConstSubTree(sub_item))
 	{
-		if (not (IsDataItem(sub_item) and sub_item->IsStorable()))
+		if (not (IsDataItem(sub_item) and sub_item->IsStorableIn(writableHolder)))
 			continue;
 
 		auto unit_item = GetLayerHolderFromDataItem(storageHolder, sub_item);

@@ -706,6 +706,12 @@ bool AbstrStorageManager::IsWritable() const
 	return DoCheckWritability();
 }
 
+const TreeItem* AbstrStorageManager::GetWritableHolder(const TreeItem* storageHolder) const
+{
+	assert(storageHolder && storageHolder->GetStorageManager(false) == this);
+	return IsWritable() ? storageHolder : nullptr;
+}
+
 // Default implementation now checks existence of m_Name as a file
 bool AbstrStorageManager::DoCheckExistence(const TreeItem* storageHolder, const TreeItem* storageItem) const
 {

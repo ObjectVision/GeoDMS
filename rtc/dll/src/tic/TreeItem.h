@@ -327,6 +327,12 @@ public:
 	// Capability flags given current state and configuration.
 	TIC_CALL bool IsLoadable()      const;
 	TIC_CALL bool IsStorable()      const;
+	// #1446: the same as IsStorable, for an item in a walk over the items of one storage. IsStorable asks the
+	// storage whether it can be written, which for a file that is not open is a call to the file system.
+	// writableHolder is a storage holder whose storage the caller has just found writable
+	// (AbstrStorageManager::GetWritableHolder), so that storage is not asked again; an item that belongs to
+	// another storage, or a null writableHolder, gets the full test.
+	TIC_CALL bool IsStorableIn(const TreeItem* writableHolder) const;
 
 	bool IsCurrLoadable()  const;
 	bool IsCurrStorable()  const;
