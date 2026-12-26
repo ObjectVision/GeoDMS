@@ -69,11 +69,8 @@ struct PolygonEdgeIndex
 	// is not listed: the sides of rectangles and of polygons from grid cells are half of their edges. No edge is listed twice
 	// in one slab, and each edge listed is tested with the same function and the same differences as IsInside tests it, so
 	// the parity of the count is the same. Two things the argument needs:
-	//  - the sign of v.y - p.y is that of the comparison of v.y with p.y. That holds for floating point and, as a difference
-	//    of two values in [YMin, YMax], for an integer type whose range holds YMax - YMin; for an unsigned type the
-	//    difference wraps, and then an edge counts only when one end lies on the point's row, which its closed y-range holds
-	//    too. A signed polygon whose height does not fit is not indexed, and neither is a signed polygon with a vertex whose
-	//    y is null, as its difference with p.y can overflow;
+	//  - the sign of v.y - p.y is that of the comparison of v.y with p.y, as it is for floating point and for integers
+	//    subtracted in Float64 (RelativeTo);
 	//  - an edge with an end whose y is null (NaN for a floating point type) has no y-range: such edges are tested for every
 	//    point, in the list after the last slab.
 	// A point whose y lies outside [YMin, YMax] gets the walk over all vertices; the spatial index yields a polygon only for a
@@ -108,15 +105,12 @@ struct PolygonEdgeIndex
 
 			// the y-range of the vertices with a defined y, and the sum of the heights of the edges between them
 			bool hasDefinedY = false;
-			bool hasNullY = false;
 			Float64 sumOfEdgeHeights = 0;
 			ScalarType yPrev = v[k - 1].Row();
 			for (SizeT j = 0; j != k; ++j)
 			{
 				ScalarType y = v[j].Row();
-				if (!IsDefined(y))
-					hasNullY = true;
-				else
+				if (IsDefined(y))
 				{
 					if (!hasDefinedY)
 					{
@@ -135,12 +129,6 @@ struct PolygonEdgeIndex
 			}
 			if (!hasDefinedY)
 				return;
-			if constexpr (std::is_integral_v<ScalarType> && std::is_signed_v<ScalarType>)
-			{
-				static_assert(sizeof(ScalarType) < sizeof(Int64));
-				if (hasNullY || Int64(m_YMax) - Int64(m_YMin) > Int64(std::numeric_limits<ScalarType>::max()))
-					return;
-			}
 
 			// The number of slabs. An edge of height dy meets at most dy / slabHeight + 2 slabs, so the lists hold at most
 			// nrSlabs * sumOfEdgeHeights / height + 2 * k entries, which MaxEntriesPerEdge bounds.

@@ -43,10 +43,10 @@ namespace
 	template <typename P> using DmsMinkowskiSumNamed   = MinkowskiNamedOperator <P, geometry_library::dms, false>;
 	template <typename P> using DmsMinkowskiDiffNamed  = MinkowskiNamedOperator <P, geometry_library::dms, true >;
 
-	tl_oper::inst_tuple_templ<typelists::points, DmsMinkowskiSumKernel > dmsMinkowskiSumKernelOperators (grDmsMinkowskiSum);
-	tl_oper::inst_tuple_templ<typelists::points, DmsMinkowskiDiffKernel> dmsMinkowskiDiffKernelOperators(grDmsMinkowskiDifference);
-	tl_oper::inst_tuple_templ<typelists::points, DmsMinkowskiSumNamed  > dmsMinkowskiSumNamedOperators  (grDmsMinkowskiSum,        "dms_minkowski_difference");
-	tl_oper::inst_tuple_templ<typelists::points, DmsMinkowskiDiffNamed > dmsMinkowskiDiffNamedOperators (grDmsMinkowskiDifference, "dms_minkowski_sum");
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, DmsMinkowskiSumKernel > dmsMinkowskiSumKernelOperators (grDmsMinkowskiSum);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, DmsMinkowskiDiffKernel> dmsMinkowskiDiffKernelOperators(grDmsMinkowskiDifference);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, DmsMinkowskiSumNamed  > dmsMinkowskiSumNamedOperators  (grDmsMinkowskiSum,        "dms_minkowski_difference");
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, DmsMinkowskiDiffNamed > dmsMinkowskiDiffNamedOperators (grDmsMinkowskiDifference, "dms_minkowski_sum");
 
 	// The buffers (#1302, #1344), each with the arguments of its geos_ counterpart: a geometry, a
 	// distance and a uint8, the last two each a parameter or one per element. The points are placed as
@@ -159,12 +159,12 @@ namespace
 	template <typename P> using DmsBufferMultiPolygonOperator = DmsBufferSequenceOperator<P, ValueComposition::Polygon>;
 	template <typename P> using DmsBufferAnyOperator          = DmsBufferSequenceOperator<P, ValueComposition::Unknown>;
 
-	tl_oper::inst_tuple_templ<typelists::points, DmsBufferPointOperator       > dmsBufferPointOperators       (grDmsBuffer_point);
-	tl_oper::inst_tuple_templ<typelists::points, DmsBufferMultiPointOperator  > dmsBufferMultiPointOperators  (grDmsBuffer_multi_point);
-	tl_oper::inst_tuple_templ<typelists::points, DmsBufferLinestringOperator  > dmsBufferLinestringOperators  (grDmsBuffer_linestring);
-	tl_oper::inst_tuple_templ<typelists::points, DmsBufferMultiPolygonOperator> dmsBufferMultiPolygonOperators(grDmsBuffer_multi_polygon);
-	tl_oper::inst_tuple_templ<typelists::points, DmsBufferAnyOperator         > dmsBufferAnyOperators         (grDmsBuffer);
-	tl_oper::inst_tuple_templ<typelists::points, DmsBufferPointOperator       > dmsBufferAnyPointOperators    (grDmsBuffer);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, DmsBufferPointOperator       > dmsBufferPointOperators       (grDmsBuffer_point);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, DmsBufferMultiPointOperator  > dmsBufferMultiPointOperators  (grDmsBuffer_multi_point);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, DmsBufferLinestringOperator  > dmsBufferLinestringOperators  (grDmsBuffer_linestring);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, DmsBufferMultiPolygonOperator> dmsBufferMultiPolygonOperators(grDmsBuffer_multi_polygon);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, DmsBufferAnyOperator         > dmsBufferAnyOperators         (grDmsBuffer);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, DmsBufferPointOperator       > dmsBufferAnyPointOperators    (grDmsBuffer);
 
 	// dms_simplify_linestring(arcs, tolerance) and dms_simplify_multi_polygon(polygons, tolerance), with
 	// the arguments and the results of their geos_ counterparts (#1344, see DmsSimplify.h).
@@ -216,5 +216,5 @@ namespace
 	};
 
 	tl_oper::inst_tuple_templ<typelists::points, DmsSimplifyLinestringOperator  > dmsSimplifyLinestringOperators  (grDmsSimplify_linestring);
-	tl_oper::inst_tuple_templ<typelists::points, DmsSimplifyMultiPolygonOperator> dmsSimplifyMultiPolygonOperators(grDmsSimplify_multi_polygon);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, DmsSimplifyMultiPolygonOperator> dmsSimplifyMultiPolygonOperators(grDmsSimplify_multi_polygon);
 }

@@ -1,7 +1,8 @@
-// #1214: the dms_ overlay on the five point types that oper_dms_overlay does not cover, against
-// the numbers it pins for ipoint. spoint, wpoint and upoint take the integer path, each with its
-// own coordinate range and origin alignment; fpoint and dpoint take the derived power-of-two grid,
-// which must keep integer-valued input exact and quarter-valued input exact too.
+// #1214: the dms_ overlay on the three point types that oper_dms_overlay does not cover, against
+// the numbers it pins for ipoint. spoint takes the integer path, with its own coordinate range and
+// origin alignment; fpoint and dpoint take the derived power-of-two grid, which must keep
+// integer-valued input exact and quarter-valued input exact too. The unsigned point types have no
+// overlay (oper_polygon_unsigned_neg).
 //
 // The shapes are the square [0,100]^2 and the L, each against its own copy shifted by (50, 50):
 // intersection 2500 (the L's are disjoint), union 17500 + 4000 = 21500.
@@ -19,12 +20,6 @@ container oper_dms_overlay_types
 
 	attribute<spoint> geom_s    (G, polygon) := points2polygon(point_xy(int16(gx), int16(gy), spoint), gseq, gord);
 	attribute<spoint> shifted_s (G, polygon) := points2polygon(point_xy(int16(sx), int16(sy), spoint), gseq, gord);
-
-	attribute<wpoint> geom_w    (G, polygon) := points2polygon(point_xy(uint16(gx), uint16(gy), wpoint), gseq, gord);
-	attribute<wpoint> shifted_w (G, polygon) := points2polygon(point_xy(uint16(sx), uint16(sy), wpoint), gseq, gord);
-
-	attribute<upoint> geom_u    (G, polygon) := points2polygon(point_xy(uint32(gx), uint32(gy), upoint), gseq, gord);
-	attribute<upoint> shifted_u (G, polygon) := points2polygon(point_xy(uint32(sx), uint32(sy), upoint), gseq, gord);
 
 	attribute<fpoint> geom_f    (G, polygon) := points2polygon(point_xy(float32(gx), float32(gy), fpoint), gseq, gord);
 	attribute<fpoint> shifted_f (G, polygon) := points2polygon(point_xy(float32(sx), float32(sy), fpoint), gseq, gord);
@@ -60,16 +55,6 @@ container oper_dms_overlay_types
 		parameter<bool> isect_s_ok := isect_s == 2500.0, IntegrityCheck = "isect_s_ok == true";
 		parameter<float64> union_s := sum(float64(area(dms_union(geom_s, shifted_s))));
 		parameter<bool> union_s_ok := union_s == 21500.0, IntegrityCheck = "union_s_ok == true";
-
-		parameter<float64> isect_w := sum(float64(area(dms_intersect(geom_w, shifted_w))));
-		parameter<bool> isect_w_ok := isect_w == 2500.0, IntegrityCheck = "isect_w_ok == true";
-		parameter<float64> union_w := sum(float64(area(dms_union(geom_w, shifted_w))));
-		parameter<bool> union_w_ok := union_w == 21500.0, IntegrityCheck = "union_w_ok == true";
-
-		parameter<float64> isect_u := sum(float64(area(dms_intersect(geom_u, shifted_u))));
-		parameter<bool> isect_u_ok := isect_u == 2500.0, IntegrityCheck = "isect_u_ok == true";
-		parameter<float64> union_u := sum(float64(area(dms_union(geom_u, shifted_u))));
-		parameter<bool> union_u_ok := union_u == 21500.0, IntegrityCheck = "union_u_ok == true";
 
 		parameter<float64> isect_f := sum(float64(area(dms_intersect(geom_f, shifted_f))));
 		parameter<bool> isect_f_ok := isect_f == 2500.0, IntegrityCheck = "isect_f_ok == true";

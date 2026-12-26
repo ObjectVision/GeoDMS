@@ -19,7 +19,7 @@ PointType CentroidOrMid(SA_ConstReference<PointType> poly, ScanPointCalcResource
 	PointType centroid = Centroid<Float64, PointType>(poly);
 	if (IsInside(poly, centroid))
 		return centroid;
-	return Mid<ScalarType>(begin_ptr( poly ), end_ptr( poly ), calcResource );
+	return Convert<PointType>( Mid<ScalarType>(begin_ptr( poly ), end_ptr( poly ), calcResource ) );
 }
 
 

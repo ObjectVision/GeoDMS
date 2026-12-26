@@ -38,35 +38,35 @@ namespace
 	template <typename P> using BgSimplifyLinestringOperator = SimplifyLinestringOperator<P, geometry_library::boost_geometry>;
 	template <typename P> using BgSimplifyMultiPolygonOperator = SimplifyMultiPolygonOperator<P, geometry_library::boost_geometry>;
 	tl_oper::inst_tuple_templ<typelists::points, BgSimplifyLinestringOperator> bg_simplifyLineStringOperators(grBgSimplify_linestring);
-	tl_oper::inst_tuple_templ<typelists::points, BgSimplifyMultiPolygonOperator> bg_simplifyMultiPolygonOperators(grBgSimplify_multi_polygon);
-	tl_oper::inst_tuple_templ<typelists::points, SimplifyPolygonOperator> simplifyPolygonOperators;
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, BgSimplifyMultiPolygonOperator> bg_simplifyMultiPolygonOperators(grBgSimplify_multi_polygon);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, SimplifyPolygonOperator> simplifyPolygonOperators;
 	template <typename P> using BgBufferPointOperator = BufferPointOperator<P, geometry_library::boost_geometry>;
 	template <typename P> using BgBufferMultiPointOperator = BufferMultiPointOperator<P, geometry_library::boost_geometry>;
-	tl_oper::inst_tuple_templ<typelists::points, BgBufferPointOperator> bgBufferPointOperators(grBgBuffer_point);
-	tl_oper::inst_tuple_templ<typelists::points, BgBufferMultiPointOperator> bgBufferMultiPointOperators(grBgBuffer_multi_point);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, BgBufferPointOperator> bgBufferPointOperators(grBgBuffer_point);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, BgBufferMultiPointOperator> bgBufferMultiPointOperators(grBgBuffer_multi_point);
 	template <typename P> using BgBufferLineStringOperator = BufferLineStringOperator<P, geometry_library::boost_geometry>;
-	tl_oper::inst_tuple_templ<typelists::points, BgBufferLineStringOperator> bgBufferLineStringOperators(grBgBuffer_linestring);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, BgBufferLineStringOperator> bgBufferLineStringOperators(grBgBuffer_linestring);
 
 	template <typename P> using BgIntersectMultiPolygonOperator = BgMultiPolygonOperator < P, bg_intersection> ;
-	tl_oper::inst_tuple_templ<typelists::points, BgIntersectMultiPolygonOperator> bgIntersectMultiPolygonOperatorsNamed(grBgIntersect);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, BgIntersectMultiPolygonOperator> bgIntersectMultiPolygonOperatorsNamed(grBgIntersect);
 
 	template <typename P> using BgUnionMultiPolygonOperator = BgMultiPolygonOperator<P, bg_union>;
-	tl_oper::inst_tuple_templ<typelists::points, BgUnionMultiPolygonOperator> bgUnionMultiPolygonOperatorsNamed(grBgUnion);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, BgUnionMultiPolygonOperator> bgUnionMultiPolygonOperatorsNamed(grBgUnion);
 
 	template <typename P> using BgDifferenceMultiPolygonOperator = BgMultiPolygonOperator<P, bg_difference>;
-	tl_oper::inst_tuple_templ<typelists::points, BgDifferenceMultiPolygonOperator> bgDifferenceMultiPolygonOperatorsNamed(grBgDifference);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, BgDifferenceMultiPolygonOperator> bgDifferenceMultiPolygonOperatorsNamed(grBgDifference);
 
 	template <typename P> using BgSymmetricDifferenceMultiPolygonOperator = BgMultiPolygonOperator<P, bg_sym_difference>;
-	tl_oper::inst_tuple_templ<typelists::points, BgSymmetricDifferenceMultiPolygonOperator> bgSymmetricDifferenceMultiPolygonOperatorsNamed(grBgXOR);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, BgSymmetricDifferenceMultiPolygonOperator> bgSymmetricDifferenceMultiPolygonOperatorsNamed(grBgXOR);
 	template <typename P> using BgBufferMultiPolygonOperator = BufferMultiPolygonOperator<P, geometry_library::boost_geometry>;
-	tl_oper::inst_tuple_templ<typelists::points, BufferSinglePolygonOperator> bg_buffersinglePolygonOperators(grBgBuffer_single_polygon);
-	tl_oper::inst_tuple_templ<typelists::points, BgBufferMultiPolygonOperator> bg_bufferMultiPolygonOperators(grBgBuffer_multi_polygon);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, BufferSinglePolygonOperator> bg_buffersinglePolygonOperators(grBgBuffer_single_polygon);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, BgBufferMultiPolygonOperator> bg_bufferMultiPolygonOperators(grBgBuffer_multi_polygon);
 
-	tl_oper::inst_tuple_templ<typelists::points, OuterSinglePolygonOperator> outerSinglePolygonOperators(grOuter_polygon);
-	tl_oper::inst_tuple_templ<typelists::points, OuterMultiPolygonOperator> outerMultiPolygonOperators(grOuter_multi_polygon);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, OuterSinglePolygonOperator> outerSinglePolygonOperators(grOuter_polygon);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, OuterMultiPolygonOperator> outerMultiPolygonOperators(grOuter_multi_polygon);
 
-	tl_oper::inst_tuple_templ<typelists::points, OuterSinglePolygonOperator> bg_outerSinglePolygonOperators(grBgOuter_single_polygon);
-	tl_oper::inst_tuple_templ<typelists::points, OuterMultiPolygonOperator> bg_outerMultiPolygonOperators(grBgOuter_multi_polygon);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, OuterSinglePolygonOperator> bg_outerSinglePolygonOperators(grBgOuter_single_polygon);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, OuterMultiPolygonOperator> bg_outerMultiPolygonOperators(grBgOuter_multi_polygon);
 
 	// issue #917: both signatures land on one group -- (geometry, kernel) and (geometry, size, variant)
 	template <typename P> using BgMinkowskiSumKernel  = MinkowskiKernelOperator<P, geometry_library::boost_geometry, false>;
@@ -74,8 +74,8 @@ namespace
 	template <typename P> using BgMinkowskiSumNamed   = MinkowskiNamedOperator <P, geometry_library::boost_geometry, false>;
 	template <typename P> using BgMinkowskiDiffNamed  = MinkowskiNamedOperator <P, geometry_library::boost_geometry, true >;
 
-	tl_oper::inst_tuple_templ<typelists::points, BgMinkowskiSumKernel > bgMinkowskiSumKernelOperators (grBgMinkowskiSum);
-	tl_oper::inst_tuple_templ<typelists::points, BgMinkowskiDiffKernel> bgMinkowskiDiffKernelOperators(grBgMinkowskiDifference);
-	tl_oper::inst_tuple_templ<typelists::points, BgMinkowskiSumNamed  > bgMinkowskiSumNamedOperators  (grBgMinkowskiSum,        "bg_minkowski_difference");
-	tl_oper::inst_tuple_templ<typelists::points, BgMinkowskiDiffNamed > bgMinkowskiDiffNamedOperators (grBgMinkowskiDifference, "bg_minkowski_sum");
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, BgMinkowskiSumKernel > bgMinkowskiSumKernelOperators (grBgMinkowskiSum);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, BgMinkowskiDiffKernel> bgMinkowskiDiffKernelOperators(grBgMinkowskiDifference);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, BgMinkowskiSumNamed  > bgMinkowskiSumNamedOperators  (grBgMinkowskiSum,        "bg_minkowski_difference");
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, BgMinkowskiDiffNamed > bgMinkowskiDiffNamedOperators (grBgMinkowskiDifference, "bg_minkowski_sum");
 }

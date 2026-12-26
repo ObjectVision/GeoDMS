@@ -19,7 +19,8 @@
 // - Integer coordinates, whose caps are as round as the grid allows, also at a turn of almost 180
 //   degrees.
 // - A thousand lines at RD coordinates.
-// - All six point types, for the buffers of this file and for the two simplify operators.
+// - The four signed point types, for the buffers of this file and dms_simplify_multi_polygon, and all six for
+//   dms_simplify_linestring.
 //
 // Offline and cheap by design (testcases/ rule). Expected: exit 0 on /checks and its subcontainers.
 container oper_dms_buffer_points_arcs
@@ -230,29 +231,12 @@ container oper_dms_buffer_points_arcs
 				parameter<bool> buffer_ok   := all(abs(a - a_line) < 60.0) && all(abs(m - 5.0 * area_32gon) < 60.0) && all(abs(b - area_32gon) < 12.0), IntegrityCheck = "buffer_ok == true";
 				parameter<bool> simplify_ok := #sequence2points(dms_simplify_linestring(line, 5.0)) == 5 && sum(area(dpolygon(dms_simplify_multi_polygon(square, 5.0)), float64)) == 1000000.0, IntegrityCheck = "simplify_ok == true";
 			}
-			container wpoint_ok
+			// of these operators only the simplification of a line takes unsigned coordinates (#1456)
+			container unsigned_ok
 			{
-				attribute<wpoint> pt (V)          := point_xy(uint16(V/x), uint16(V/y), wpoint);
-				attribute<wpoint> line (E, arc)   := points2sequence(pt, V/s);
-				attribute<wpoint> dots (E, multipoint) := points2multi_point(pt, V/s);
-				attribute<wpoint> square (E, polygon) := points2polygon(pt, V/s);
-				attribute<float64> a (E) := area(dpolygon(dms_buffer(line, 10.0, 32b)), float64);
-				attribute<float64> m (E) := area(dpolygon(dms_buffer(dots, 10.0, 32b)), float64);
-				attribute<float64> b (V) := area(dpolygon(dms_buffer(pt, 10.0, 32b)), float64);
-				parameter<bool> buffer_ok   := all(abs(a - a_line) < 60.0) && all(abs(m - 5.0 * area_32gon) < 60.0) && all(abs(b - area_32gon) < 12.0), IntegrityCheck = "buffer_ok == true";
-				parameter<bool> simplify_ok := #sequence2points(dms_simplify_linestring(line, 5.0)) == 5 && sum(area(dpolygon(dms_simplify_multi_polygon(square, 5.0)), float64)) == 1000000.0, IntegrityCheck = "simplify_ok == true";
-			}
-			container upoint_ok
-			{
-				attribute<upoint> pt (V)          := point_xy(uint32(V/x), uint32(V/y), upoint);
-				attribute<upoint> line (E, arc)   := points2sequence(pt, V/s);
-				attribute<upoint> dots (E, multipoint) := points2multi_point(pt, V/s);
-				attribute<upoint> square (E, polygon) := points2polygon(pt, V/s);
-				attribute<float64> a (E) := area(dpolygon(dms_buffer(line, 10.0, 32b)), float64);
-				attribute<float64> m (E) := area(dpolygon(dms_buffer(dots, 10.0, 32b)), float64);
-				attribute<float64> b (V) := area(dpolygon(dms_buffer(pt, 10.0, 32b)), float64);
-				parameter<bool> buffer_ok   := all(abs(a - a_line) < 60.0) && all(abs(m - 5.0 * area_32gon) < 60.0) && all(abs(b - area_32gon) < 12.0), IntegrityCheck = "buffer_ok == true";
-				parameter<bool> simplify_ok := #sequence2points(dms_simplify_linestring(line, 5.0)) == 5 && sum(area(dpolygon(dms_simplify_multi_polygon(square, 5.0)), float64)) == 1000000.0, IntegrityCheck = "simplify_ok == true";
+				attribute<wpoint> line_w (E, arc) := points2sequence(point_xy(uint16(V/x), uint16(V/y), wpoint), V/s);
+				attribute<upoint> line_u (E, arc) := points2sequence(point_xy(uint32(V/x), uint32(V/y), upoint), V/s);
+				parameter<bool> simplify_ok := #sequence2points(dms_simplify_linestring(line_w, 5.0)) == 5 && #sequence2points(dms_simplify_linestring(line_u, 5.0)) == 5, IntegrityCheck = "simplify_ok == true";
 			}
 			container fpoint_ok
 			{

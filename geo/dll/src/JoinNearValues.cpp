@@ -205,7 +205,7 @@ namespace
 	CommonOperGroup cog_jev_u32("join_near_values_uint32", op);
 	CommonOperGroup cog_jev_u64("join_near_values_uint64", op);
 
-	using domains = typelists::points; // domain_elements;
+	using domains = typelists::seq_signed_points; // the spatial index takes no unsigned coordinates (#1456)
 
 	template <typename SqrDistType>
 	struct JNVOpers {

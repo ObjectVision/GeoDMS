@@ -12,13 +12,13 @@
 //      same shapes. The 400 points are fewer than 4 per copy, so the copies get no edge index
 //      (PolygonEdgeIndexParams::MinPointsPerPolygon in geo/dll/src/geom/PolygonEdgeIndex.h) and the walk over all vertices
 //      decides for them, while the 3 shapes themselves do get one. Per point every copy of a shape contains it or none does,
-//      and the shapes must agree with that, in dpoint, ipoint (times 64) and upoint (times 64), whose subtraction wraps.
+//      and the shapes must agree with that, in dpoint, ipoint (times 64) and spoint (times 64).
 // Expected: exit 0 on /checks.
 container oper_point_in_polygon_edge_index
 {
 	unit<dpoint> crd;
 	unit<ipoint> icrd;
-	unit<upoint> ucrd;
+	unit<spoint> scrd;
 
 	parameter<uint32> NrPieces := 40; // per side of a shape of A
 	parameter<uint32> Copies   := 40; // per shape of B
@@ -104,7 +104,7 @@ container oper_point_in_polygon_edge_index
 		attribute<uint32>  pow2: [1, 2, 4];
 		attribute<crd>     geometry  (polygon) := points2polygon(BV/pt, BV/s, BV/o);
 		attribute<icrd>    igeometry (polygon) := points2polygon(BV/ipt, BV/s, BV/o);
-		attribute<ucrd>    ugeometry (polygon) := points2polygon(BV/upt, BV/s, BV/o);
+		attribute<scrd>    sgeometry (polygon) := points2polygon(BV/spt, BV/s, BV/o);
 	}
 	unit<uint32> BV := range(uint32, 0, 300 + 162 + 200)
 	{
@@ -123,7 +123,7 @@ container oper_point_in_polygon_edge_index
 		attribute<float64> y := s == 0[BShape] ? 20.0 + starR * sin(a) : s == 1[BShape] ? combY : (o == 50 || o == 120 ? null_d : 20.0 + 15.0 * sin(a));
 		attribute<crd>     pt  := point_xy(x, y, crd);
 		attribute<icrd>    ipt := point_xy(int32(x * 64.0), int32(y * 64.0), icrd);
-		attribute<ucrd>    upt := point_xy(uint32(x * 64.0), uint32(y * 64.0), ucrd);
+		attribute<scrd>    spt := point_xy(int16(x * 64.0), int16(y * 64.0), scrd);
 	}
 	unit<uint32> Rep := range(uint32, 0, #BShape * Copies)
 	{
@@ -131,7 +131,7 @@ container oper_point_in_polygon_edge_index
 		attribute<float32> rank  := BShape/rank[shape];
 		attribute<crd>     geometry  (polygon) := BShape/geometry[shape];
 		attribute<icrd>    igeometry (polygon) := BShape/igeometry[shape];
-		attribute<ucrd>    ugeometry (polygon) := BShape/ugeometry[shape];
+		attribute<scrd>    sgeometry (polygon) := BShape/sgeometry[shape];
 	}
 	// 300 pseudo-random points and 100 vertices of the shapes
 	unit<uint32> Q := range(uint32, 0, 400)
@@ -142,7 +142,7 @@ container oper_point_in_polygon_edge_index
 		attribute<float64> y := i < 300 ? float64((i * 104729) % 10009) / 10009.0 * 40.0 : BV/y[v];
 		attribute<crd>     pt  := point_xy(x, y, crd);
 		attribute<icrd>    ipt := point_xy(int32(x * 64.0), int32(y * 64.0), icrd);
-		attribute<ucrd>    upt := point_xy(uint32(x * 64.0), uint32(y * 64.0), ucrd);
+		attribute<scrd>    spt := point_xy(int16(x * 64.0), int16(y * 64.0), scrd);
 	}
 
 	container B_d
@@ -169,16 +169,16 @@ container oper_point_in_polygon_edge_index
 		attribute<BShape> rankedRef (Q) := Rep/shape[point_in_ranked_polygon(Q/ipt, Rep/igeometry, Rep/rank)];
 		parameter<uint32> nrInside := sum(uint32(maskIdx > 0));
 	}
-	container B_u
+	container B_s
 	{
-		unit<uint32> AllIdx := point_in_all_polygons(Q/upt, BShape/ugeometry);
-		unit<uint32> AllRef := point_in_all_polygons(Q/upt, Rep/ugeometry);
+		unit<uint32> AllIdx := point_in_all_polygons(Q/spt, BShape/sgeometry);
+		unit<uint32> AllRef := point_in_all_polygons(Q/spt, Rep/sgeometry);
 		attribute<uint32> maskIdx   (Q) := sum(BShape/pow2[AllIdx/second_rel], AllIdx/first_rel);
 		attribute<uint32> maskRef   (Q) := sum(BShape/pow2[Rep/shape[AllRef/second_rel]], AllRef/first_rel);
-		attribute<BShape> pipIdx    (Q) := point_in_polygon(Q/upt, BShape/ugeometry);
-		attribute<BShape> pipRef    (Q) := Rep/shape[point_in_polygon(Q/upt, Rep/ugeometry)];
-		attribute<BShape> rankedIdx (Q) := point_in_ranked_polygon(Q/upt, BShape/ugeometry, BShape/rank);
-		attribute<BShape> rankedRef (Q) := Rep/shape[point_in_ranked_polygon(Q/upt, Rep/ugeometry, Rep/rank)];
+		attribute<BShape> pipIdx    (Q) := point_in_polygon(Q/spt, BShape/sgeometry);
+		attribute<BShape> pipRef    (Q) := Rep/shape[point_in_polygon(Q/spt, Rep/sgeometry)];
+		attribute<BShape> rankedIdx (Q) := point_in_ranked_polygon(Q/spt, BShape/sgeometry, BShape/rank);
+		attribute<BShape> rankedRef (Q) := Rep/shape[point_in_ranked_polygon(Q/spt, Rep/sgeometry, Rep/rank)];
 		parameter<uint32> nrInside := sum(uint32(maskIdx > 0));
 	}
 
@@ -201,8 +201,8 @@ container oper_point_in_polygon_edge_index
 		parameter<bool> b_i_pip    := all(eq_or_both_null(B_i/pipIdx, B_i/pipRef)), IntegrityCheck = "b_i_pip == true";
 		parameter<bool> b_i_ranked := all(eq_or_both_null(B_i/rankedIdx, B_i/rankedRef)), IntegrityCheck = "b_i_ranked == true";
 		parameter<bool> b_i_inside := B_i/nrInside > 50, IntegrityCheck = "b_i_inside == true";
-		parameter<bool> b_u_all    := all(B_u/maskRef == B_u/maskIdx * Copies), IntegrityCheck = "b_u_all == true";
-		parameter<bool> b_u_pip    := all(eq_or_both_null(B_u/pipIdx, B_u/pipRef)), IntegrityCheck = "b_u_pip == true";
-		parameter<bool> b_u_ranked := all(eq_or_both_null(B_u/rankedIdx, B_u/rankedRef)), IntegrityCheck = "b_u_ranked == true";
+		parameter<bool> b_s_all    := all(B_s/maskRef == B_s/maskIdx * Copies), IntegrityCheck = "b_s_all == true";
+		parameter<bool> b_s_pip    := all(eq_or_both_null(B_s/pipIdx, B_s/pipRef)), IntegrityCheck = "b_s_pip == true";
+		parameter<bool> b_s_ranked := all(eq_or_both_null(B_s/rankedIdx, B_s/rankedRef)), IntegrityCheck = "b_s_ranked == true";
 	}
 }

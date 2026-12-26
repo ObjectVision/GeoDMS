@@ -455,11 +455,19 @@ void PaletteControl::CreateAreaOrLengthColumn(TreeItem* container, SharedStr exp
 		{
 			// For PolygonLayers: Area = sum(area(geometry), classification)
 			attrName = "Area";
-			funcExpr = mySSPrintF("sum(Float64(area({}, {})), {})"
-				, featureAttr->GetFullName().c_str()
-				, featureAttr->GetAbstrValuesUnit()->GetValueType()->GetScalarClass()->GetNameID()
-				, exprStr.c_str()
-			);
+			// area takes no unsigned coordinates, and gives null for an area that does not fit in the type of integer coordinates
+			auto scalarClass = featureAttr->GetAbstrValuesUnit()->GetValueType()->GetScalarClass();
+			if (scalarClass->IsIntegral())
+				funcExpr = mySSPrintF("sum(area(dpolygon({}), Float64), {})"
+					, featureAttr->GetFullName().c_str()
+					, exprStr.c_str()
+				);
+			else
+				funcExpr = mySSPrintF("sum(Float64(area({}, {})), {})"
+					, featureAttr->GetFullName().c_str()
+					, scalarClass->GetNameID()
+					, exprStr.c_str()
+				);
 			if (useKm)
 			{
 				attrLabel = "Area [km2]";

@@ -487,7 +487,7 @@ namespace
 	CommonOperGroup cogVoronoi("voronoi", oper_policy::better_not_in_meta_scripting);
 
 	tl_oper::inst_tuple_templ<typelists::seq_points, TriangualizeOperator> trOPers(&cogTR);
-	tl_oper::inst_tuple_templ<typelists::seq_points, VoronoiOperator> voronoiOpers(&cogVoronoi);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, VoronoiOperator> voronoiOpers(&cogVoronoi);
 }
 
 /******************************************************************************/

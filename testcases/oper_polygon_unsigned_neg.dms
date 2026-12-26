@@ -1,0 +1,82 @@
+// An operator that calculates with polygons, or that searches points or arcs with the spatial index, takes no unsigned
+// coordinates (#1456). Such operators subtract coordinates, and the area of a polygon of which the points are in the wrong order
+// is negative. A geometry with unsigned coordinates is converted first, as in oper_polygon_measures_point_types.dms. One operator of
+// each group that is registered separately is tried here, on wpoint or on upoint.
+// EXPECT-FAILURE: area Error: Cannot find operator for these arguments:
+// EXPECT-FAILURE: centroid Error: Cannot find operator for these arguments:
+// EXPECT-FAILURE: mid Error: Cannot find operator for these arguments:
+// EXPECT-FAILURE: centroid_or_mid Error: Cannot find operator for these arguments:
+// EXPECT-FAILURE: center_bound Error: Cannot find operator for these arguments:
+// EXPECT-FAILURE: point_in_polygon Error: Cannot find operator for these arguments:
+// EXPECT-FAILURE: point_in_ranked_polygon Error: Cannot find operator for these arguments:
+// EXPECT-FAILURE: point_in_all_polygons Error: Cannot find operator for these arguments:
+// EXPECT-FAILURE: poly2grid Error: Cannot find operator for these arguments:
+// EXPECT-FAILURE: has_correct_winding Error: Cannot find operator for these arguments:
+// EXPECT-FAILURE: dms_union Error: Cannot find operator for these arguments:
+// EXPECT-FAILURE: dms_union_polygon Error: Cannot find operator for these arguments:
+// EXPECT-FAILURE: dms_polygon_connectivity Error: Cannot find operator for these arguments:
+// EXPECT-FAILURE: dms_buffer_linestring Error: Cannot find operator for these arguments:
+// EXPECT-FAILURE: dms_simplify_multi_polygon Error: Cannot find operator for these arguments:
+// EXPECT-FAILURE: bg_union_polygon Error: Cannot find operator for these arguments:
+// EXPECT-FAILURE: bg_buffer_multi_polygon Error: Cannot find operator for these arguments:
+// EXPECT-FAILURE: bp_buffer_linestring Error: Cannot find operator for these arguments:
+// EXPECT-FAILURE: cgal_union_polygon Error: Cannot find operator for these arguments:
+// EXPECT-FAILURE: cgal_buffer_point Error: Cannot find operator for these arguments:
+// EXPECT-FAILURE: geos_buffer_multi_polygon Error: Cannot find operator for these arguments:
+// EXPECT-FAILURE: box_connectivity Error: Cannot find operator for these arguments:
+// EXPECT-FAILURE: voronoi Error: Cannot find operator for these arguments:
+// EXPECT-FAILURE: connect Error: Cannot find operator for these arguments:
+// EXPECT-FAILURE: connect_info Error: Cannot find operator for these arguments:
+// EXPECT-FAILURE: join_near_values Error: Cannot find operator for these arguments:
+// EXPECT-FAILURE: BoundCenter Error: Cannot find operator for these arguments:
+// EXPECT-FAILURE: arg1 of type DataItem<wpolygon>
+// EXPECT-FAILURE: arg1 of type DataItem<upolygon>
+container oper_polygon_unsigned_neg
+{
+	unit<uint32> One : nrofrows = 1;
+	unit<uint32> Corner : nrofrows = 4
+	{
+		attribute<float64> x : [0, 0, 10, 10];
+		attribute<float64> y : [0, 10, 10, 0];
+		attribute<One>     s := const(0[One], .);
+		attribute<dpoint>  p := point_xy(x, y, dpoint);
+		attribute<wpoint>  w := convert(p, wpoint);
+		attribute<upoint>  u := convert(p, upoint);
+	}
+	unit<wpoint> Grid := range(wpoint, point_yx(0w, 0w), point_yx(10w, 10w));
+
+	attribute<wpoint> w     (One, polygon) := points2polygon(Corner/w, Corner/s);
+	attribute<upoint> u     (One, polygon) := points2polygon(Corner/u, Corner/s);
+	attribute<upoint> u_arc (One, arc)     := points2sequence(Corner/u, Corner/s);
+
+	container checks
+	{
+		attribute<uint16>  area_w         (One)          := area(w);
+		attribute<wpoint>  centroid_w     (One)          := centroid(w);
+		attribute<upoint>  mid_u          (One)          := mid(u);
+		attribute<wpoint>  com_w          (One)          := centroid_or_mid(w);
+		attribute<upoint>  center_bound_u (One)          := center_bound(u);
+		attribute<One>     pip_w          (Corner)       := point_in_polygon(Corner/w, w);
+		attribute<One>     ranked_u       (Corner)       := point_in_ranked_polygon(Corner/u, u, const(1f, One));
+		unit<uint32>       all_w                         := point_in_all_polygons(Corner/w, w);
+		attribute<One>     poly2grid_w    (Grid)         := poly2grid(w, Grid);
+		attribute<bool>    winding_u      (One)          := has_correct_winding(u);
+		attribute<wpoint>  dms_union_w    (One, polygon) := dms_union(w, w);
+		parameter<upoint>  dms_poly_u     (polygon)      := dms_union_polygon(u);
+		unit<uint32>       dms_conn_w                    := dms_polygon_connectivity(w, w);
+		attribute<upoint>  dms_buffer_u   (One, polygon) := dms_buffer_linestring(u_arc, 1.0, 8b);
+		attribute<wpoint>  dms_simplify_w (One, polygon) := dms_simplify_multi_polygon(w, 1.0);
+		parameter<upoint>  bg_poly_u      (polygon)      := bg_union_polygon(u);
+		attribute<wpoint>  bg_buffer_w    (One, polygon) := bg_buffer_multi_polygon(w, 1.0, 8b);
+		parameter<upoint>  cgal_poly_u    (polygon)      := cgal_union_polygon(u);
+		attribute<upoint>  bp_buffer_u    (One, polygon) := bp_buffer_linestring(u_arc, 1.0, 8b);
+		attribute<wpoint>  cgal_buffer_w  (Corner, polygon) := cgal_buffer_point(Corner/w, 1.0, 8b);
+		attribute<upoint>  geos_buffer_u  (One, polygon) := geos_buffer_multi_polygon(u, 1.0, 8b);
+		unit<uint32>       boxes_w                       := box_connectivity(lower_bound(w), upper_bound(w));
+		attribute<upoint>  voronoi_u      (Corner, polygon) := voronoi(Corner/u, upoint);
+		unit<uint32>       connect_u                     := connect(u_arc, Corner/u);
+		container          connect_info_u                := connect_info(u_arc, Corner/u);
+		unit<uint32>       near_w                        := join_near_values(Corner/w, Corner/w, 1.0);
+		parameter<wpoint>  boundcenter_w                 := boundcenter(Grid);
+	}
+}

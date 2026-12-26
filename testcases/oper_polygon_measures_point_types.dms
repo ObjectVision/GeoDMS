@@ -1,0 +1,231 @@
+// centroid, mid, centroid_or_mid, center_bound, area, dms_split_polygon and the point_in_polygon family give the same result for
+// each of the four point types that they take (#1456). They added and subtracted coordinates in the type of the coordinates, and
+// such a sum or difference does not fit in it for a shape wider than half the range of an spoint or ipoint; in centroid, which
+// adds two differences, from a quarter of it. They do not take unsigned coordinates
+// (oper_polygon_unsigned_neg.dms); Unsigned has what is left for a geometry with those.
+//
+// Wrong makes the shapes and the test points below in one point type, scaled: for spoint, and with a scale of 60000 for ipoint,
+// over nearly the whole range of the type. It names the results that differ from those in dpoint, so an empty string is expected
+// for each type.
+container oper_polygon_measures_point_types
+{
+	unit<uint32> Shape : nrofrows = 7
+	{
+		// 1 is wider than half the range of an spoint, and 2 and 6 are as wide as that range. The wrong centroid of 3 lay inside
+		// it, so that centroid_or_mid gave it. The centroid of 4 lies outside it, so that centroid_or_mid gives mid. 6 has enough
+		// corners for the edge index of point_in_polygon.
+		attribute<string>  name : ['square', 'square around (0, 0)', 'square of full width', 'octagon', 'U', 'square with a hole', 'star'];
+		attribute<float32> rank : [3, 2, 0, 4, 6, 5, 1];
+		attribute<uint32>  bit  : [1, 2, 4, 8, 16, 32, 64];
+	}
+	unit<uint32> Corner := union_unit(NamedCorner, StarCorner)
+	{
+		attribute<Shape>   s := union_data(., NamedCorner/s, StarCorner/s);
+		attribute<float64> x := union_data(., NamedCorner/x, StarCorner/x);
+		attribute<float64> y := union_data(., NamedCorner/y, StarCorner/y);
+	}
+	unit<uint32> NamedCorner : nrofrows = 38
+	{
+		attribute<Shape>   s : [0,0,0,0, 1,1,1,1, 2,2,2,2, 3,3,3,3,3,3,3,3, 4,4,4,4,4,4,4,4, 5,5,5,5,5,5,5,5,5,5];
+		attribute<float64> x :
+		[
+			5000.0, 5000.0, 25000.0, 25000.0,   -15000.0, -15000.0, 25000.0, 25000.0,   -32766.0, -32766.0, 32766.0, 32766.0
+		,	-9000.0, -9000.0, -3600.0, 3600.0, 9000.0, 9000.0, 3600.0, -3600.0
+		,	100.0, 100.0, 120.0, 120.0, 180.0, 180.0, 200.0, 200.0
+		,	300.0, 300.0, 340.0, 340.0, 300.0, 310.0, 330.0, 330.0, 310.0, 310.0
+		];
+		attribute<float64> y :
+		[
+			5000.0, 25000.0, 25000.0, 5000.0,   -15000.0, 25000.0, 25000.0, -15000.0,   -32766.0, 32766.0, 32766.0, -32766.0
+		,	-3600.0, 3600.0, 9000.0, 9000.0, 3600.0, -3600.0, -9000.0, -9000.0
+		,	100.0, 200.0, 200.0, 110.0, 110.0, 200.0, 200.0, 100.0
+		,	300.0, 340.0, 340.0, 300.0, 300.0, 310.0, 310.0, 330.0, 330.0, 310.0
+		];
+	}
+	unit<uint32> StarCorner : nrofrows = 64
+	{
+		attribute<Shape>   s := const(6[Shape], .);
+		attribute<float64> a := 2.0 * pi() * float64(id(.)) / 64.0;
+		attribute<float64> r := id(.) % 2 == 0 ? 32000.0 : 20000.0;
+		attribute<float64> x := float64(round(-r * cos(a)));
+		attribute<float64> y := float64(round( r * sin(a)));
+	}
+
+	// the corners themselves, then points among the small shapes 4 and 5, then points over the whole range
+	unit<uint32> Q : nrofrows = 3000
+	{
+		attribute<uint32>  i := uint32(id(.));
+		attribute<Corner>  c := value(i % #Corner, Corner);
+		attribute<float64> x := i < #Corner ? Corner/x[c] : i < 1000 ? 90.0 + float64((i * 7919) % 261) : float64((i * 7919)   % 65533) - 32766.0;
+		attribute<float64> y := i < #Corner ? Corner/y[c] : i < 1000 ? 90.0 + float64((i * 104729) % 263) : float64((i * 104729) % 65521) - 32760.0;
+	}
+
+	// a polygon with a null vertex has no area, no centroid and no mid
+	unit<uint32> One : nrofrows = 1;
+	unit<uint32> NullCorner : nrofrows = 4
+	{
+		attribute<float64> x : [100, 100, null, 200];
+		attribute<float64> y : [100, 200, 200, 100];
+	}
+
+	container Ref
+	{
+		attribute<dpoint>  geometry (Shape, polygon) := points2polygon(point_xy(Corner/x, Corner/y, dpoint), Corner/s);
+		attribute<dpoint>  loc      (Q)     := point_xy(Q/x, Q/y, dpoint);
+		attribute<float64> area_    (Shape) := area(geometry, float64);
+		attribute<dpoint>  centroid_(Shape) := centroid(geometry);
+		attribute<dpoint>  mid_     (Shape) := mid(geometry);
+		attribute<dpoint>  com_     (Shape) := centroid_or_mid(geometry);
+		attribute<Shape>   ranked   (Q)     := point_in_ranked_polygon(loc, geometry, Shape/rank);
+		unit<uint32>       Pairs            := point_in_all_polygons(loc, geometry);
+		attribute<uint32>  mask     (Q)     := sum(Shape/bit[Pairs/second_rel], Pairs/first_rel);
+	}
+
+	// is each point p, scaled back, within one unit of its own type from r?
+	function Near<Px: points>(attribute<Px> p (Shape); attribute<dpoint> r (Shape); parameter<float64> scale)
+	-> parameter<bool> := sum(uint32(isNear)) == #Shape
+	{
+		parameter<float64> tol := 1.01 / scale;
+		attribute<bool> isNear (Shape) := MakeDefined
+			(	abs(float64(pointcol(p)) / scale - pointcol(r)) <= tol
+			&&	abs(float64(pointrow(p)) / scale - pointrow(r)) <= tol
+			,	false
+			);
+	}
+
+	function Wrong<Px: points>(unit<Px> crd; parameter<float64> scale)
+	-> parameter<string> := names
+	{
+		attribute<crd> corner_pt (Corner) := convert(point_xy(Corner/x * scale, Corner/y * scale, dpoint), crd);
+		attribute<crd> loc       (Q)      := convert(point_xy(Q/x * scale, Q/y * scale, dpoint), crd);
+		attribute<crd> geometry  (Shape, polygon) := points2polygon(corner_pt, Corner/s);
+
+		parameter<bool> centroid_ok := Near(centroid(geometry),        Ref/centroid_, scale);
+		parameter<bool> mid_ok      := Near(mid(geometry),             Ref/mid_,      scale);
+		parameter<bool> com_ok      := Near(centroid_or_mid(geometry), Ref/com_,      scale);
+
+		attribute<Shape>  ranked (Q) := point_in_ranked_polygon(loc, geometry, Shape/rank);
+		parameter<bool> ranked_ok := all(eq_or_both_null(ranked, Ref/ranked));
+
+		unit<uint32> Pairs := point_in_all_polygons(loc, geometry);
+		attribute<uint32> mask (Q) := sum(Shape/bit[Pairs/second_rel], Pairs/first_rel);
+		parameter<bool> all_ok := all(mask == Ref/mask);
+
+		// point_in_polygon gives one of the shapes that hold the point
+		attribute<Shape> pip (Q) := point_in_polygon(loc, geometry);
+		parameter<bool> pip_ok := all(IsDefined(pip) == (Ref/mask > 0) && (!IsDefined(pip) || (Ref/mask / Shape/bit[pip]) % 2 == 1));
+
+		// dms_split_polygon takes a ring with a positive area for an outer ring; each shape has one
+		unit<uint32> Parts := dms_split_polygon(geometry);
+		parameter<bool> split_ok := #Parts == #Shape;
+
+		attribute<crd> nullGeometry (One, polygon) := points2polygon(convert(point_xy(NullCorner/x, NullCorner/y, dpoint), crd), const(0[One], NullCorner));
+		parameter<bool> null_ok := !any
+			(	IsDefined(centroid(nullGeometry))
+			||	IsDefined(mid(nullGeometry))
+			||	IsDefined(centroid_or_mid(nullGeometry))
+			);
+
+		parameter<string> names :=
+				(centroid_ok ? '' : ' centroid')
+			+	(mid_ok      ? '' : ' mid')
+			+	(com_ok      ? '' : ' centroid_or_mid')
+			+	(pip_ok      ? '' : ' point_in_polygon')
+			+	(ranked_ok   ? '' : ' point_in_ranked_polygon')
+			+	(all_ok      ? '' : ' point_in_all_polygons')
+			+	(split_ok    ? '' : ' dms_split_polygon')
+			+	(null_ok     ? '' : ' null_vertex');
+	}
+
+	// The number of points for which point_in_polygon gives the right one of 100 strips, each as wide as the coordinates given,
+	// and whether center_bound gives the center of their boxes: with this many polygons, the index over them is split.
+	unit<uint32> Strip : nrofrows = 100;
+	unit<uint32> StripCorner : nrofrows = 400
+	{
+		attribute<Strip>   s := value(id(.) / 4, Strip);
+		attribute<uint32>  k := id(.) % 4;
+		attribute<float64> x := k >= 2 ? 1.0 : 0.0;
+		attribute<float64> y := float64(id(.) / 4) + (k == 1 || k == 2 ? 1.0 : 0.0);
+	}
+	unit<uint32> StripPoint := range(uint32, 0, 4100)
+	{
+		attribute<float64> x := 0.001 + 0.998 * float64(id(.) % 41) / 40.0;
+		attribute<float64> y := float64(id(.) / 41) + 0.5;
+	}
+	function StripsAreRight<Px: points>(unit<Px> crd; parameter<float64> lo; parameter<float64> hi) -> parameter<bool> := index_ok && center_ok
+	{
+		attribute<crd>   geometry (Strip, polygon) := points2polygon(convert(point_xy(lo + StripCorner/x * (hi - lo), lo + StripCorner/y * (hi - lo) / 100.0, dpoint), crd), StripCorner/s);
+		attribute<crd>   point    (StripPoint)     := convert(point_xy(lo + StripPoint/x * (hi - lo), lo + StripPoint/y * (hi - lo) / 100.0, dpoint), crd);
+		attribute<Strip> strip_rel (StripPoint)    := point_in_polygon(point, geometry);
+		parameter<bool>  index_ok  := sum_uint32(IsDefined(strip_rel) && uint32(strip_rel) == uint32(id(StripPoint)) / 41) == 4100;
+		parameter<bool>  center_ok := all(
+				abs(float64(pointcol(center_bound(geometry))) - (lo + hi) / 2.0) <= 1.0
+			&&	abs(float64(pointrow(center_bound(geometry))) - (lo + (float64(id(Strip)) + 0.5) * (hi - lo) / 100.0)) <= 1.0);
+	}
+
+	// area gives its result in the number type of the coordinates, and null when it does not fit in that type.
+	function AreaIsRight<Px: signed_domain_points>(unit<Px> crd; parameter<float64> scale; parameter<float64> maxArea)
+	-> parameter<bool> := shapes_ok && null_ok
+	{
+		attribute<crd> geometry (Shape, polygon) := points2polygon(convert(point_xy(Corner/x * scale, Corner/y * scale, dpoint), crd), Corner/s);
+		attribute<float64> a     (Shape) := float64(area(geometry));
+		attribute<float64> ref_a (Shape) := Ref/area_ * scale * scale;
+		parameter<bool> shapes_ok := all(IsDefined(a) ? a == ref_a : ref_a > maxArea);
+
+		attribute<crd> nullGeometry (One, polygon) := points2polygon(convert(point_xy(NullCorner/x, NullCorner/y, dpoint), crd), const(0[One], NullCorner));
+		parameter<bool> null_ok := !any(IsDefined(area(nullGeometry)));
+	}
+
+	// a geometry with unsigned coordinates: converted to a signed type, the bounds, the length of an arc and a raster domain
+	container Unsigned
+	{
+		unit<uint32> Pt : nrofrows = 4
+		{
+			attribute<float64> x : [0, 0, 10, 10];
+			attribute<float64> y : [0, 10, 10, 0];
+			attribute<dpoint>  p := point_xy(x, y, dpoint);
+			attribute<One>     s := const(0[One], .);
+		}
+		attribute<wpoint> w     (One, polygon) := points2polygon(convert(Pt/p, wpoint), Pt/s);
+		attribute<upoint> u     (One, polygon) := points2polygon(convert(Pt/p, upoint), Pt/s);
+		attribute<wpoint> w_arc (One, arc)     := points2sequence(convert(Pt/p, wpoint), Pt/s);
+		attribute<upoint> u_arc (One, arc)     := points2sequence(convert(Pt/p, upoint), Pt/s);
+		unit<ipoint>      I;
+		unit<wpoint>      Grid                 := range(gridset(I, point_yx(1.0, 1.0), point_yx(0.0, 0.0), wpoint), point_yx(0w, 0w), point_yx(20w, 20w));
+
+		parameter<bool> area_ok   := all(area(dpolygon(w), float64) == 100.0) && all(area(dpolygon(u), float64) == 100.0);
+		parameter<bool> bound_ok  := all(upper_bound(w) == const(point_xy(10w, 10w, wpoint), One)) && all(upper_bound(u) == const(point_xy(10, 10, upoint), One));
+		parameter<bool> length_ok := all(float64(arc_length(w_arc)) == 30.0) && all(float64(arc_length(u_arc)) == 30.0);
+		parameter<bool> grid_ok   := sum_uint32(IsDefined(poly2grid(convert(w, I), Grid))) == 100;
+	}
+
+	container checks
+	{
+		// the reference itself, for the shapes of which the area and the centroid are known; the star is point symmetric
+		attribute<float64> area_expected (Shape) : [400000000, 1600000000, 4294443024, 265680000, 4600, 1200, null];
+		attribute<float64> col_expected  (Shape) : [15000.0, 5000.0, 0.0, 0.0, 150.0, 320.0, 0.0];
+		attribute<float64> row_expected  (Shape) : [15000.0, 5000.0, 0.0, 0.0, 144.130435, 320.0, 0.0];
+		parameter<bool> ref_area     := all(Ref/area_ == area_expected || !IsDefined(area_expected)), IntegrityCheck = "ref_area == true";
+		parameter<bool> ref_centroid := all(abs(pointcol(Ref/centroid_) - col_expected) < 0.00001 && abs(pointrow(Ref/centroid_) - row_expected) < 0.00001), IntegrityCheck = "ref_centroid == true";
+		parameter<bool> ref_inside   := all(pcount(Ref/Pairs/second_rel) > 10), IntegrityCheck = "ref_inside == true";
+
+		parameter<string> dpoint_      := Wrong(dpoint,     1.0), IntegrityCheck = "dpoint_ == ''";
+		parameter<string> fpoint_      := Wrong(fpoint,     1.0), IntegrityCheck = "fpoint_ == ''";
+		parameter<string> spoint_      := Wrong(spoint,     1.0), IntegrityCheck = "spoint_ == ''";
+		parameter<string> ipoint_      := Wrong(ipoint,     1.0), IntegrityCheck = "ipoint_ == ''";
+		parameter<string> ipoint_large := Wrong(ipoint, 60000.0), IntegrityCheck = "ipoint_large == ''";
+
+		parameter<bool> area_spoint       := AreaIsRight(spoint,     1.0,      32767.0), IntegrityCheck = "area_spoint == true";
+		parameter<bool> area_ipoint       := AreaIsRight(ipoint,     1.0, 2147483647.0), IntegrityCheck = "area_ipoint == true";
+		parameter<bool> area_ipoint_large := AreaIsRight(ipoint, 60000.0, 2147483647.0), IntegrityCheck = "area_ipoint_large == true";
+
+		parameter<bool> unsigned_area   := Unsigned/area_ok,   IntegrityCheck = "unsigned_area == true";
+		parameter<bool> unsigned_bound  := Unsigned/bound_ok,  IntegrityCheck = "unsigned_bound == true";
+		parameter<bool> unsigned_length := Unsigned/length_ok, IntegrityCheck = "unsigned_length == true";
+		parameter<bool> unsigned_grid   := Unsigned/grid_ok,   IntegrityCheck = "unsigned_grid == true";
+
+		parameter<bool> strips_dpoint := StripsAreRight(dpoint, -2000000000.0, 2000000000.0), IntegrityCheck = "strips_dpoint == true";
+		parameter<bool> strips_spoint := StripsAreRight(spoint,      -32000.0,      32000.0), IntegrityCheck = "strips_spoint == true";
+		parameter<bool> strips_ipoint := StripsAreRight(ipoint, -2000000000.0, 2000000000.0), IntegrityCheck = "strips_ipoint == true";
+	}
+}

@@ -1,4 +1,4 @@
-*Draft: covers the fixes of 23 December 2026 from the code audit, #1344, #1446 and #1452. Still to be added: the other changes since 21.0.0, the status of the release and the table of setups.*
+*Draft: covers the fixes of 23 December 2026 from the code audit, #1344, #1446, #1452 and #1456. Still to be added: the other changes since 21.0.0, the status of the release and the table of setups.*
 
 GeoDms 21.1.0 contains the changes since 21.0.0. Please read the last section before upgrading. The linked wiki pages give the details.
 
@@ -24,9 +24,23 @@ GeoDms 21.1.0 contains the changes since 21.0.0. Please read the last section be
 These results were wrong and change:
 
 - `mod` of floating point values with a quotient of 2^24 or more (float32) or 2^53 or more (float64) gave a meaningless remainder and now gives the right one ([Mod](https://github.com/ObjectVision/GeoDMS/wiki/Mod)).
+- `centroid`, `mid`, `centroid_or_mid`, `point_in_polygon`, `point_in_ranked_polygon`, `point_in_all_polygons` and `dms_split_polygon` were wrong for `spoint` and `ipoint` shapes wider than half the range of the type, and `centroid` from a quarter of it. Now these types give the results of `dpoint`, with `centroid` and `mid` in whole coordinates ([#1456](https://github.com/ObjectVision/GeoDMS/issues/1456)).
+- `mid`, and `centroid_or_mid` where it gives the `mid`, can differ from before for any polygon with integer coordinates, because they no longer cut off decimals along the way: mostly by one unit, and by more for an irregular shape. The result is now at most one unit from the exact middle ([Mid](https://github.com/ObjectVision/GeoDMS/wiki/Mid)).
+- A polygon with integer coordinates and a null vertex gives a null `area`, `centroid`, `mid` and `centroid_or_mid`, as one with `fpoint` or `dpoint` coordinates already did ([Area](https://github.com/ObjectVision/GeoDMS/wiki/Area)).
+- `center_bound` of a polygon and `boundcenter` of a unit were wrong for integer types when the two bounds add up to more than the type holds: the center of an `spoint` box from 20000 to 30000 was -7768 ([#1456](https://github.com/ObjectVision/GeoDMS/issues/1456)).
+- `dyna_point` and its variants made far too many points along a segment of `wpoint` or `upoint` coordinates that runs towards 0 ([#1456](https://github.com/ObjectVision/GeoDMS/issues/1456)).
+- The map view places the label of a polygon with integer coordinates where `centroid_or_mid` puts it, and the Area column of its legend no longer misses an area that does not fit in the type of the coordinates.
 - `unique_with_null` of a sorted floating point attribute gave a row for each null and now gives one row for all nulls.
 - `dms_buffer_multi_polygon` with 0 segments per quarter circle cut every corner off straight and now takes 0 as 1, as GEOS does; that only changes corners that turn by 135 degrees or more. With integer coordinates, a very sharp corner lacked its round tip and now has it ([dms_buffer_multi_polygon](https://github.com/ObjectVision/GeoDMS/wiki/dms_buffer_multi_polygon)).
 - `nth_element_weighted` with a null target weight gave a value and now gives null ([Nth_element_weighted](https://github.com/ObjectVision/GeoDMS/wiki/Nth_element_weighted)).
+
+These operators no longer take unsigned coordinates (`wpoint` or `upoint`); convert the geometry first, as in `area(dpolygon(geometry), float64)` ([#1456](https://github.com/ObjectVision/GeoDMS/issues/1456)):
+
+- Every operator that calculates with polygons, such as `area`, `centroid`, `mid`, `centroid_or_mid`, `center_bound`, `point_in_polygon`, `poly2grid`, `voronoi` and the overlay, dissolve, buffer and simplify operators of all geometry libraries. `area`, `centroid`, `mid`, `centroid_or_mid` and the `point_in_polygon` family were wrong for most of such polygons ([polygon operators](https://github.com/ObjectVision/GeoDMS/wiki/polygon-operators)).
+- The `connect` family, including `connect_info`, `dist_info` and `connect_matrix`, and `join_near_values` ([connect](https://github.com/ObjectVision/GeoDMS/wiki/Connect), [join_near_values](https://github.com/ObjectVision/GeoDMS/wiki/join_near_values)).
+- `boundcenter` of a `wpoint` or `upoint` unit ([boundcenter](https://github.com/ObjectVision/GeoDMS/wiki/Boundcenter)).
+
+Raster domains with `wpoint` or `upoint` coordinates, also as the target of `poly2grid`, the other operators on arcs, such as `arc_length` and `dyna_point`, and the conversions to and from `wpolygon` and `upolygon` still take them.
 
 These arguments gave a meaningless result and are now an error:
 

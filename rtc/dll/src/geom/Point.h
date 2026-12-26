@@ -382,6 +382,12 @@ inline Point<ReturnType> Diff(const Point<T>& p1, const Point<T>& p2)
 		return Point<ReturnType>(ReturnType(p1.first - p2.first), ReturnType(p1.second - p2.second));
 }
 
+// The type to compute the differences of coordinates of type T in, for the functions that walk along the vertices of a polygon
+// (Area.h, Centroid.h, CalcWidth.h, IsInside.h): Float64 holds the difference of two integer coordinates of up to 32 bits, and
+// the sum of two such differences, exactly, where T would wrap (#1456). Float coordinates are subtracted in their own type.
+template <typename T>
+using diff_scalar_t = std::conditional_t<std::is_integral_v<T>, Float64, T>;
+
 template <typename ReturnType, typename PU>
 inline ReturnType SqrDist(PU p1, PU p2) // for point types of their own, such as GPoint
 {

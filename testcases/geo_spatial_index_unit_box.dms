@@ -21,16 +21,6 @@ container geo_spatial_index_unit_box
 	unit<uint32> IAB  := join_near_values(IA/p, IB/p, 1.0);
 	unit<uint32> IBB  := join_near_values(IB/p, IB/p, 0.5);
 
-	// wpoint, the same places in an unsigned coordinate
-	unit<wpoint> W;
-	unit<uint32> WA: nrofrows = 1 { attribute<W> p := point_xy(const(0w, .), const(0w, .), W); }
-	unit<uint32> WB: nrofrows = 24
-	{
-		attribute<uint16> x := id(.) % 3 == 1 ? 1w : 0w;
-		attribute<W>      p := point_xy(x, const(0w, .), W);
-	}
-	unit<uint32> WAB := join_near_values(WA/p, WB/p, 1.0);
-
 	// ipoint, box [(-1,0), (0,1)]: (-1 + 0) / 2 truncates to 0, so x = -1 is low and x = 0 high, but the first 19 lie
 	// at x = -1, 10 at y = 0 and 9 at y = 1, all in the x-low, y-high quadrant, whose box is the box again. The last, at
 	// (0,0), lies in another quadrant and does split the node.
@@ -94,7 +84,6 @@ container geo_spatial_index_unit_box
 		parameter<uint32>  nIAB    := #IAB,                        IntegrityCheck = "nIAB == 24";
 		parameter<uint32>  sumIAB  := sum(uint32(IAB/second_rel)), IntegrityCheck = "sumIAB == 276";  // 0 + 1 + ... + 23
 		parameter<uint32>  nIBB    := #IBB,                        IntegrityCheck = "nIBB == 320";    // 16 * 16 at (0,0) + 8 * 8 at (1,0)
-		parameter<uint32>  nWAB    := #WAB,                        IntegrityCheck = "nWAB == 24";
 		parameter<uint32>  nNAB    := #NAB,                        IntegrityCheck = "nNAB == 20";     // (0,0) and (-1,1) at distance 1
 		parameter<uint32>  nNBB    := #NBB,                        IntegrityCheck = "nNBB == 182";    // 10 * 10 + 9 * 9 + 1 * 1
 		parameter<float64> dxD     := max(DB/x) - min(DB/x),       IntegrityCheck = "dxD > 0.0";      // the literal is one ULP above 1.0

@@ -3,6 +3,8 @@
 // dyna_point_with_ends on parameters (a void point domain): the sequence_rel sub-item does not
 // exist for that domain, and the end-point write went through its null channel. Start point,
 // 3, 6, 9 and the end point at 10: 5 points. Expected: exit 0 on /checks.
+// dyna_point along a segment of wpoint or upoint coordinates that runs towards 0 (#1456): the difference of its ends wrapped, so
+// that a segment of length 100 seemed 65436 long and got over 2000 points.
 container dyna_point_dist
 {
 	unit<fpoint> Crd;
@@ -18,8 +20,25 @@ container dyna_point_dist
 	parameter<Crd> pq := point_xy(10f, 0f, Crd);
 	unit<uint32> dpe := dyna_point_with_ends(pp, pq, 3f);
 
+	// from 100 to 200 and back, in steps of 30: 100, 130, 160, 190, 180, 150, 120; for upoint 10 million times as large
+	unit<uint32> There : nrofrows = 2
+	{
+		attribute<uint32> a : [100, 200];
+		attribute<uint32> b : [200, 100];
+		attribute<wpoint> wa := point_xy(uint16(a), const(uint16(50), .), wpoint);
+		attribute<wpoint> wb := point_xy(uint16(b), const(uint16(50), .), wpoint);
+		attribute<upoint> ua := point_xy(a * 10000000, const(uint32(50), .), upoint);
+		attribute<upoint> ub := point_xy(b * 10000000, const(uint32(50), .), upoint);
+	}
+	unit<uint32> dpw := dyna_point(There/wa, There/wb, uint16(30));
+	unit<uint32> dpu := dyna_point(There/ua, There/ub, uint32(300000000));
+
 	container checks
 	{
+		parameter<uint32> nw := #dpw, IntegrityCheck = "nw == 7";
+		parameter<uint32> nu := #dpu, IntegrityCheck = "nu == 7";
+		parameter<string> xw := asList(string(pointcol(dpw/point)), ' '), IntegrityCheck = "xw == '100 130 160 190 180 150 120'";
+		parameter<string> xu := asList(string(pointcol(dpu/point) / 10000000), ' '), IntegrityCheck = "xu == '100 130 160 190 180 150 120'";
 		parameter<uint32> n   := #dp,  IntegrityCheck = "n == 5";
 		parameter<uint32> ne  := #dpe, IntegrityCheck = "ne == 5";
 		parameter<uint32> ord := max(dpe/ordinal) + 1, IntegrityCheck = "ord == 5"; // the ordinal channel was written for all 5 points

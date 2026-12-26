@@ -17,22 +17,13 @@
 
 //**************************************************************************
 
-// A vertex relative to the point tested: the point subtracted from it. For a signed integer coordinate the subtraction is
-// done in the unsigned type and converted back, which wraps as the processor wraps a signed difference, so the result is
-// that of the plain subtraction in the generated code, without its undefined behaviour: a null coordinate of an ipoint is
-// the lowest int32, and its difference with a coordinate of the point does not fit (#1385). IsInside and PolygonEdgeIndex
+// A vertex relative to the point tested: the point subtracted from it, for integer coordinates in Float64, which holds every
+// such difference exactly. A null integer coordinate counts as the number that stands for null. IsInside and PolygonEdgeIndex
 // (geo/dll/src/geom) both use it, so that they test the same differences.
-template <typename PointType>
-PointType RelativeTo(PointType vertex, PointType point)
+template <typename T>
+Point<diff_scalar_t<T>> RelativeTo(const Point<T>& vertex, const Point<T>& point)
 {
-	using T = typename PointType::field_type;
-	if constexpr (std::is_integral_v<T> && std::is_signed_v<T>)
-	{
-		using U = std::make_unsigned_t<T>;
-		return PointType(T(U(vertex.first) - U(point.first)), T(U(vertex.second) - U(point.second)));
-	}
-	else
-		return vertex - point;
+	return Diff<diff_scalar_t<T>>(vertex, point);
 }
 
 // Does the edge from prevPoint to thisPoint, both relative to the point tested, cross the horizontal half-line from that point
@@ -68,11 +59,11 @@ bool IsInside(ConstPointIter polyBegin, ConstPointIter polyEnd, PointType point)
 
 	bool c = false;   // count #segments right of point
 
-	PointType prevPoint = RelativeTo(PointType(polyEnd[-1]), point); // use point as base for numerical stability
+	auto prevPoint = RelativeTo(PointType(polyEnd[-1]), point); // use point as base for numerical stability
 
 	while (polyBegin != polyEnd)
 	{
-		PointType thisPoint = RelativeTo(PointType(*polyBegin), point); // use base again
+		auto thisPoint = RelativeTo(PointType(*polyBegin), point); // use base again
 		++polyBegin;
 		if (IsCrossingRightOfOrigin(prevPoint, thisPoint))
 			c = !c;

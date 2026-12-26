@@ -186,6 +186,9 @@ template <typename PointType, typename ObjectPtr> using LeafTypeGetter_t = typen
 template <typename T, typename ObjectPtr>
 struct SpatialIndex
 {
+	// no unsigned coordinates (#1456): no operator that searches this index is instantiated for them
+	static_assert(std::is_signed_v<T>);
+
 	using ObjectPtrType = ObjectPtr;
 	using DistType	    = T;
 
@@ -244,10 +247,12 @@ struct SpatialIndex
 	}
 	static void Loosen(T& lo, T& hi, T rootLo, T rootHi)
 	{
-		// lo and hi lie within [rootLo, rootHi], so neither difference below wraps for an unsigned type
-		T margin = T((hi - lo) / LooseMarginDivisor);
-		lo = (lo - rootLo < margin) ? rootLo : T(lo - margin);
-		hi = (rootHi - hi < margin) ? rootHi : T(hi + margin);
+		// lo and hi lie within [rootLo, rootHi], so no difference below is negative. Those of an integer type are taken in its
+		// unsigned type, which holds them for a box wider than half the range of a signed type too, and none wraps (#1456).
+		using U = typename unsigned_type<T>::type;
+		U margin = U(U(U(hi) - U(lo)) / LooseMarginDivisor);
+		lo = (U(U(lo) - U(rootLo)) < margin) ? rootLo : T(U(lo) - margin);
+		hi = (U(U(rootHi) - U(hi)) < margin) ? rootHi : T(U(hi) + margin);
 	}
 
 	// The point by which an object chooses a quadrant: a point itself, and the centre of the extents of the others.

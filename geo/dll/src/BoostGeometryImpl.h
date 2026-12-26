@@ -2496,7 +2496,7 @@ struct ReversePolygonOperator : public AbstrUnaryPolygonOperator
 // Vertices are carried over from the input unchanged - the only points that disappear are the
 // repeats and spikes that geos_create_linear_ring drops, the same normalisation every geometry
 // reader in GeoDMS already applies. Because GEOS is used for the ANALYSIS only, this is exact for
-// integer coordinates as well, so the operator is registered for every point type.
+// integer coordinates as well, so the operator is registered for every signed point type.
 //
 // It does not repair self-intersections: for a bow-tie the signed area is not an orientation
 // indicator at all (the lobes cancel, and a symmetric bow-tie has area exactly 0), and repairing

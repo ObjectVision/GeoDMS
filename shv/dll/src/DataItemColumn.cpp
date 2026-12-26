@@ -131,6 +131,12 @@ static AggrMethod DefaultAggrMethod(const AbstrDataItem* adi)
 	return AggrMethod::count;
 }
 
+// centroid and dms_union_polygon, as every operator on polygons, take no unsigned coordinates (#1456)
+static bool HasSignedCoordinates(const ValueClass* vc)
+{
+	return vc->GetNrDims() == 2 && vc->GetScalarClass()->IsSigned();
+}
+
 static bool Allowed(const AbstrDataItem* adi, AggrMethod am)
 {
 	const AbstrUnit* avu = adi->GetAbstrValuesUnit();
@@ -156,7 +162,7 @@ static bool Allowed(const AbstrDataItem* adi, AggrMethod am)
 			return vcm == ValueComposition::Single;
 
 		case AggrMethod::union_polygon:
-			return vc->GetNrDims() == 2 && vcm == ValueComposition::Polygon; // dms_union_polygon takes every point type
+			return vcm == ValueComposition::Polygon && HasSignedCoordinates(vc);
 
 		case AggrMethod::modus:
 		case AggrMethod::modus_count:
@@ -190,7 +196,7 @@ static bool Allowed(const AbstrDataItem* adi, AggrMethod am)
 				&& vc->GetValueClassID() != ValueClassID::VT_UInt4;
 
 		case AggrMethod::mean:
-			return vcm == ValueComposition::Single || vc->GetNrDims() == 2;
+			return vcm == ValueComposition::Single || HasSignedCoordinates(vc);
 	}
 	return false;
 }

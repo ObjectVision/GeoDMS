@@ -252,10 +252,10 @@ namespace
 	template <typename P> using DmsXorOperator        = DmsOverlayOperator<P, BoolOp::Xor>;
 	template <typename P> using DmsDifferenceOperator = DmsOverlayOperator<P, BoolOp::Difference>;
 
-	tl_oper::inst_tuple_templ<typelists::points, DmsIntersectOperator > dmsIntersectOperators (grDmsIntersect);
-	tl_oper::inst_tuple_templ<typelists::points, DmsUnionOperator     > dmsUnionOperators     (grDmsUnion);
-	tl_oper::inst_tuple_templ<typelists::points, DmsXorOperator       > dmsXorOperators       (grDmsXOR);
-	tl_oper::inst_tuple_templ<typelists::points, DmsDifferenceOperator> dmsDifferenceOperators(grDmsDifference);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, DmsIntersectOperator > dmsIntersectOperators (grDmsIntersect);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, DmsUnionOperator     > dmsUnionOperators     (grDmsUnion);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, DmsXorOperator       > dmsXorOperators       (grDmsXOR);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, DmsDifferenceOperator> dmsDifferenceOperators(grDmsDifference);
 
 	// three arguments: an explicit grid size, the tolerance
 	template <typename P> using DmsIntersectGridOperator  = DmsOverlayGridOperator<P, BoolOp::Intersection>;
@@ -263,8 +263,8 @@ namespace
 	template <typename P> using DmsXorGridOperator        = DmsOverlayGridOperator<P, BoolOp::Xor>;
 	template <typename P> using DmsDifferenceGridOperator = DmsOverlayGridOperator<P, BoolOp::Difference>;
 
-	tl_oper::inst_tuple_templ<typelists::points, DmsIntersectGridOperator > dmsIntersectGridOperators (grDmsIntersect);
-	tl_oper::inst_tuple_templ<typelists::points, DmsUnionGridOperator     > dmsUnionGridOperators     (grDmsUnion);
-	tl_oper::inst_tuple_templ<typelists::points, DmsXorGridOperator       > dmsXorGridOperators       (grDmsXOR);
-	tl_oper::inst_tuple_templ<typelists::points, DmsDifferenceGridOperator> dmsDifferenceGridOperators(grDmsDifference);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, DmsIntersectGridOperator > dmsIntersectGridOperators (grDmsIntersect);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, DmsUnionGridOperator     > dmsUnionGridOperators     (grDmsUnion);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, DmsXorGridOperator       > dmsXorGridOperators       (grDmsXOR);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, DmsDifferenceGridOperator> dmsDifferenceGridOperators(grDmsDifference);
 }

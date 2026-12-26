@@ -324,8 +324,23 @@ inline Float64 AsFloat64(Range<T> x )
 	throwIllegalAbstract(MG_POS, "Range::AsFloat64");
 }
 
+// Integer coordinates of up to 32 bits are added in Int64: in their own type the sum wrapped, so that the center of a box from
+// 40000 to 60000 in uint16 was 17232 (#1456). As before, half a unit is cut off towards 0.
 template <class T> inline
-T Center(Range<T> r) { return (r.first+r.second) / scalar_of_t<T>(2); }
+T Center(Range<T> r)
+{
+	using S = scalar_of_t<T>;
+	if constexpr (std::is_integral_v<S> && sizeof(S) < sizeof(Int64))
+	{
+		auto centerOf = [](S a, S b) { return S((Int64(a) + Int64(b)) / 2); };
+		if constexpr (std::is_same_v<T, S>)
+			return centerOf(r.first, r.second);
+		else
+			return T(centerOf(r.first.first, r.second.first), centerOf(r.first.second, r.second.second));
+	}
+	else
+		return (r.first+r.second) / S(2);
+}
 
 // In the unsigned type, so that the size of a range that spans more than half of a signed type, such as
 // -2147483647 to 2147483647 of int32, is no signed overflow.

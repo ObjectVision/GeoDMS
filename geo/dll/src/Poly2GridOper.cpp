@@ -465,7 +465,7 @@ void rasterize_one_shape(AbstrRasterizeInfo* rasterInfo, my_vec_t<DPoint>& poSha
 // This is templated over the point type in the value unit.
 std::shared_ptr<const AbstrBoundingBoxCache> GetSequenceBounds(const AbstrDataItem* polyAttr, bool mustPrepare)
 {
-	return visit_and_return_result<typelists::seq_points, std::shared_ptr<const AbstrBoundingBoxCache> >(
+	return visit_and_return_result<typelists::seq_signed_points, std::shared_ptr<const AbstrBoundingBoxCache> >(
 		polyAttr->GetAbstrValuesUnit(),
 		[polyAttr, mustPrepare]<typename P >(const Unit<P>*)
 		{
@@ -512,7 +512,7 @@ namespace poly2grid
 	// Factory for polymorphic sequence getter based on values unit.
 	auto CreateSequenceGetter(const AbstrUnit* polygonCoordinateUnit)
 	{
-		return visit_and_return_result<typelists::seq_points, AbstrSequenceGetter*>(
+		return visit_and_return_result<typelists::seq_signed_points, AbstrSequenceGetter*>(
 			polygonCoordinateUnit,
 			[]<typename P >(const Unit<P>*)
 		{
@@ -948,7 +948,7 @@ struct Poly2AllGridsOperator : public BinaryOperator
 //											INSTANTIATION
 // *****************************************************************************
 //
-// Instantiate operators for all supported polygon coordinate types (seq_points)
+// Instantiate operators for all supported polygon coordinate types (seq_signed_points)
 // and raster domain point types (domain_points).
 //
 	template <typename DomPoint>
@@ -980,6 +980,6 @@ struct Poly2AllGridsOperator : public BinaryOperator
 
 namespace
 {
-	tl_oper::inst_tuple_templ<typelists::seq_points, Poly2gridOperators> operInstances;
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, Poly2gridOperators> operInstances;
 }
 

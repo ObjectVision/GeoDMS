@@ -529,7 +529,7 @@ struct ConnectMatrixOperators
 	ConnectMatrixOperator<PointType, UInt32, match_type::ne, Float32, true, true > dm_ne32k;
 };
 
-tl_oper::inst_tuple_templ<typelists::seq_points, ConnectMatrixOperators> connectMatrixOperatorInstances;
+tl_oper::inst_tuple_templ<typelists::seq_signed_points, ConnectMatrixOperators> connectMatrixOperatorInstances;
 
 } // namespace
 

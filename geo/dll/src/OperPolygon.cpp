@@ -1236,7 +1236,7 @@ public:
 			if (!isFirstPoint)
 				if (*last_i2 != *i1)
 					isFirstPoint = true;
-			PointType segment = *i2 - *i1;
+			DPoint segment = Diff<Float64>(*i2, *i1); // not in the type of the coordinates, where an unsigned difference wraps (#1456)
 			Float64 segmLength = sqrt(Norm<Float64>(segment));
 			if (isFirstPoint)
 			{
@@ -1286,7 +1286,7 @@ public:
 			if (!isFirstPoint)
 				if (*last_i2 != *i1)
 					isFirstPoint = true;
-			DPoint segment = *i2 - *i1;
+			DPoint segment = Diff<Float64>(*i2, *i1);
 			Float64 segmLengthOrg = sqrt(Norm<Float64>(segment));
 			Float64 segmLength = segmLengthOrg;
 			if (isFirstPoint)
@@ -2415,7 +2415,6 @@ namespace
 		// Functors that return extreme value for empty and null sequences; checked version returns undefined for null sequecnes
 		UnaryAttrFuncOperator<LowerBoundFunc <T> > lb;
 		UnaryAttrFuncOperator<UpperBoundFunc <T> > ub;
-		UnaryAttrFuncOperator<CenterBoundFunc<T> > cb;
 
 		// Functors that return Undefined for empty and null sequences
 		UnaryAttrSpecialFuncOperator<FirstFunc<T> > firstP;
@@ -2461,7 +2460,6 @@ namespace
 		SequenceOperators()
 			: lb(&cogLB)
 			, ub(&cogUB)
-			, cb(&cogCB)
 
 			, firstP(&cogFP)
 			, lastP(&cogLP)
@@ -2532,15 +2530,19 @@ namespace
 
 	};
 
-	template <typename P>
-	struct GeometricOperators
+	// the centre of the bounding box; not for unsigned points, see PolygonOperators
+	template <typename T>
+	struct CenterBoundOperator
 	{
+		UnaryAttrFuncOperator<CenterBoundFunc<T> > cb;
 
-		// Functors that return Undefined for empty and null sequences
-		UnaryAttrSpecialFuncOperator<CentroidFunc     <P> > centroid;
-		UnaryAttrSpecialFuncOperator<MidFunc          <P> > mid;
-		UnaryAttrSpecialFuncOperator<CentroidOrMidFunc<P> > centroidOrMid;
+		CenterBoundOperator() : cb(&cogCB) {}
+	};
 
+	// the operators on arcs, for all point types
+	template <typename P>
+	struct ArcOperators
+	{
 	//Casted functions that result in scalars
 		// Functors that return 0 for both empty and null sequences.
 		// Each is registered twice (issue #1119): a binary form where the 2nd argument drives an
@@ -2548,27 +2550,13 @@ namespace
 		// unit from the geometry's coordinate system.
 		MeasureConvertOperator<ArcLengthFunc<P> > arcLength;    MeasureAutoOperator<ArcLengthFunc<P> > arcLengthAuto;
 		MeasureConvertOperator<MlsLengthFunc<P> > mlsLength;    MeasureAutoOperator<MlsLengthFunc<P> > mlsLengthAuto;
-		MeasureConvertOperator<AreaFunc     <P> > area;         MeasureAutoOperator<AreaFunc     <P> > areaAuto;
 
-		PointInPolygonOperator<P> pip;
-		PointInRankedPolygonOperator<P, UInt8> pirpu8;
-		PointInRankedPolygonOperator<P, UInt32> pirpu32;
-		PointInRankedPolygonOperator<P, Int32>  pirpi32;
-		PointInRankedPolygonOperator<P, Float32> pirpf32;
-		PointInRankedPolygonOperator<P, Float64>  pirpf64;
-
-		PointInAllPolygonsOperator<P> piap;
 		DynaPointOperator<P>      dynaPoint1, dynaPoint2, dynaPoint3, dynaPoint4;
 		DynaPointOperator<P>      dynaPoint1_64, dynaPoint2_64, dynaPoint3_64, dynaPoint4_64;
 
-		GeometricOperators()
-			:	centroid     (&cogCentroid)
-			,	mid          (&cogMid)
-			,	centroidOrMid(&cogCentroidOrMid)
-
-			,	arcLength(&cogAL),     arcLengthAuto(&cogAL)
+		ArcOperators()
+			:	arcLength(&cogAL),     arcLengthAuto(&cogAL)
 			,	mlsLength(&cogMLSL),   mlsLengthAuto(&cogMLSL)
-			,	area(&cogAREA),        areaAuto(&cogAREA)
 			,	dynaPoint1(&cogDynaPoint,           DoCreateNrOrgEntity | DoCreateOrdinal)
 			,	dynaPoint2(&cogDynaPointWithEnds,   DoCreateNrOrgEntity | DoCreateOrdinal | DoIncludeEndPoints)
 			,	dynaPoint3(&cogDynaSegment,         DoCreateNextPoint | DoCreateNrOrgEntity | DoCreateOrdinal)
@@ -2581,9 +2569,42 @@ namespace
 
 	};
 
+	// The operators on polygons are there for signed coordinates only (#1456). They work with differences of coordinates, and
+	// the area is negative for a polygon of which the points are in the wrong order; an unsigned type holds neither.
+	template <typename P>
+	struct PolygonOperators
+	{
+		// Functors that return Undefined for empty and null sequences
+		UnaryAttrSpecialFuncOperator<CentroidFunc     <P> > centroid;
+		UnaryAttrSpecialFuncOperator<MidFunc          <P> > mid;
+		UnaryAttrSpecialFuncOperator<CentroidOrMidFunc<P> > centroidOrMid;
+
+		// registered twice, as arc_length above
+		MeasureConvertOperator<AreaFunc<P> > area;    MeasureAutoOperator<AreaFunc<P> > areaAuto;
+
+		PointInPolygonOperator<P> pip;
+		PointInRankedPolygonOperator<P, UInt8> pirpu8;
+		PointInRankedPolygonOperator<P, UInt32> pirpu32;
+		PointInRankedPolygonOperator<P, Int32>  pirpi32;
+		PointInRankedPolygonOperator<P, Float32> pirpf32;
+		PointInRankedPolygonOperator<P, Float64>  pirpf64;
+
+		PointInAllPolygonsOperator<P> piap;
+
+		PolygonOperators()
+			:	centroid     (&cogCentroid)
+			,	mid          (&cogMid)
+			,	centroidOrMid(&cogCentroidOrMid)
+			,	area(&cogAREA),        areaAuto(&cogAREA)
+		{}
+	};
+
 	tl_oper::inst_tuple_templ<typelists::seq_points , SequenceOperators > seqOperPointInstances;
 	tl_oper::inst_tuple_templ<typelists::num_objects, SequenceOperators > seqOperNumericInstances;
-	tl_oper::inst_tuple_templ<typelists::seq_points , GeometricOperators> pointOperInstances;
+	tl_oper::inst_tuple_templ<typelists::seq_points , ArcOperators      > arcOperInstances;
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, PolygonOperators   > polygonOperInstances;
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, CenterBoundOperator> centerBoundPointInstances;
+	tl_oper::inst_tuple_templ<typelists::num_objects,       CenterBoundOperator> centerBoundNumericInstances;
 }
 
 /******************************************************************************/

@@ -35,37 +35,37 @@ namespace
 	template <typename P> using GeosSimplifyLinestringOperator = SimplifyLinestringOperator<P, geometry_library::geos>;
 	template <typename P> using GeosSimplifyMultiPolygonOperator = SimplifyMultiPolygonOperator<P, geometry_library::geos>;
 	tl_oper::inst_tuple_templ<typelists::points, GeosSimplifyLinestringOperator> geos_simplifyLineStringOperators(grGeosSimplify_linestring);
-	tl_oper::inst_tuple_templ<typelists::points, GeosSimplifyMultiPolygonOperator> geos_simplifyMultiPolygonOperators(grGeosSimplify_multi_polygon);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, GeosSimplifyMultiPolygonOperator> geos_simplifyMultiPolygonOperators(grGeosSimplify_multi_polygon);
 	template <typename P> using GeosBufferPointOperator = BufferPointOperator<P, geometry_library::geos>;
 	template <typename P> using GeosBufferMultiPointOperator = BufferMultiPointOperator<P, geometry_library::geos>;
-	tl_oper::inst_tuple_templ<typelists::points, GeosBufferPointOperator> geosBufferPointOperators(grGeosBuffer_point);
-	tl_oper::inst_tuple_templ<typelists::points, GeosBufferMultiPointOperator> geosBeosBufferMultiPointOperators(grGeosBuffer_multi_point);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, GeosBufferPointOperator> geosBufferPointOperators(grGeosBuffer_point);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, GeosBufferMultiPointOperator> geosBeosBufferMultiPointOperators(grGeosBuffer_multi_point);
 	template <typename P> using GeosBufferLineStringOperator = BufferLineStringOperator<P, geometry_library::geos>;
-	tl_oper::inst_tuple_templ<typelists::points, GeosBufferLineStringOperator> geosBufferLineStringOperators(grGeosBuffer_linestring);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, GeosBufferLineStringOperator> geosBufferLineStringOperators(grGeosBuffer_linestring);
 	template <typename P> using GeosBufferMultiPolygonOperator = BufferMultiPolygonOperator<P, geometry_library::geos>;
-	tl_oper::inst_tuple_templ<typelists::points, GeosBufferMultiPolygonOperator> geos_bufferMultiPolygonOperators(grGeosBuffer_multi_polygon);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, GeosBufferMultiPolygonOperator> geos_bufferMultiPolygonOperators(grGeosBuffer_multi_polygon);
 	// generic geos_buffer: dispatches to multi_polygon / linestring / multi_point by ValueComposition (#1038)
-	tl_oper::inst_tuple_templ<typelists::points, GeosBufferOperator> geosBufferOperators(grGeosBuffer);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, GeosBufferOperator> geosBufferOperators(grGeosBuffer);
 
 	template <typename P> using GEOS_IntersectMultiPolygonOperator = GEOS_MultiPolygonOperator < P, geos_intersection>;
-	tl_oper::inst_tuple_templ<typelists::points, GEOS_IntersectMultiPolygonOperator> geosIntersectMultiPolygonOperatorsNamed(grgeosIntersect);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, GEOS_IntersectMultiPolygonOperator> geosIntersectMultiPolygonOperatorsNamed(grgeosIntersect);
 	tl_oper::inst_tuple_templ<typelists::float_points, GEOS_IntersectMultiPolygonOperator> bgIntersectMultiPolygonOperatorsMul(cog_mul);
 	tl_oper::inst_tuple_templ<typelists::float_points, GEOS_IntersectMultiPolygonOperator> bgIntersectMultiPolygonOperatorsBitAnd(cog_bitand);
 
 
 	template <typename P> using GEOS_UnionMultiPolygonOperator = GEOS_MultiPolygonOperator<P, geos_union>;
-	tl_oper::inst_tuple_templ<typelists::points, GEOS_UnionMultiPolygonOperator> geosUnionMultiPolygonOperatorsNamed(grgeosUnion);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, GEOS_UnionMultiPolygonOperator> geosUnionMultiPolygonOperatorsNamed(grgeosUnion);
 	tl_oper::inst_tuple_templ<typelists::float_points, GEOS_UnionMultiPolygonOperator> bgUnionMultiPolygonOperatorsAdd(cog_add);
 	tl_oper::inst_tuple_templ<typelists::float_points, GEOS_UnionMultiPolygonOperator> bgUnionMultiPolygonOperatorsBitOr(cog_bitor);
 
 
 	template <typename P> using GEOS_DifferenceMultiPolygonOperator = GEOS_MultiPolygonOperator<P, geos_difference>;
-	tl_oper::inst_tuple_templ<typelists::points, GEOS_DifferenceMultiPolygonOperator> geosDifferenceMultiPolygonOperatorsNamed(grgeosDifference);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, GEOS_DifferenceMultiPolygonOperator> geosDifferenceMultiPolygonOperatorsNamed(grgeosDifference);
 	tl_oper::inst_tuple_templ<typelists::float_points, GEOS_DifferenceMultiPolygonOperator> bgDifferenceMultiPolygonOperatorsSub(cog_sub);
 
 
 	template <typename P> using GEOS_SymmetricDifferenceMultiPolygonOperator = GEOS_MultiPolygonOperator<P, geos_sym_difference>;
-	tl_oper::inst_tuple_templ<typelists::points, GEOS_SymmetricDifferenceMultiPolygonOperator> geosSymmetricDifferenceMultiPolygonOperatorsNamed(grgeosXOR);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, GEOS_SymmetricDifferenceMultiPolygonOperator> geosSymmetricDifferenceMultiPolygonOperatorsNamed(grgeosXOR);
 	tl_oper::inst_tuple_templ<typelists::float_points, GEOS_SymmetricDifferenceMultiPolygonOperator> bgSymmetricDifferenceMultiPolygonOperatorsPow(cog_pow); // the infix ^
 	tl_oper::inst_tuple_templ<typelists::float_points, GEOS_SymmetricDifferenceMultiPolygonOperator> bgSymmetricDifferenceMultiPolygonOperatorsBitXOR(cog_bitxor);
 

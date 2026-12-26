@@ -1921,7 +1921,6 @@ namespace
 			, lb(&cog_LowerBound)
 			, ub(&cog_UpperBound)
 			, rb(&cog_BoundRange)
-			, cb(&cog_BoundCenter)
 		{}
 
 		UnitRange2Operator  <RU> ur2;
@@ -1929,7 +1928,6 @@ namespace
 		LowerBoundOperator <RU> lb;
 		UpperBoundOperator <RU> ub;
 		BoundRangeOperator <RU> rb;
-		BoundCenterOperator<RU> cb;
 		BaseUnitOperator   <RU> bu;
 		GetMetricFactorOperator<RU> mf;
 	};
@@ -1964,6 +1962,10 @@ namespace
 
 	tl_oper::inst_tuple_templ<typelists::ranged_unit_objects, UnitRangeOperators > unitRangeOpers;
 	tl_oper::inst_tuple_templ<typelists::bints, UnitFixedRangeOperators > unitFixedRangeOpers;
+
+	// not for unsigned points, as center_bound (#1456)
+	tl_oper::inst_tuple_templ<typelists::num_objects,       BoundCenterOperator> boundCenterNumericOpers(&cog_BoundCenter);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, BoundCenterOperator> boundCenterPointOpers  (&cog_BoundCenter);
 
 	tl_oper::inst_tuple_templ<typelists::domain_objects, UnitRange2Operator> unitCatRange2Opers(&cog_CatRange, true);
 	tl_oper::inst_tuple_templ<typelists::domain_objects, UnitRange3Operator> unitCatRange3Opers(&cog_CatRange, true);

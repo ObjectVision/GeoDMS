@@ -103,6 +103,9 @@ ScalarType GetScanPoint(ConstPointIter polyBegin, ConstPointIter polyEnd, Scalar
 	typedef Point<ScalarType>                                ResPointType;
 	typedef typename std::iterator_traits<ConstPointIter>::value_type InpPointType;
 
+	// Of a vertex with integer coordinates, the difference with basePoint has decimals and can be negative or not fit in the
+	// type of the coordinates. Of one with float coordinates, it is rounded to that type.
+	using DiffPointType = std::conditional_t<std::is_integral_v<scalar_of_t<InpPointType>>, ResPointType, InpPointType>;
 
 	ResPointType basePoint = shp2dms_order<ScalarType>(polyBegin->Col(), row);              // use *polyBegin as base for numerical stability
 	ResPointType prevPoint = Convert<ResPointType>(polyEnd[-1]) - basePoint; // probably shp2dmsorder(0, polybegin->Row() - row)
@@ -113,7 +116,7 @@ ScalarType GetScanPoint(ConstPointIter polyBegin, ConstPointIter polyEnd, Scalar
 	ConstPointIter polyCurr = polyBegin;
 	while (polyCurr != polyEnd)
 	{
-		InpPointType thisPoint = Convert<ResPointType>(*polyCurr) - basePoint; // use base again
+		DiffPointType thisPoint = Convert<ResPointType>(*polyCurr) - basePoint; // use base again
 		++polyCurr;
 		if	( (0 <  thisPoint.Row() ) != (0 < prevPoint.Row() ) )
 		{

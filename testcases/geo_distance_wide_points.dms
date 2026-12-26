@@ -1,0 +1,45 @@
+// GEO-A34: the distance between two points with integer coordinates is computed from a difference in the type of the distance,
+// not in that of the coordinates, which cannot hold it for two points further apart than half the range of the type:
+//  - from -30000 to 30000 the difference in int16 is -5536, so join_near_values found that pair within 6000;
+//  - connect_info projects a point on an arc from -2000000000 to 2000000000, and that difference does not fit in int32.
+// Expected are no pair within 6000 and one within 60000, and a distance of 3 with the cut point (5, 2), for the arc in both
+// directions.
+// Expected: exit 0 on /checks.
+container geo_distance_wide_points
+{
+	unit<uint32> A: nrofrows = 1 { attribute<spoint> p := const(point_xy(-30000s, 10s, spoint), .); }
+	unit<uint32> B: nrofrows = 1 { attribute<spoint> p := const(point_xy( 30000s, 10s, spoint), .); }
+
+	unit<ipoint> I;
+	unit<uint32> ArcPoint : nrofrows = 2
+	{
+		attribute<int32> x     : [-2000000000, 2000000000];
+		attribute<I>     there := point_xy(x,       const(2i, .), I);
+		attribute<I>     back  := point_xy(0i - x,  const(2i, .), I);
+		attribute<Road>  s     := const(0[Road], .);
+	}
+	unit<uint32> Road : nrofrows = 1
+	{
+		attribute<I> there (arc) := points2sequence(ArcPoint/there, ArcPoint/s);
+		attribute<I> back  (arc) := points2sequence(ArcPoint/back,  ArcPoint/s);
+	}
+	unit<uint32> Pnt : nrofrows = 1 { attribute<I> geometry := const(point_xy(5i, 5i, I), .); }
+
+	container ci0 := connect_info(Road/there, Pnt/geometry);
+	container ci1 := connect_info(Road/back,  Pnt/geometry);
+
+	container checks
+	{
+		unit<uint32> AB_near := join_near_values(A/p, B/p,  6000.0);
+		unit<uint32> BA_near := join_near_values(B/p, A/p,  6000.0);
+		unit<uint32> AB_far  := join_near_values(A/p, B/p, 60000.0);
+		unit<uint32> BA_far  := join_near_values(B/p, A/p, 60000.0);
+		parameter<bool> near_ok := #AB_near == 0 && #BA_near == 0, IntegrityCheck = "near_ok == true";
+		parameter<bool> far_ok  := #AB_far  == 1 && #BA_far  == 1, IntegrityCheck = "far_ok == true";
+
+		parameter<float64> d0 := sum(ci0/dist), IntegrityCheck = "d0 == 3.0";
+		parameter<float64> d1 := sum(ci1/dist), IntegrityCheck = "d1 == 3.0";
+		parameter<bool>    c0 := all(ci0/CutPoint == const(point_xy(5i, 2i, I), Pnt)), IntegrityCheck = "c0 == true";
+		parameter<bool>    c1 := all(ci1/CutPoint == const(point_xy(5i, 2i, I), Pnt)), IntegrityCheck = "c1 == true";
+	}
+}

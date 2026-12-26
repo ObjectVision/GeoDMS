@@ -2820,7 +2820,7 @@ namespace
 			SetBetterNotInMetaScripting();
 		}
 
-		tl_oper::inst_tuple_templ<typelists::seq_points, BgPolygonOperator>
+		tl_oper::inst_tuple_templ<typelists::seq_signed_points, BgPolygonOperator>
 			m_Instances;
 	};
 
@@ -2830,7 +2830,7 @@ namespace
 			: m_Instances(cog, flags)
 		{}
 
-		tl_oper::inst_tuple_templ<typelists::seq_points, BgPolygonOperator>
+		tl_oper::inst_tuple_templ<typelists::seq_signed_points, BgPolygonOperator>
 			m_Instances;
 	};
 
@@ -2843,7 +2843,7 @@ namespace
 			SetBetterNotInMetaScripting();
 		}
 
-		tl_oper::inst_tuple_templ<typelists::seq_points, CGAL_PolygonOperator>
+		tl_oper::inst_tuple_templ<typelists::seq_signed_points, CGAL_PolygonOperator>
 			m_Instances;
 	};
 
@@ -2853,7 +2853,7 @@ namespace
 			: m_Instances(cog, flags)
 		{}
 
-		tl_oper::inst_tuple_templ<typelists::seq_points, CGAL_PolygonOperator>
+		tl_oper::inst_tuple_templ<typelists::seq_signed_points, CGAL_PolygonOperator>
 			m_Instances;
 	};
 
@@ -2889,7 +2889,7 @@ namespace
 			SetBetterNotInMetaScripting();
 		}
 
-		tl_oper::inst_tuple_templ<typelists::seq_points, DMS_PolygonOperator> // the sweep has no coordinate restriction
+		tl_oper::inst_tuple_templ<typelists::seq_signed_points, DMS_PolygonOperator>
 			m_Instances;
 	};
 
@@ -2899,7 +2899,7 @@ namespace
 			: m_Instances(cog, flags)
 		{}
 
-		tl_oper::inst_tuple_templ<typelists::seq_points, DMS_PolygonOperator>
+		tl_oper::inst_tuple_templ<typelists::seq_signed_points, DMS_PolygonOperator>
 			m_Instances;
 	};
 
@@ -3025,42 +3025,42 @@ namespace
 //	tl_oper::inst_tuple_templ<typelists::sint_points , BoostPolygonOverlayOperator > boostPolygonOverlayOperators   (grOverlayPolygon, false);
 	tl_oper::inst_tuple_templ<typelists::sint_points , BoostPolygonOverlayOperator > boostPolygonBpOverlayOperators (grBpOverlayPolygon, false);
 //	tl_oper::inst_tuple_templ<typelists::float_points, BoostGeometryOverlayOperator> boostGeometryOverlayOperators  (grOverlayPolygon, false);
-	tl_oper::inst_tuple_templ<typelists::points      , BoostGeometryOverlayOperator> boostGeometryBgOverlayOperators(grBgOverlayPolygon, false);
-	tl_oper::inst_tuple_templ<typelists::points,       CGAL_OverlayOperator> cgalOverlayOperators(grCGALOverlayPolygon, false);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, BoostGeometryOverlayOperator> boostGeometryBgOverlayOperators(grBgOverlayPolygon, false);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, CGAL_OverlayOperator> cgalOverlayOperators(grCGALOverlayPolygon, false);
 	tl_oper::inst_tuple_templ<tl::type_list<DPoint>, GEOS_OverlayOperator> geosOverlayOperators(grGEOSOverlayPolygon, false); // GEOS is DPoint-only
 
 	tl_oper::inst_tuple_templ<typelists::sint_points, PolygonConnectivityOperator>	polygonConnectivityOperators;
-	tl_oper::inst_tuple_templ<typelists::points,      BoxConnectivityOperator>	    boxConnectivityOperators;
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, BoxConnectivityOperator>	    boxConnectivityOperators;
 
 	tl_oper::inst_tuple_templ<typelists::sint_points, BoostPolygonConnectivityOperator> boostPolygonConnectivityOperators(grBpPolygonConnectivity, false);
-	tl_oper::inst_tuple_templ<typelists::points, BoostGeometryConnectivityOperator> boostGeometryConnectivityOperators(grBgPolygonConnectivity, false);
-	tl_oper::inst_tuple_templ<typelists::points, CGAL_ConnectivityOperator> cgalConnectivityOperators(grCGALPolygonConnectivity, false);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, BoostGeometryConnectivityOperator> boostGeometryConnectivityOperators(grBgPolygonConnectivity, false);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, CGAL_ConnectivityOperator> cgalConnectivityOperators(grCGALPolygonConnectivity, false);
 	tl_oper::inst_tuple_templ<tl::type_list<DPoint>, GEOS_ConnectivityOperator> geosConnectivityOperators(grGEOSPolygonConnectivity, false); // GEOS is DPoint-only
-	tl_oper::inst_tuple_templ<typelists::points, DMS_OverlayOperator> dmsOverlayOperators(grDMSOverlayPolygon, false);
-	tl_oper::inst_tuple_templ<typelists::points, DMS_ConnectivityOperator> dmsConnectivityOperators(grDMSPolygonConnectivity, false);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, DMS_OverlayOperator> dmsOverlayOperators(grDMSOverlayPolygon, false);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, DMS_ConnectivityOperator> dmsConnectivityOperators(grDMSPolygonConnectivity, false);
 
 	tl_oper::inst_tuple_templ<typelists::sint_points, BoostPolygonOverlayOperator> boostPolygonBpOverlay1Operators(grBpOverlayPolygon, true);
-	tl_oper::inst_tuple_templ<typelists::points, BoostGeometryOverlayOperator> boostGeometryBgOverlay1Operators(grBgOverlayPolygon, true);
-	tl_oper::inst_tuple_templ<typelists::points, CGAL_OverlayOperator> cgalOverlay1Operators(grCGALOverlayPolygon, true);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, BoostGeometryOverlayOperator> boostGeometryBgOverlay1Operators(grBgOverlayPolygon, true);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, CGAL_OverlayOperator> cgalOverlay1Operators(grCGALOverlayPolygon, true);
 	tl_oper::inst_tuple_templ<tl::type_list<DPoint>, GEOS_OverlayOperator> geosOverlay1Operators(grGEOSOverlayPolygon, true); // GEOS is DPoint-only
 	tl_oper::inst_tuple_templ<typelists::sint_points, BoostPolygonConnectivityOperator> boostPolygonConnectivity1Operators(grBpPolygonConnectivity, true);
-	tl_oper::inst_tuple_templ<typelists::points, BoostGeometryConnectivityOperator> boostGeometryConnectivity1Operators(grBgPolygonConnectivity, true);
-	tl_oper::inst_tuple_templ<typelists::points, CGAL_ConnectivityOperator> cgalConnectivity1Operators(grCGALPolygonConnectivity, true);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, BoostGeometryConnectivityOperator> boostGeometryConnectivity1Operators(grBgPolygonConnectivity, true);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, CGAL_ConnectivityOperator> cgalConnectivity1Operators(grCGALPolygonConnectivity, true);
 	tl_oper::inst_tuple_templ<tl::type_list<DPoint>, GEOS_ConnectivityOperator> geosConnectivity1Operators(grGEOSPolygonConnectivity, true); // GEOS is DPoint-only
-	tl_oper::inst_tuple_templ<typelists::points, DMS_OverlayOperator> dmsOverlay1Operators(grDMSOverlayPolygon, true);
-	tl_oper::inst_tuple_templ<typelists::points, DMS_ConnectivityOperator> dmsConnectivity1Operators(grDMSPolygonConnectivity, true);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, DMS_OverlayOperator> dmsOverlay1Operators(grDMSOverlayPolygon, true);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, DMS_ConnectivityOperator> dmsConnectivity1Operators(grDMSPolygonConnectivity, true);
 	// the grouped forms (#1305): dms_polygon_connectivity(poly, groups), each pair once, and
 	// dms_polygon_connectivity(polyA, polyB, groupsA, groupsB): no pair within one group, and one pair per pair of groups
-	tl_oper::inst_tuple_templ<typelists::points, DMS_ConnectivityOperator> dmsConnectivityG1Operators(grDMSPolygonConnectivity, OverlayForm::OneGrouped);
-	tl_oper::inst_tuple_templ<typelists::points, DMS_ConnectivityOperator> dmsConnectivityG2Operators(grDMSPolygonConnectivity, OverlayForm::TwoGrouped);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, DMS_ConnectivityOperator> dmsConnectivityG1Operators(grDMSPolygonConnectivity, OverlayForm::OneGrouped);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, DMS_ConnectivityOperator> dmsConnectivityG2Operators(grDMSPolygonConnectivity, OverlayForm::TwoGrouped);
 
 	// dms_convex_polygon_connectivity: the same four forms, with every polygon a convex ring as premise (#1305)
 	static CommonOperGroup grDMSConvexPolygonConnectivity("dms_convex_polygon_connectivity", oper_policy::dynamic_result_class | oper_policy::better_not_in_meta_scripting);
 	template <typename P> using DMS_ConvexConnectivityOperator = PolygonOverlayOperator<P, geometry_library::dms, false, true>;
-	tl_oper::inst_tuple_templ<typelists::points, DMS_ConvexConnectivityOperator> dmsConvexConnectivity1Operators (grDMSConvexPolygonConnectivity, OverlayForm::One);
-	tl_oper::inst_tuple_templ<typelists::points, DMS_ConvexConnectivityOperator> dmsConvexConnectivity2Operators (grDMSConvexPolygonConnectivity, OverlayForm::Two);
-	tl_oper::inst_tuple_templ<typelists::points, DMS_ConvexConnectivityOperator> dmsConvexConnectivityG1Operators(grDMSConvexPolygonConnectivity, OverlayForm::OneGrouped);
-	tl_oper::inst_tuple_templ<typelists::points, DMS_ConvexConnectivityOperator> dmsConvexConnectivityG2Operators(grDMSConvexPolygonConnectivity, OverlayForm::TwoGrouped);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, DMS_ConvexConnectivityOperator> dmsConvexConnectivity1Operators (grDMSConvexPolygonConnectivity, OverlayForm::One);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, DMS_ConvexConnectivityOperator> dmsConvexConnectivity2Operators (grDMSConvexPolygonConnectivity, OverlayForm::Two);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, DMS_ConvexConnectivityOperator> dmsConvexConnectivityG1Operators(grDMSConvexPolygonConnectivity, OverlayForm::OneGrouped);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, DMS_ConvexConnectivityOperator> dmsConvexConnectivityG2Operators(grDMSConvexPolygonConnectivity, OverlayForm::TwoGrouped);
 
 
 	// The obsolete UNPREFIXED boost::polygon operators (was: PolyOperatorGroupss simple) have been

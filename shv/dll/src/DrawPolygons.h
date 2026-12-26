@@ -560,7 +560,7 @@ bool DrawPolygons(const GraphicPolygonLayer* layer, const FeatureDrawer& fd, con
 
 			ResumableCounter itemCounter(d.GetCounterStacks(), true);
 			typename p_traits::RectArrayType::const_iterator ri = rectArray.begin() + itemCounter.Value();
-			ScanPointCalcResource<ScalarType> calcResource;
+			ScanPointCalcResource<Float64> calcResource;
 
 			for (typename p_traits::CPolyIterType i=b+itemCounter.Value(); i != e; ++i, ++ri)
 			{
@@ -581,7 +581,7 @@ bool DrawPolygons(const GraphicPolygonLayer* layer, const FeatureDrawer& fd, con
 					)
 				{
 					typename p_traits::PointType centroid = (nrPoints < 4096)
-						?	CentroidOrMid<ScalarType,typename p_traits::PointType>(*i, calcResource)
+						?	CentroidOrMid<Float64,typename p_traits::PointType>(*i, calcResource) // in Float64, as the operator does
 						: Center(*ri)
 					;
 

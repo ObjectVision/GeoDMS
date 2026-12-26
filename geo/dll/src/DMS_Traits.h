@@ -17,7 +17,7 @@
 
 // ==== What it promises ================================================================
 //
-// The Boolean operations on polygon values, for all six point types. Unlike the library
+// The Boolean operations on polygon values, for the four signed point types. Unlike the library
 // backends this one does not require valid input: rings may self-intersect, self-touch,
 // overlap or touch each other, be nearly but not quite closed, or carry near-coincident
 // vertices. The semantics that makes this well defined is the EVEN-ODD RULE, stated here

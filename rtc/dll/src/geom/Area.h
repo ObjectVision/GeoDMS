@@ -20,6 +20,17 @@
 // Section      : Distance Measures
 //----------------------------------------------------------------------
 
+// A vertex in the type to compute differences in (diff_scalar_t). A null integer coordinate becomes NaN, so that the area and
+// the centroid of a polygon with a null vertex are null, as they are for float coordinates, which are taken as they are.
+template <typename T>
+inline Point<diff_scalar_t<T>> DiffPointOf(const Point<T>& vertex)
+{
+	if constexpr (std::is_integral_v<T>)
+		return Convert<Point<diff_scalar_t<T>>>(vertex);
+	else
+		return vertex;
+}
+
 template <typename ReturnType, typename ConstPointIter>
 ReturnType imp_Area(ConstPointIter polyBegin, ConstPointIter polyEnd)
 {
@@ -27,21 +38,23 @@ ReturnType imp_Area(ConstPointIter polyBegin, ConstPointIter polyEnd)
 	if (std::distance(polyBegin, polyEnd) <= 2)
 		return 0; // no interior anyway
 
+	using DiffPoint = Point<diff_scalar_t<scalar_of_t<PointType>>>;
+
 	ReturnType cumulDoubleArea = 0;
 
 	// edges (s-2,s-1) and (s-1,0) include zero based s-1 and can be skipped
 	--polyEnd;
 
-	PointType polyBase  = *polyEnd; // use this base for numerical stability
-	PointType prevPoint = *polyBegin - polyBase; 
+	DiffPoint polyBase  = DiffPointOf(*polyEnd); // use this base for numerical stability
+	DiffPoint prevPoint = DiffPointOf(*polyBegin) - polyBase;
 
 	while (++polyBegin != polyEnd)
 	{
-		PointType thisPoint = *polyBegin - polyBase;
+		DiffPoint thisPoint = DiffPointOf(*polyBegin) - polyBase;
 		cumulDoubleArea += OutProduct<ReturnType>(thisPoint, prevPoint);
 
 		if (++polyBegin == polyEnd) break;
-		prevPoint = *polyBegin - polyBase;
+		prevPoint = DiffPointOf(*polyBegin) - polyBase;
 		cumulDoubleArea += OutProduct<ReturnType>(prevPoint, thisPoint);
 	}
 

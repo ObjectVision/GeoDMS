@@ -27,22 +27,22 @@ namespace
 {
 	template <typename P> using CgalBufferPointOperator = BufferPointOperator<P, geometry_library::cgal>;
 	template <typename P> using CgalBufferMultiPointOperator = BufferMultiPointOperator<P, geometry_library::cgal>;
-	tl_oper::inst_tuple_templ<typelists::points, CgalBufferPointOperator> cgalBufferPointOperators(grCgalBuffer_point);
-	tl_oper::inst_tuple_templ<typelists::points, CgalBufferMultiPointOperator> cgalBufferMultiPointOperators(grCgalBuffer_multi_point);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, CgalBufferPointOperator> cgalBufferPointOperators(grCgalBuffer_point);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, CgalBufferMultiPointOperator> cgalBufferMultiPointOperators(grCgalBuffer_multi_point);
 	template <typename P> using CgalBufferLineStringOperator = BufferLineStringOperator<P, geometry_library::cgal>;
-	tl_oper::inst_tuple_templ<typelists::points, CgalBufferLineStringOperator> cgalBufferLineStringOperators(grCgalBuffer_linestring);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, CgalBufferLineStringOperator> cgalBufferLineStringOperators(grCgalBuffer_linestring);
 
 	template <typename P> using CGAL_IntersectMultiPolygonOperator = CGAL_MultiPolygonOperator < P, cgal_intersection>;
-	tl_oper::inst_tuple_templ<typelists::points, CGAL_IntersectMultiPolygonOperator> cgalIntersectMultiPolygonOperatorsNamed(grcgalIntersect);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, CGAL_IntersectMultiPolygonOperator> cgalIntersectMultiPolygonOperatorsNamed(grcgalIntersect);
 
 	template <typename P> using CGAL_UnionMultiPolygonOperator = CGAL_MultiPolygonOperator<P, cgal_union>;
-	tl_oper::inst_tuple_templ<typelists::points, CGAL_UnionMultiPolygonOperator> cgalUnionMultiPolygonOperatorsNamed(grcgalUnion);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, CGAL_UnionMultiPolygonOperator> cgalUnionMultiPolygonOperatorsNamed(grcgalUnion);
 
 	template <typename P> using CGAL_DifferenceMultiPolygonOperator = CGAL_MultiPolygonOperator<P, cgal_difference>;
-	tl_oper::inst_tuple_templ<typelists::points, CGAL_DifferenceMultiPolygonOperator> cgalDifferenceMultiPolygonOperatorsNamed(grcgalDifference);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, CGAL_DifferenceMultiPolygonOperator> cgalDifferenceMultiPolygonOperatorsNamed(grcgalDifference);
 
 	template <typename P> using CGAL_SymmetricDifferenceMultiPolygonOperator = CGAL_MultiPolygonOperator<P, cgal_sym_difference>;
-	tl_oper::inst_tuple_templ<typelists::points, CGAL_SymmetricDifferenceMultiPolygonOperator> cgalSymmetricDifferenceMultiPolygonOperatorsNamed(grcgalXOR);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, CGAL_SymmetricDifferenceMultiPolygonOperator> cgalSymmetricDifferenceMultiPolygonOperatorsNamed(grcgalXOR);
 
 	// issue #917. Unlike the other three backends this one does not go through the convex cells of
 	// minkowski.h: CGAL::minkowski_sum_2 is an exact reduced convolution over the exact-construction
@@ -52,8 +52,8 @@ namespace
 	template <typename P> using CgalMinkowskiSumNamed   = MinkowskiNamedOperator <P, geometry_library::cgal, false>;
 	template <typename P> using CgalMinkowskiDiffNamed  = MinkowskiNamedOperator <P, geometry_library::cgal, true >;
 
-	tl_oper::inst_tuple_templ<typelists::points, CgalMinkowskiSumKernel > cgalMinkowskiSumKernelOperators (grCgalMinkowskiSum);
-	tl_oper::inst_tuple_templ<typelists::points, CgalMinkowskiDiffKernel> cgalMinkowskiDiffKernelOperators(grCgalMinkowskiDifference);
-	tl_oper::inst_tuple_templ<typelists::points, CgalMinkowskiSumNamed  > cgalMinkowskiSumNamedOperators  (grCgalMinkowskiSum,        "cgal_minkowski_difference");
-	tl_oper::inst_tuple_templ<typelists::points, CgalMinkowskiDiffNamed > cgalMinkowskiDiffNamedOperators (grCgalMinkowskiDifference, "cgal_minkowski_sum");
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, CgalMinkowskiSumKernel > cgalMinkowskiSumKernelOperators (grCgalMinkowskiSum);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, CgalMinkowskiDiffKernel> cgalMinkowskiDiffKernelOperators(grCgalMinkowskiDifference);
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, CgalMinkowskiSumNamed  > cgalMinkowskiSumNamedOperators  (grCgalMinkowskiSum,        "cgal_minkowski_difference");
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, CgalMinkowskiDiffNamed > cgalMinkowskiDiffNamedOperators (grCgalMinkowskiDifference, "cgal_minkowski_sum");
 }

@@ -2165,7 +2165,7 @@ namespace
 		SpatialIndexOper<PointType, Bool,  UInt4>     spatialIndex1;
 	};
 
-	tl_oper::inst_tuple_templ<typelists::seq_points, ConnectOperators > connectOperatorInstances;
+	tl_oper::inst_tuple_templ<typelists::seq_signed_points, ConnectOperators > connectOperatorInstances;
 }
 
 /******************************************************************************/
