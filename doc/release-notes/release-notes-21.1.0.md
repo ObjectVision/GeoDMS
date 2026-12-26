@@ -15,6 +15,7 @@ GeoDms 21.1.0 contains the changes since 21.0.0. Please read the last section be
 - Edit > Open in Editor starts Notepad++ when no editor is set, and on Linux the program that the desktop has chosen.
 
 - The Python module gives the direct suppliers of an item with `suppliers()`, each with the kind of the relation: domain, values unit, calculation rule, explicit supplier or IntegrityCheck. An optional `SupplierVisitFlag` limits the search to some of them ([#1452](https://github.com/ObjectVision/GeoDMS/issues/1452), [Python bindings](https://github.com/ObjectVision/GeoDMS/wiki/Python-bindings)).
+- In the Python module, `==` between two item objects is true when they refer to the same item, and an item can be used as the key of a `dict` or in a `set`; until now each object was only equal to itself ([#1452](https://github.com/ObjectVision/GeoDMS/issues/1452)).
 
 ## Changes that can affect an existing configuration
 

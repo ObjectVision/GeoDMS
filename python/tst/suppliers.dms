@@ -60,8 +60,14 @@ container suppliers
 	{
 		parameter<float64> captured := 7.0;
 		function Scale(parameter<float64> v) -> parameter<float64> := v * captured;
+		function ScaleAll(unit<uint32> D; attribute<float64> v (D)) -> attribute<float64> (D) := v * captured;
 	}
 	parameter<float64> scaled := Functions/Scale(Settings/Factor);
+	// the same calls in scope(..) and to the right of an arrow
+	parameter<float64> scaled_in_scope := scope(Settings, Functions/Scale(Factor));
+	attribute<float64> scaled_by_rel (Geography/Cell) := Geography/Cell/region_rel -> Functions/ScaleAll(., Analysis/Export);
+	parameter<float64> log_in_scope    := scope(Settings, log(Factor, Offset));
+	attribute<float64> log_by_rel    (Geography/Cell) := Geography/Cell/region_rel -> log(Analysis/Export, Analysis/Export);
 	container mapped := map(Functions/Scale, MapSource);
 	container MapSource
 	{

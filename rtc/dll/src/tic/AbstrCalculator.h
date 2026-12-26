@@ -54,6 +54,7 @@ struct SubstitutionBuffer
 
 	LispRefAssoc m_SubstituteBuffer[3];
 	TTreeItemSet m_SupplierSet;
+	std::vector<std::weak_ptr<const TreeItem>> m_LocalSuppliers; // #1452: registered in scope(..) or to the right of an arrow, which is not added to m_SupplierSet
 	std::shared_ptr<const StructuredFunctionResult> m_StructuredFunctionResult;
 	std::vector<std::shared_ptr<KeptData>> m_KeptData; // #1364: data that the substitution calculated and that the calculator keeps (DataController.h, KeepDataUntilAsked)
 	std::vector<FoldedBodyCheck> m_FoldedBodyChecks; // #1431: the IntegrityChecks in function bodies that the substitution folded into the expression
@@ -224,6 +225,7 @@ public:
 
 	mutable BestItemRef m_BestGuessErrorSuppl;
 	mutable std::vector<SharedTreeItem> m_NamedSuppliers;
+	mutable std::vector<std::weak_ptr<const TreeItem>> m_LocalSuppliers; // #1452: those in scope(..) and to the right of an arrow, for VisitReferredItems only
 	mutable std::vector<std::shared_ptr<KeptData>> m_KeptData; // #1364: data that GetMetaInfo calculated (the final state of a fold_c), kept until it is asked for or this calculator goes
 	mutable std::vector<FoldedBodyCheck> m_FoldedBodyChecks; // #1431: see GetFoldedBodyChecks
 

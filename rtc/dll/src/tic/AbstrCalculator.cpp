@@ -779,6 +779,10 @@ void AbstrCalculator::VisitReferredItems(const ActorVisitor& visitor) const
 	for (const auto& suppl : m_NamedSuppliers)
 		if (substBuff.avs == AVS_SuspendedOrFailed || visitor(suppl.get()) == AVS_SuspendedOrFailed)
 			return;
+	for (const auto& weakSuppl : m_LocalSuppliers)
+		if (auto suppl = weakSuppl.lock())
+			if (substBuff.avs == AVS_SuspendedOrFailed || visitor(suppl.get()) == AVS_SuspendedOrFailed)
+				return;
 }
 
 // An indirect expression is not scheduled: it has to be evaluated before the meta-info of the item
@@ -1060,6 +1064,30 @@ void registerSupplier(SubstitutionBuffer& substBuff, const TreeItem* supplier)
 		countref = substBuff.m_SupplierSet.size();
 }
 
+// the registered suppliers, in the order in which they were registered
+static auto RegisteredSuppliers(const SubstitutionBuffer& substBuff) -> std::vector<SharedTreeItem>
+{
+	std::vector<SharedTreeItem> result(substBuff.m_SupplierSet.size());
+	for (const auto& [supplier, ordinal] : substBuff.m_SupplierSet)
+	{
+		assert(ordinal > 0);
+		assert(ordinal <= result.size());
+		result[ordinal - 1] = make_shared_tree(supplier, existing_obj{});
+	}
+	return result;
+}
+
+// What was registered in scope(..) or to the right of an arrow does not become a named supplier of the rule; it is kept
+// apart, for VisitReferredItems (#1452).
+static void KeepLocalSuppliers(SubstitutionBuffer& substBuff, const SubstitutionBuffer& localBuffer)
+{
+	if (!localBuffer.m_CollectSuppliers)
+		return;
+	for (const auto& supplier : RegisteredSuppliers(localBuffer))
+		substBuff.m_LocalSuppliers.push_back(supplier);
+	substBuff.m_LocalSuppliers.insert(substBuff.m_LocalSuppliers.end(), localBuffer.m_LocalSuppliers.begin(), localBuffer.m_LocalSuppliers.end());
+}
+
 
 LispRef AbstrCalculator::slSupplierExprImpl(SubstitutionBuffer& substBuff, const TreeItem* supplier, metainfo_policy_flags mpf) const
 {
@@ -1327,7 +1355,8 @@ LispRef AbstrCalculator::SubstituteExpr_impl(SubstitutionBuffer& substBuff, Lisp
 				// visitor only under ImplSuppliers or NamedSuppliers, so the Src/v of the copied columns
 				// of select_with_attr_by_cond, 'collect_by_cond(., scope(.., Src/sel), scope(.., Src/v))',
 				// was invisible to the walk that decides whether an MMD store may keep them as a rule.
-				SubstitutionBuffer localBuffer; localBuffer.svf = substBuff.svf; localBuffer.optionalVisitor = substBuff.optionalVisitor;
+				SubstitutionBuffer localBuffer(substBuff.m_CollectSuppliers); localBuffer.svf = substBuff.svf; localBuffer.optionalVisitor = substBuff.optionalVisitor;
+				localBuffer.m_VisitReferredItems = substBuff.m_VisitReferredItems;
 				bufferValue = SubstituteExpr_impl(localBuffer, localExpr.Right().Right().Left(), mpf);
 				if (localBuffer.avs == AVS_SuspendedOrFailed)
 				{
@@ -1336,6 +1365,7 @@ LispRef AbstrCalculator::SubstituteExpr_impl(SubstitutionBuffer& substBuff, Lisp
 				}
 				std::move(localBuffer.m_KeptData.begin(), localBuffer.m_KeptData.end(), std::back_inserter(substBuff.m_KeptData)); // #1364
 				std::move(localBuffer.m_FoldedBodyChecks.begin(), localBuffer.m_FoldedBodyChecks.end(), std::back_inserter(substBuff.m_FoldedBodyChecks)); // #1431
+				KeepLocalSuppliers(substBuff, localBuffer);
 				goto exit;
 			}
 			if (head->GetSymbID() == token::arrow)
@@ -1372,7 +1402,8 @@ LispRef AbstrCalculator::SubstituteExpr_impl(SubstitutionBuffer& substBuff, Lisp
 				indexExpr = slSupplierExprImpl(substBuff, indexItem.get(), mpf); // now process left before re-assigning search context
 
 				tmp_swapper<SharedTreeItem> swap(m_SearchContext, make_shared_tree(avu, existing_obj{}));
-				SubstitutionBuffer localBuffer; localBuffer.svf = substBuff.svf; localBuffer.optionalVisitor = substBuff.optionalVisitor;
+				SubstitutionBuffer localBuffer(substBuff.m_CollectSuppliers); localBuffer.svf = substBuff.svf; localBuffer.optionalVisitor = substBuff.optionalVisitor;
+				localBuffer.m_VisitReferredItems = substBuff.m_VisitReferredItems;
 				auto arrowedExpr = SubstituteExpr_impl(localBuffer, localExpr.Right().Right().Left(), mpf);
 				if (localBuffer.avs == AVS_SuspendedOrFailed)
 				{
@@ -1381,6 +1412,7 @@ LispRef AbstrCalculator::SubstituteExpr_impl(SubstitutionBuffer& substBuff, Lisp
 				}
 				std::move(localBuffer.m_KeptData.begin(), localBuffer.m_KeptData.end(), std::back_inserter(substBuff.m_KeptData)); // #1364
 				std::move(localBuffer.m_FoldedBodyChecks.begin(), localBuffer.m_FoldedBodyChecks.end(), std::back_inserter(substBuff.m_FoldedBodyChecks)); // #1431
+				KeepLocalSuppliers(substBuff, localBuffer);
 
 				bufferValue =
 					ExprList(token::lookup
@@ -1981,15 +2013,8 @@ auto AbstrCalculator::GetMetaInfo() const -> MetaInfo
 			m_FoldedBodyChecks = std::move(substBuff.m_FoldedBodyChecks); // #1431
 
 			// process registered suppliers
-			std::vector<SharedTreeItem> supplierArrayCopy; supplierArrayCopy.swap(m_NamedSuppliers);
-			UInt32 count = substBuff.m_SupplierSet.size();
-			m_NamedSuppliers.resize(count);
-			for (auto& tvPair : substBuff.m_SupplierSet)
-			{
-				assert(tvPair.second > 0);
-				assert(tvPair.second <= count);
-				m_NamedSuppliers[tvPair.second - 1] = make_shared_tree(tvPair.first, existing_obj{});
-			}
+			m_NamedSuppliers = RegisteredSuppliers(substBuff);
+			m_LocalSuppliers = std::move(substBuff.m_LocalSuppliers); // #1452
 		}
 	}
 	return m_LispExprSubst;

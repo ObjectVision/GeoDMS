@@ -57,6 +57,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <tuple>
@@ -494,6 +495,7 @@ namespace py_geodms
 		ItemRef(ItemOwner owner, T* item)
 			: m_owner(std::move(owner))
 			, m_item(make_weak_tree(item))
+			, m_address(item)
 			, m_isNull(item == nullptr)
 		{}
 
@@ -502,6 +504,7 @@ namespace py_geodms
 		explicit ItemRef(const ItemRef<U>& rhs)
 			: m_owner(rhs.m_owner)
 			, m_item(rhs.m_item)
+			, m_address(rhs.m_address)
 			, m_isNull(rhs.m_isNull)
 		{
 			m_owner.CheckOpen(); // asConst() and asDataItem() raise after a close, as every other method does
@@ -534,6 +537,17 @@ namespace py_geodms
 			return item;
 		}
 
+		// Whether both refer to the same item of the engine, or both to no item. It does not lock the item, so it can be
+		// asked of an item of a closed configuration too, as a set or a dict that still holds one does.
+		template <typename U>
+		bool RefersToSameItem(const ItemRef<U>& rhs) const
+		{
+			return !m_item.owner_before(rhs.m_item) && !rhs.m_item.owner_before(m_item);
+		}
+
+		// Equal for two objects that refer to the same item, and the same as long as the object exists.
+		auto Hash() const -> std::size_t { return std::hash<const void*>{}(m_address); }
+
 	private:
 		static constexpr CharPtr NullItemMsg()
 		{
@@ -549,6 +563,7 @@ namespace py_geodms
 
 		ItemOwner        m_owner;
 		std::weak_ptr<T> m_item;
+		const TreeItem*  m_address; // for Hash() only: the item can be gone
 		bool             m_isNull;
 	};
 
@@ -1579,6 +1594,37 @@ auto treeitem_suppliers(const Wrapper& self, std::optional<SupplierVisitFlag> re
 }
 
 //----------------------------------------------------------------------
+// == and hash() of the item objects (#1452): by the item of the engine that they refer to, whichever of the six classes
+// they are of, because each call that returns an item makes a new object for it
+//----------------------------------------------------------------------
+
+template <typename... Others, typename Wrapper>
+auto item_eq_any_of(const Wrapper& self, py::handle other) -> py::object
+{
+	bool isItem = false, isSame = false;
+	auto compareAs = [&]<typename Other>(std::type_identity<Other>)
+	{
+		if (isItem || !py::isinstance<Other>(other))
+			return;
+		isItem = true;
+		isSame = self.RefersToSameItem(other.cast<const Other&>());
+	};
+	(compareAs(std::type_identity<Others>{}), ...);
+	if (!isItem)
+		return py::reinterpret_borrow<py::object>(Py_NotImplemented); // Python then finds them unequal
+	return py::bool_(isSame);
+}
+
+template <typename Wrapper>
+auto item_eq(const Wrapper& self, py::handle other) -> py::object
+{
+	return item_eq_any_of<ConstTreeItem, MutableTreeItem, UnitItem, MutableUnitItem, DataItem, MutableDataItem>(self, other);
+}
+
+template <typename Wrapper>
+auto item_hash(const Wrapper& self) -> std::size_t { return self.Hash(); }
+
+//----------------------------------------------------------------------
 // The Statistics and Value Info pages of a data item (#1356)
 //----------------------------------------------------------------------
 
@@ -1727,6 +1773,8 @@ PYBIND11_MODULE(geodms, m) {
 		"returns False when the item failed, whose reason is then given by fail_reason()";
 	const char* updateDoc = "Calculate the data of this attribute, parameter or unit and of the suppliers it needs, evaluate the integrity checks and write what has a storage; for a container only the latter two. Returns False when the item failed, whose reason is then given by fail_reason(). When update() returns, the engine frees a result of more than 128 bytes again, unless hold() keeps it";
 
+	const char* itemEqDoc = "True when the other object refers to the same item, also when it is of another class, such as the DataItem of a ConstTreeItem";
+
 	// What an item is, and the Statistics and Value Info pages of a data item (#1356).
 	const char* kindDoc = "The kind of this item, as GeoDmsRun's @list names it: container, unit, attribute, parameter, template or function";
 	const char* getPropertyDoc = "The value of the property of this item with the given name, such as Descr, Label, StorageName or IntegrityCheck, as text; "
@@ -1863,6 +1911,8 @@ PYBIND11_MODULE(geodms, m) {
 	// non-mutable treeitem
 	py::class_<ConstTreeItem>(m, "ConstTreeItem")
 		.def("is_null", &ConstTreeItem::IsNull, deliver)
+		.def("__eq__", &item_eq<ConstTreeItem>, itemEqDoc, py::arg("other"))
+		.def("__hash__", &item_hash<ConstTreeItem>)
 		.def("find", &treeitem_find_const, "Find a sub-item by relative or absolute path", deliver)
 		.def("name", &treeitem_name<ConstTreeItem>, deliver)
 		.def("full_name", &treeitem_fullname<ConstTreeItem>, deliver)
@@ -1893,6 +1943,8 @@ PYBIND11_MODULE(geodms, m) {
 	// mutable treeitem
 	py::class_<MutableTreeItem>(m, "MutableTreeItem")
 		.def("is_null", &MutableTreeItem::IsNull, deliver)
+		.def("__eq__", &item_eq<MutableTreeItem>, itemEqDoc, py::arg("other"))
+		.def("__hash__", &item_hash<MutableTreeItem>)
 		.def("find", &treeitem_find_mutable, "Find a sub-item by relative or absolute path", deliver)
 		.def("name", &treeitem_name<MutableTreeItem>, deliver)
 		.def("full_name", &treeitem_fullname<MutableTreeItem>, deliver)
@@ -1939,6 +1991,8 @@ PYBIND11_MODULE(geodms, m) {
 	// const unit
 	py::class_<UnitItem>(m, "UnitItem")
 		.def("is_null", &UnitItem::IsNull, deliver)
+		.def("__eq__", &item_eq<UnitItem>, itemEqDoc, py::arg("other"))
+		.def("__hash__", &item_hash<UnitItem>)
 		.def("name", &treeitem_name<UnitItem>, deliver)
 		.def("full_name", &treeitem_fullname<UnitItem>, deliver)
 		.def("value_type_id", &unit_value_type_id<UnitItem>, "The value type of this unit, as a ValueTypeId enumeration value", deliver)
@@ -1954,6 +2008,8 @@ PYBIND11_MODULE(geodms, m) {
 	// mutable unit
 	py::class_<MutableUnitItem>(m, "MutableUnitItem")
 		.def("is_null", &MutableUnitItem::IsNull, deliver)
+		.def("__eq__", &item_eq<MutableUnitItem>, itemEqDoc, py::arg("other"))
+		.def("__hash__", &item_hash<MutableUnitItem>)
 		.def("name", &treeitem_name<MutableUnitItem>, deliver)
 		.def("full_name", &treeitem_fullname<MutableUnitItem>, deliver)
 		.def("value_type_id", &unit_value_type_id<MutableUnitItem>, "The value type of this unit, as a ValueTypeId enumeration value", deliver)
@@ -1975,6 +2031,8 @@ PYBIND11_MODULE(geodms, m) {
 	// const data item
 	py::class_<DataItem>(m, "DataItem")
 		.def("is_null", &DataItem::IsNull, deliver)
+		.def("__eq__", &item_eq<DataItem>, itemEqDoc, py::arg("other"))
+		.def("__hash__", &item_hash<DataItem>)
 		.def("name", &treeitem_name<DataItem>, deliver)
 		.def("full_name", &treeitem_fullname<DataItem>, deliver)
 		.def("domain_unit", &DataItem::GetAbstrDomainUnit, deliver)
@@ -2000,6 +2058,8 @@ PYBIND11_MODULE(geodms, m) {
 	// mutable data item
 	py::class_<MutableDataItem>(m, "MutableDataItem")
 		.def("is_null", &MutableDataItem::IsNull, deliver)
+		.def("__eq__", &item_eq<MutableDataItem>, itemEqDoc, py::arg("other"))
+		.def("__hash__", &item_hash<MutableDataItem>)
 		.def("name", &treeitem_name<MutableDataItem>, deliver)
 		.def("full_name", &treeitem_fullname<MutableDataItem>, deliver)
 		.def("asDataItem", &MutableDataItem::asDataItem, "Return a read-only view of this data item", deliver)

@@ -576,6 +576,11 @@ try:
             '/AddTwo/result': [],
             # a function with its argument, and what its body reads from outside its arguments
             '/scaled': calculation('/Functions/Scale', '/Settings/Factor', '/Functions/captured'),
+            '/scaled_in_scope': calculation('/Functions/Scale', '/Settings/Factor', '/Functions/captured'),
+            '/scaled_by_rel': [('domain', '/Geography/Cell')] + calculation('/Geography/Cell/region_rel', '/Functions/ScaleAll',
+                '/Geography/Region', '/Analysis/Export', '/Functions/captured'),
+            '/log_in_scope': calculation('/Settings/Factor', '/Settings/Offset'),
+            '/log_by_rel': [('domain', '/Geography/Cell')] + calculation('/Geography/Cell/region_rel', '/Analysis/Export'),
             '/mapped': calculation('/Functions/Scale', '/MapSource'),
             '/mapped/p': [],
             # the lists of a for_each, and an item that it made
@@ -621,6 +626,23 @@ try:
         check(raises(lambda: suppliers('/broken'), 'no_such_item'), "suppliers() of an item whose meta info failed raises with the reason")
         mutable = config.root().find('/scoped').suppliers()
         check(mutable[0][0].asConst().full_name().lower() == '/settings/factor', "suppliers() of a mutable item gives mutable items")
+
+        # == and hash() of the item objects go by the item of the engine, whichever object refers to it
+        total, same_total = root.find('/Analysis/Total'), root.find('/Analysis/Total')
+        region, mutable_total = root.find('/Geography/Region'), config.root().find('/Analysis/Total')
+        check(total is not same_total and total == same_total and hash(total) == hash(same_total), "two objects of the same item are equal")
+        check(total.suppliers() == same_total.suppliers(), "the results of two calls of suppliers() are equal")
+        check(len({supplier for path in ('/scoped', '/scaled') for supplier, _ in root.find(path).suppliers()}) == 4,
+              "a set has the common supplier of two items once")
+        same_items = [(total, mutable_total), (total, total.asDataItem()), (mutable_total.asDataItem(), total),
+            (region, region.asUnitItem()), (total.asDataItem().domain_unit(), region), (config.root().find('/Geography/Region').asUnitItem(), region)]
+        for index, (lhs, rhs) in enumerate(same_items):
+            check(lhs == rhs and rhs == lhs and not lhs != rhs and hash(lhs) == hash(rhs), f"objects of two classes for the same item are equal ({index})")
+        no_item = root.find('/no_such_item')
+        check(no_item == root.find('/nor_this_one') and hash(no_item) == hash(root.find('/nor_this_one')), "two null items are equal")
+        for other in (root.find('/Analysis/Limit'), region, no_item, '/Analysis/Total', None, 1):
+            check(total != other and not total == other, f"an item differs from {type(other).__name__} {other}")
+    check(total == same_total and total != region and len({total, same_total, region}) == 2, "items of a closed configuration can still be compared")
 
     # #1407: a configuration given by a relative name with a folder part is read from that folder, relative to
     # the current folder, and not from that folder inside that folder. A decoy in sub/sub tells the two apart.
