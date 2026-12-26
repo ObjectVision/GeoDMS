@@ -60,6 +60,7 @@ struct SubstitutionBuffer
 	SharedStr m_FunctionCall; // #1431: the call in the expression whose function body is being reduced, as written, for the failure message of a body check
 
 	bool m_CollectSuppliers;
+	bool m_VisitReferredItems = false; // #1452: a visit for AbstrCalculator::VisitReferredItems
 
 	SubstitutionBuffer(bool mustCollectSuppliers = false)
 		: m_CollectSuppliers(mustCollectSuppliers)
@@ -138,6 +139,13 @@ public:
 
 	TIC_CALL virtual ActorVisitState VisitSuppliers(SupplierVisitFlag svf, const ActorVisitor& visitor) const;
 	static ActorVisitState VisitImplSuppl(SupplierVisitFlag svf, const ActorVisitor& visitor, const TreeItem* context, WeakStr expr, CalcRole cr);
+	// #1452: visits the items that this rule refers to, an item as often as the rule names it: also the ones named to the
+	// right of an arrow, in scope(..), and in the arguments of a template instantiation or of a meta function such as
+	// for_each, and what a function that the rule calls reads from outside its arguments. NamedSuppliers lacks those of
+	// an arrow, scope(..) and such arguments; ImplSuppliers adds the containers in the path of each name.
+	void VisitReferredItems(const ActorVisitor& visitor) const;
+	// the same for the rules that the leading '='s of expr evaluate, before they give the rule itself
+	static void VisitItemsReferredByIndirections(const TreeItem* context, WeakStr expr, CalcRole cr, const ActorVisitor& visitor);
 	static SharedTreeItem GetSearchContext(const TreeItem* holder, CalcRole cr);
 	auto VisitSourceItem(TokenID supplRefID, SupplierVisitFlag svf, const ActorVisitor& visitor) const->std::optional<SharedTreeItem>;
 
@@ -185,6 +193,7 @@ public:
 	TIC_CALL auto SearchContext() const -> SharedTreeItem;
 	auto FindItem(TokenID itemRef) const -> SharedTreeItem;
 	auto FindOrVisitItem(SubstitutionBuffer& buff, TokenID itemRef) const -> SharedTreeItem;
+	auto FindOrVisitCallHead(SubstitutionBuffer& buff, TokenID headID) const -> SharedTreeItem;
 	BestItemRef FindBestItem(TokenID itemRef) const;
 	TIC_CALL MetaInfo SubstituteExpr(SubstitutionBuffer& substBuff, LispPtr localExpr) const;
 
@@ -195,6 +204,7 @@ public:
 
 	LispRef SubstituteArgs(SubstitutionBuffer& substBuff, LispPtr localArgs, const AbstrOperGroup* og, arg_index argNr, SharedStr firstArgValue) const;
 	LispRef SubstituteExpr_impl(SubstitutionBuffer& substBuff, LispRef localExpr, metainfo_policy_flags mpf) const;
+	void VisitMetaCallArgs(SubstitutionBuffer& substBuff, LispPtr metaCallArgs) const;
 
 	mutable std::weak_ptr<const TreeItem>   m_Holder;
 	mutable SharedTreeItem            m_SearchContext; // parent of instantiatior in case of argument binding

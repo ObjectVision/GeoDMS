@@ -71,6 +71,7 @@
 #undef override
 #include <pybind11/pybind11.h>
 #include <pybind11/cast.h>
+#include <pybind11/native_enum.h>
 #include <pybind11/stl.h>
 #pragma pop_macro("override")
 
@@ -1547,6 +1548,36 @@ auto treeitem_source_descr(const Wrapper& self, const std::string& mode) -> std:
 	return as_std_string(TreeItem_GetSourceDescr(item.get(), source_descr_mode(mode), true));
 }
 
+// The direct suppliers of an item, each with the kind of the relation (#1452); TreeItem_GetDirectSuppliers
+// in TicInterface.h says which they are. With ImplSuppliers, the strings of an indirect rule are read again
+// for it, which the blocking action of the call makes part of a data request; the warning about
+// meta-scripting (#1413) was given when the meta info was determined.
+CharPtr supplier_kind_name(SupplierVisitFlag kind)
+{
+	switch (kind)
+	{
+		case SupplierVisitFlag::Domain:            return "domain";
+		case SupplierVisitFlag::Values:            return "values";
+		case SupplierVisitFlag::NamedSuppliers:    return "calculation";
+		case SupplierVisitFlag::ExplicitSuppliers: return "explicit";
+		case SupplierVisitFlag::Checker:           return "integrity_check";
+		default: break; // the other bits are no kind of a DirectSupplier
+	}
+	throwErrorD("suppliers", "unknown kind of supplier");
+}
+
+// relations: which ones to look up, None for all of them.
+template <typename Wrapper>
+auto treeitem_suppliers(const Wrapper& self, std::optional<SupplierVisitFlag> relations) -> std::vector<std::pair<Wrapper, std::string>> {
+	auto item = self.Get();
+	py_geodms::DetermineMetaInfoBeforeDataRequest(item.get());
+	SuspendTrigger::FencedBlocker dataRequest("@geodms::suppliers");
+	std::vector<std::pair<Wrapper, std::string>> result;
+	for (const auto& supplier : TreeItem_GetDirectSuppliers(item.get(), relations.value_or(DirectSupplierRelations)))
+		result.emplace_back(Wrapper(self.Owner(), const_cast<TreeItem*>(supplier.item.get())), supplier_kind_name(supplier.kind));
+	return result;
+}
+
 //----------------------------------------------------------------------
 // The Statistics and Value Info pages of a data item (#1356)
 //----------------------------------------------------------------------
@@ -1702,6 +1733,10 @@ PYBIND11_MODULE(geodms, m) {
 		"empty when it is not set; a KeyError for a name that is no property of this item";
 	const char* sourceDescrDoc = "The storages that the value of this item is read from or written to, as the Source Description page lists them; "
 		"mode 'configured', 'read_only', 'write_only' or 'all'";
+	const char* suppliersDoc = "The items that this item refers to directly, as a list of (item, kind) tuples, without calculating this item; kind is 'domain', 'values', "
+		"'calculation' (named in the calculation rule), 'explicit' (an ExplicitSupplier) or 'integrity_check' (named in the IntegrityCheck). "
+		"An item with more than one kind of relation is given once for each; raises when the meta info of this item failed. "
+		"relations, a member of SupplierVisitFlag or a combination of members with |, limits the search to those relations; None is all of them";
 	const char* valueTypeDoc = "The value type of this unit as a configuration writes it, such as 'uint32' or 'fpoint'";
 	const char* statisticsDoc = "Calculate this data item and return its statistics as a dict of names and values, both text, as the Statistics page shows them: "
 		"Count, Minimum, Maximum, Sum, Average, #Nulls and the like; raises when the item fails";
@@ -1738,6 +1773,18 @@ PYBIND11_MODULE(geodms, m) {
 		.value("Sequence", ValueComposition::Sequence)
 		.value("MultiPoint", ValueComposition::MultiPoint)
 		;
+
+	// the relations that suppliers() looks up (#1452), the bits of the engine's SupplierVisitFlag that are a direct relation;
+	// an enum.Flag of Python, which combines them with |
+	py::native_enum<SupplierVisitFlag>(m, "SupplierVisitFlag", "enum.Flag", "The relations that suppliers() looks up, to be combined with |")
+		.value("Domain", SupplierVisitFlag::Domain, "the domain unit")
+		.value("Values", SupplierVisitFlag::Values, "the values unit")
+		.value("DomainValues", SupplierVisitFlag::DomainValues, "the domain unit and the values unit")
+		.value("NamedSuppliers", SupplierVisitFlag::NamedSuppliers, "the items that the calculation rule names; of a rule that starts with '=', the rule that it results in")
+		.value("ImplSuppliers", SupplierVisitFlag::ImplSuppliers, "the items that a calculation rule that starts with '=' reads, which evaluates it once more; with Checker, those of the IntegrityCheck as well")
+		.value("ExplicitSuppliers", SupplierVisitFlag::ExplicitSuppliers, "the ExplicitSuppliers")
+		.value("Checker", SupplierVisitFlag::Checker, "the items that the IntegrityCheck names")
+		.finalize();
 
 	// the value type of a unit, as an enumeration (no type-system structure is exposed)
 	py::enum_<ValueClassID>(m, "ValueTypeId")
@@ -1840,6 +1887,7 @@ PYBIND11_MODULE(geodms, m) {
 		.def("kind", &treeitem_kind<ConstTreeItem>, kindDoc, deliver)
 		.def("get_property", &treeitem_get_property<ConstTreeItem>, getPropertyDoc, py::arg("name"), deliver)
 		.def("source_descr", &treeitem_source_descr<ConstTreeItem>, sourceDescrDoc, py::arg("mode") = "all", deliver)
+		.def("suppliers", &treeitem_suppliers<ConstTreeItem>, suppliersDoc, py::arg("relations") = py::none(), deliver)
 		;
 
 	// mutable treeitem
@@ -1885,6 +1933,7 @@ PYBIND11_MODULE(geodms, m) {
 		.def("kind", &treeitem_kind<MutableTreeItem>, kindDoc, deliver)
 		.def("get_property", &treeitem_get_property<MutableTreeItem>, getPropertyDoc, py::arg("name"), deliver)
 		.def("source_descr", &treeitem_source_descr<MutableTreeItem>, sourceDescrDoc, py::arg("mode") = "all", deliver)
+		.def("suppliers", &treeitem_suppliers<MutableTreeItem>, suppliersDoc, py::arg("relations") = py::none(), deliver)
 		;
 
 	// const unit

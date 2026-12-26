@@ -339,6 +339,19 @@ auto AbstrCalculator::FindOrVisitItem(SubstitutionBuffer& buff, TokenID itemRef)
 	return FindItem(itemRef);
 }
 
+// The item that the head of a call names. An item of that name that cannot be called, such as an attribute named
+// median beside a call median(a, b, c), is not what the call applies, so VisitReferredItems does not visit it.
+auto AbstrCalculator::FindOrVisitCallHead(SubstitutionBuffer& buff, TokenID headID) const -> SharedTreeItem
+{
+	if (buff.m_VisitReferredItems)
+	{
+		auto headItem = FindItem(headID);
+		if (!headItem || !headItem->IsTemplate()) // functions are IsTemplate too
+			return headItem;
+	}
+	return FindOrVisitItem(buff, headID);
+}
+
 BestItemRef AbstrCalculator::FindBestItem(TokenID itemRef) const
 {
 	assert(!itemRef.empty());
@@ -746,6 +759,28 @@ ActorVisitState AbstrCalculator::VisitSuppliers(SupplierVisitFlag svf, const Act
 	return substBuff.avs;
 }
 
+void AbstrCalculator::VisitReferredItems(const ActorVisitor& visitor) const
+{
+	assert(IsMetaThread());
+	GetMetaInfo();
+
+	if (IsDataBlock())
+		return;
+	if (IsDcPtr() && m_CalcRole == CalcRole::Calculator)
+		return; // an assigned key, in which the items that it was made from have been substituted already
+
+	SubstitutionBuffer substBuff(false);
+	substBuff.svf = SupplierVisitFlag::NamedSuppliers; // the named items only, not the containers in their paths
+	substBuff.optionalVisitor = &visitor;
+	substBuff.m_VisitReferredItems = true;
+	SubstituteExpr(substBuff, RewriteExpr(GetLispExprOrg()));
+
+	// what the substitution of the body of a function registered: that walk does not go into it
+	for (const auto& suppl : m_NamedSuppliers)
+		if (substBuff.avs == AVS_SuspendedOrFailed || visitor(suppl.get()) == AVS_SuspendedOrFailed)
+			return;
+}
+
 // An indirect expression is not scheduled: it has to be evaluated before the meta-info of the item
 // carrying it can be, so it is calculated in place, under interest, and then dropped again. Whatever
 // it read is dropped with it, and the next evaluation of the same indirection recalculates all of
@@ -773,7 +808,11 @@ static void KeepDataOfDirectlyReferredItems(const AbstrCalculator* calculator)
 	);
 }
 
-ActorVisitState AbstrCalculator::VisitImplSuppl(SupplierVisitFlag svf, const ActorVisitor& visitor, const TreeItem* context, WeakStr expr, CalcRole cr)
+// Evaluates the rules of the leading '='s of expr one after the other, and hands each of them to visitRule, with the
+// DataController of its result.
+using indirection_visitor = std::function<ActorVisitState (const AbstrCalculator* calculator, const DataController* res)>;
+
+static ActorVisitState VisitIndirections(const TreeItem* context, WeakStr expr, CalcRole cr, const indirection_visitor& visitRule)
 {
 	if (expr.empty())
 		return AVS_Ready;
@@ -795,7 +834,7 @@ ActorVisitState AbstrCalculator::VisitImplSuppl(SupplierVisitFlag svf, const Act
 	{
 		if (chainGuard.Admit(resultStr))
 			break; // the suppliers of a cycle have all been visited; EvaluateExpr reports it
-		AbstrCalculatorRef calculator = ConstructFromDirectStr(const_cast<TreeItem*>(context), resultStr, cr);
+		AbstrCalculatorRef calculator = AbstrCalculator::ConstructFromDirectStr(const_cast<TreeItem*>(context), resultStr, cr);
 		auto dc = MakeResult(calculator.get());
 		irc.Add(dc.get());
 
@@ -808,9 +847,8 @@ ActorVisitState AbstrCalculator::VisitImplSuppl(SupplierVisitFlag svf, const Act
 		irc.Add(res.get_ptr());
 		irc.Add(resItem.get());
 
-		if (calculator->VisitSuppliers(svf, visitor) == AVS_SuspendedOrFailed)
+		if (visitRule(calculator.get(), res.get_ptr()) == AVS_SuspendedOrFailed)
 			return AVS_SuspendedOrFailed;
-		res->VisitSuppliers(svf, visitor);
 
 		if (res->WasFailed())
 			break; // referenced item missing or data failure: can't evaluate further indirections
@@ -829,6 +867,30 @@ ActorVisitState AbstrCalculator::VisitImplSuppl(SupplierVisitFlag svf, const Act
 		nrEvals += nrNewEvals;
 	}
 	return AVS_Ready;
+}
+
+ActorVisitState AbstrCalculator::VisitImplSuppl(SupplierVisitFlag svf, const ActorVisitor& visitor, const TreeItem* context, WeakStr expr, CalcRole cr)
+{
+	return VisitIndirections(context, expr, cr,
+		[svf, &visitor](const AbstrCalculator* calculator, const DataController* res) -> ActorVisitState
+		{
+			if (calculator->VisitSuppliers(svf, visitor) == AVS_SuspendedOrFailed)
+				return AVS_SuspendedOrFailed;
+			res->VisitSuppliers(svf, visitor);
+			return AVS_Ready;
+		}
+	);
+}
+
+void AbstrCalculator::VisitItemsReferredByIndirections(const TreeItem* context, WeakStr expr, CalcRole cr, const ActorVisitor& visitor)
+{
+	VisitIndirections(context, expr, cr,
+		[&visitor](const AbstrCalculator* calculator, const DataController*) -> ActorVisitState
+		{
+			calculator->VisitReferredItems(visitor);
+			return AVS_Ready;
+		}
+	);
 }
 
 SharedTreeItem AbstrCalculator::GetSearchContext(const TreeItem* holder, CalcRole cr)
@@ -1489,7 +1551,7 @@ LispRef AbstrCalculator::SubstituteExpr_impl(SubstitutionBuffer& substBuff, Lisp
 					++nrCallArgs;
 				if (!og->AcceptsArity(nrCallArgs))
 				{
-					auto fnProbe = FindOrVisitItem(substBuff, head.GetSymbID());
+					auto fnProbe = FindOrVisitCallHead(substBuff, head.GetSymbID());
 					if (substBuff.avs == AVS_SuspendedOrFailed)
 						return {};
 					if (!fnProbe || !fnProbe->IsFunctionItem())
@@ -1503,7 +1565,7 @@ LispRef AbstrCalculator::SubstituteExpr_impl(SubstitutionBuffer& substBuff, Lisp
 				if (head.GetSymbID() == t_Map)
 					throwErrorF("ExprParser", "map(function, container) produces a container and can only appear as a whole calculation rule (e.g. 'container out := map(F, src);'), not as a sub-expression");
 
-				auto templateItem = FindOrVisitItem(substBuff, head.GetSymbID());
+				auto templateItem = FindOrVisitCallHead(substBuff, head.GetSymbID());
 				if (substBuff.avs == AVS_SuspendedOrFailed)
 					return {};
 
@@ -1638,6 +1700,17 @@ exit:
 	return bufferValue;
 }
 
+// The arguments of a template instantiation or of a meta function such as for_each are not substituted with the rule:
+// the instantiation and the meta function resolve them later. VisitReferredItems visits the items in them here (#1452).
+// Another visit of the suppliers does not see them, and still does not.
+void AbstrCalculator::VisitMetaCallArgs(SubstitutionBuffer& substBuff, LispPtr metaCallArgs) const
+{
+	if (!substBuff.m_VisitReferredItems)
+		return;
+	for (LispPtr a = metaCallArgs; !a.EndP() && substBuff.avs != AVS_SuspendedOrFailed; a = a.Right())
+		SubstituteExpr_impl(substBuff, LispRef(a.Left()), metainfo_policy_flags::subst_allowed);
+}
+
 MetaInfo AbstrCalculator::SubstituteExpr(SubstitutionBuffer& substBuff, LispPtr localExpr) const
 {
 	DBG_START("ExprCalculator", "SubstituteExpr", false);
@@ -1704,6 +1777,7 @@ MetaInfo AbstrCalculator::SubstituteExpr(SubstitutionBuffer& substBuff, LispPtr 
 			{
 				// materialize all body items into the holder (copy-instantiation)
 				registerSupplier(substBuff, callee.get());
+				VisitMetaCallArgs(substBuff, innerCall.Right());
 				return MetaFuncCurry{ .fullLispExpr = innerCall, .applyItem = callee.get() };
 			}
 			// apply: the result value. For a function this is the bare call (inline).
@@ -1804,7 +1878,7 @@ MetaInfo AbstrCalculator::SubstituteExpr(SubstitutionBuffer& substBuff, LispPtr 
 				goto skipTemplInst;
 			}
 
-			auto templateItem = FindOrVisitItem(substBuff, head.GetSymbID());
+			auto templateItem = FindOrVisitCallHead(substBuff, head.GetSymbID());
 			if (substBuff.avs == AVS_SuspendedOrFailed)
 				return {};
 
@@ -1859,10 +1933,14 @@ MetaInfo AbstrCalculator::SubstituteExpr(SubstitutionBuffer& substBuff, LispPtr 
 
 			// calculation scheme: isTempl, dont-subst templ
 			registerSupplier(substBuff, templateItem.get());
+			VisitMetaCallArgs(substBuff, localExpr.Right());
 			return MetaFuncCurry{ .fullLispExpr = localExpr, .applyItem = templateItem.get() };
 		}
 		if (!og->MustCacheResult())
+		{
+			VisitMetaCallArgs(substBuff, localExpr.Right());
 			return MetaFuncCurry{ .fullLispExpr = localExpr, .og = og };
+		}
 	}
 skipTemplInst:
 	auto reduced = SubstituteExpr_impl(substBuff, localExpr, metainfo_policy_flags::is_root_expr);

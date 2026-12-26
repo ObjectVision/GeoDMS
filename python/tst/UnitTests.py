@@ -537,6 +537,91 @@ try:
             check('ValidateCount' in d.fail_reason() and 'ValidateCount' in z.fail_reason(),
                   f"after {name} fails, the parameter and its failing supplier give the reason (got {d.fail_reason()!r}, {z.fail_reason()!r})")
 
+    # #1452: suppliers() gives the items that an item refers to directly, each with the kind of the relation, in
+    # the order domain, values, calculation, explicit, integrity_check, without calculating the item.
+    with engine.load_config(os.path.join(script_dir, 'suppliers.dms')) as config:
+        root = config.const_root()
+
+        # The engine keeps one spelling of a name for the whole process, the first one it meets, such as area for the
+        # operator and for an item Area; the names are therefore compared in lower case.
+        def lower_case(relations):
+            return [(kind, name.lower()) for kind, name in relations]
+
+        def suppliers(path, *relations):
+            return lower_case((kind, supplier.full_name()) for supplier, kind in root.find(path).suppliers(*relations))
+
+        def calculation(*paths):
+            return [('calculation', path) for path in paths]
+
+        region_values = [('domain', '/Geography/Region')]
+        expected_suppliers = {
+            '/Analysis/Total': region_values + [('values', '/Units/Hectare')] + calculation('/Analysis/Area', '/Settings/Factor')
+                + [('explicit', '/Analysis/Export'), ('integrity_check', '/Analysis/Limit')],
+            # the unit after an arrow, the scope of scope(..), and the result of a rule that starts with '='
+            '/Geography/Cell/region_name': [('domain', '/Geography/Cell')] + calculation('/Geography/Cell/region_rel', '/Geography/Region/name'),
+            '/Geography/Cell/region_rel': [('domain', '/Geography/Cell'), ('values', '/Geography/Region')],
+            '/scoped': calculation('/Settings/Factor', '/Settings/Offset'),
+            '/indirect': calculation('/Settings/RuleItem', '/Settings/Factor'),
+            '/checked': [('integrity_check', '/Settings/CheckRule'), ('integrity_check', '/Settings/Offset')],
+            '/by_name': calculation('/Settings', '/Settings/Offset'),
+            '/alias': calculation('/Settings/Factor'),
+            '/literal': [],
+            '/with_log': calculation('/Settings/Factor', '/Settings/Offset'),
+            '/Units/Hectare': calculation('/Units/Metre'),
+            # a template with its arguments, a parameter of the instance and an item of its body
+            '/instance': calculation('/AddTwo', '/Settings/Factor', '/Settings/Offset'),
+            '/instance/x': calculation('/Settings/Factor'),
+            '/instance/y': calculation('/Settings/Offset'),
+            '/instance/result': calculation('/instance/x', '/instance/y'),
+            '/AddTwo/result': [],
+            # a function with its argument, and what its body reads from outside its arguments
+            '/scaled': calculation('/Functions/Scale', '/Settings/Factor', '/Functions/captured'),
+            '/mapped': calculation('/Functions/Scale', '/MapSource'),
+            '/mapped/p': [],
+            # the lists of a for_each, and an item that it made
+            '/generated': calculation('/Rules/name', '/Rules/expr', '/Geography/Region'),
+            '/generated/r2': region_values + calculation('/Analysis/Export', '/Settings/Factor'),
+            # a container that refers to another one, and an item in it that names an item of the other one
+            '/reference': calculation('/origin'),
+            '/reference/extra': calculation('/origin/calculated'),
+            '/fails_in_data/d': calculation('/fails_in_data/z'),
+        }
+        for path, expected in expected_suppliers.items():
+            found = suppliers(path)
+            check(found == lower_case(expected), f"suppliers() of {path} (got {found})")
+        # limited to some of the relations; ImplSuppliers is what an indirect rule reads, which evaluates it once more
+        svf = SupplierVisitFlag
+        limited_suppliers = [
+            ('/Analysis/Total', svf.Domain, region_values),
+            ('/Analysis/Total', svf.Values, [('values', '/Units/Hectare')]),
+            ('/Analysis/Total', svf.DomainValues, region_values + [('values', '/Units/Hectare')]),
+            ('/Analysis/Total', svf.NamedSuppliers, calculation('/Analysis/Area', '/Settings/Factor')),
+            ('/Analysis/Total', svf.ExplicitSuppliers, [('explicit', '/Analysis/Export')]),
+            ('/Analysis/Total', svf.Checker, [('integrity_check', '/Analysis/Limit')]),
+            ('/Analysis/Total', svf.ImplSuppliers, []),
+            ('/Analysis/Total', svf.Domain | svf.ExplicitSuppliers, region_values + [('explicit', '/Analysis/Export')]),
+            ('/indirect', svf.NamedSuppliers, calculation('/Settings/Factor')),
+            ('/indirect', svf.ImplSuppliers, calculation('/Settings/RuleItem')),
+            ('/indirect', svf.NamedSuppliers | svf.ImplSuppliers, calculation('/Settings/RuleItem', '/Settings/Factor')),
+            ('/checked', svf.Checker, [('integrity_check', '/Settings/Offset')]),
+            ('/checked', svf.ImplSuppliers, []),
+            ('/checked', svf.Checker | svf.ImplSuppliers, expected_suppliers['/checked']),
+            ('/Analysis/Total', None, expected_suppliers['/Analysis/Total']),
+        ]
+        for path, relations, expected in limited_suppliers:
+            found = suppliers(path, relations)
+            check(found == lower_case(expected), f"suppliers({relations!r}) of {path} (got {found})")
+        try:
+            suppliers('/Analysis/Total', 1)
+        except TypeError:
+            check(True, "suppliers() with a number instead of a SupplierVisitFlag raises a TypeError")
+        else:
+            check(False, "suppliers(1) must raise a TypeError")
+        check(root.find('/fails_in_data/d').fail_reason() == '', "suppliers() does not calculate the item")
+        check(raises(lambda: suppliers('/broken'), 'no_such_item'), "suppliers() of an item whose meta info failed raises with the reason")
+        mutable = config.root().find('/scoped').suppliers()
+        check(mutable[0][0].asConst().full_name().lower() == '/settings/factor', "suppliers() of a mutable item gives mutable items")
+
     # #1407: a configuration given by a relative name with a folder part is read from that folder, relative to
     # the current folder, and not from that folder inside that folder. A decoy in sub/sub tells the two apart.
     import tempfile

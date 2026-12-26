@@ -14,8 +14,10 @@
 #include "utl/Instantiate.h"
 #include "act/ActorEnums.h"
 #include "TreeItemProps.h"
+#include "act/SupplierVisitFlag.h"
 
 #include <unordered_set>
+#include <vector>
 struct ActorVisitor;
 
 //----------------------------------------------------------------------
@@ -41,6 +43,40 @@ TIC_CALL auto TreeItem_GetBestItemAndUnfoundPart(const TreeItem* context, CharPt
 //----------------------------------------------------------------------
 typedef void (DMS_CONV *FunctionCheckReporterFunc)(ClientHandle clientHandle, const TreeItem* funcItem, bool ok, CharPtr message);
 TIC_CALL UInt32 CheckAllFunctionDefinitions(const TreeItem* root, FunctionCheckReporterFunc reporter, ClientHandle clientHandle);
+
+//----------------------------------------------------------------------
+// The direct suppliers of an item (#1452): the items of the configuration that
+// the item itself refers to, each once per kind of relation, in the order of the
+// kinds below and within a kind in the order in which the configuration names
+// them. Determines the meta info of the item and does not calculate the item.
+// Throws when the meta info failed. Meta-thread only.
+// The bits of svf say which relations are looked up, so that a caller does not
+// wait for the others; a bit that is not in DirectSupplierRelations is ignored.
+// The kind of a supplier is one of the first five bits:
+//   Domain, Values:    the units of a data item
+//   NamedSuppliers:    the items that the calculation rule refers to, see
+//                      AbstrCalculator::VisitReferredItems; of a rule that starts
+//                      with '=' those of the rule that it results in
+//   ExplicitSuppliers: the configured ones, without their sub-items
+//   Checker:           the items that the IntegrityCheck of the item itself refers
+//                      to; the check of a container belongs to the container
+//   ImplSuppliers:     also the items that the calculation rule reads by starting
+//                      with '=', which evaluates it once more; they get the kind
+//                      NamedSuppliers. With Checker, the same for the check.
+// Not given: the item itself, what comes with GeoDMS, such as the default unit
+// float64 and the functions of prelude.dms, and an item of a template, which has
+// no suppliers of its own until the template is instantiated.
+//----------------------------------------------------------------------
+inline constexpr SupplierVisitFlag DirectSupplierRelations
+	= SupplierVisitFlag::DomainValues | SupplierVisitFlag::NamedSuppliers | SupplierVisitFlag::ImplSuppliers
+	| SupplierVisitFlag::ExplicitSuppliers | SupplierVisitFlag::Checker;
+
+struct DirectSupplier
+{
+	SupplierVisitFlag kind;
+	SharedTreeItem    item;
+};
+TIC_CALL auto TreeItem_GetDirectSuppliers(const TreeItem* item, SupplierVisitFlag svf = DirectSupplierRelations) -> std::vector<DirectSupplier>;
 
 //----------------------------------------------------------------------
 // C style Interface functions for construction

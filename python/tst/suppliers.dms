@@ -1,0 +1,95 @@
+// Configuration of the test of #1452 in UnitTests.py: suppliers() gives the items that an item refers to directly.
+container suppliers
+{
+	container Geography
+	{
+		unit<uint32> Region : nrofrows = 3
+		{
+			attribute<string> name : ['a', 'b', 'c'];
+		}
+		unit<uint32> Cell : nrofrows = 4
+		{
+			attribute<Region>  region_rel  : [0, 1, 2, 0];
+			attribute<string>  region_name := region_rel -> name;
+		}
+	}
+	container Units
+	{
+		unit<float64> Metre   := baseunit('m', float64);
+		unit<float64> Hectare := 10000.0 * Metre * Metre;
+	}
+	container Settings
+	{
+		parameter<float64> Factor   := 2.0;
+		parameter<float64> Offset   := 1.0;
+		parameter<string>  RuleItem := 'Settings/Factor';
+		parameter<string>  CheckRule := 'checked > Settings/Offset';
+	}
+	container Analysis
+	{
+		attribute<Units/Hectare> Area  (Geography/Region) := float64(id(Geography/Region)) * 1.0[Units/Hectare];
+		attribute<Units/Hectare> Limit (Geography/Region) := Area * 10.0;
+		attribute<float64>       Export (Geography/Region) := float64(id(Geography/Region));
+		attribute<Units/Hectare> Total (Geography/Region) := Area * Settings/Factor + Area
+		,	ExplicitSuppliers = "Export"
+		,	IntegrityCheck    = "Total <= Limit";
+	}
+
+	parameter<float64> scoped   := scope(Settings, Factor + Offset);
+	parameter<float64> indirect := = Settings/RuleItem + ' * 3.0';
+	parameter<float64> checked  := 2.0
+	,	IntegrityCheck = "= Settings/CheckRule";
+	parameter<float64> by_name  := SubItem(Settings, 'Offset');
+	parameter<float64> alias    := Settings/Factor;
+	parameter<float64> literal  := 1.0;
+
+	// an item with the name of an operator is not what a call of that operator applies
+	parameter<float64> log      := 5.0;
+	parameter<float64> with_log := log(Settings/Factor, Settings/Offset);
+
+	template AddTwo
+	{
+		parameter<float64> x;
+		parameter<float64> y;
+		// end of the parameters
+		parameter<float64> result := x + y;
+	}
+	container instance := AddTwo(Settings/Factor, Settings/Offset * 2.0);
+
+	container Functions
+	{
+		parameter<float64> captured := 7.0;
+		function Scale(parameter<float64> v) -> parameter<float64> := v * captured;
+	}
+	parameter<float64> scaled := Functions/Scale(Settings/Factor);
+	container mapped := map(Functions/Scale, MapSource);
+	container MapSource
+	{
+		parameter<float64> p := 3.0;
+	}
+
+	unit<uint32> Rules : nrofrows = 2
+	{
+		attribute<string> name : ['r1', 'r2'];
+		attribute<string> expr : ['Analysis/Export', 'Analysis/Export * Settings/Factor'];
+	}
+	container generated := for_each_nedv(Rules/name, Rules/expr, Geography/Region, float64);
+
+	container origin
+	{
+		parameter<float64> calculated := Settings/Factor + 1.0;
+	}
+	container reference := origin
+	{
+		parameter<float64> extra := calculated * 2.0;
+	}
+
+	parameter<float64> broken := no_such_item + 1.0;
+
+	// fails only when its data is calculated: union_data gets 2 values for a domain of 3 elements
+	container fails_in_data
+	{
+		attribute<int32> z (Geography/Region) := union_data(Geography/Region, 1i, 2i);
+		parameter<int32> d := sum(z);
+	}
+}

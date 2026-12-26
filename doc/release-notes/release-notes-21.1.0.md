@@ -1,4 +1,4 @@
-*Draft: covers the fixes of 23 December 2026 from the code audit, and #1446. Still to be added: the other changes since 21.0.0, the status of the release and the table of setups.*
+*Draft: covers the fixes of 23 December 2026 from the code audit, #1446 and #1452. Still to be added: the other changes since 21.0.0, the status of the release and the table of setups.*
 
 GeoDms 21.1.0 contains the changes since 21.0.0. Please read the last section before upgrading. The linked wiki pages give the details.
 
@@ -13,6 +13,8 @@ GeoDms 21.1.0 contains the changes since 21.0.0. Please read the last section be
 - The legend of a layer follows the classes that Paste Classbreaks gives it.
 - Opening Settings > Local machine Options no longer stores default folders and a default editor. On Linux it stored the Windows folders ([Local machine Options dialog](https://github.com/ObjectVision/GeoDMS/wiki/Local-machine-Options-dialog)).
 - Edit > Open in Editor starts Notepad++ when no editor is set, and on Linux the program that the desktop has chosen.
+
+- The Python module gives the direct suppliers of an item with `suppliers()`, each with the kind of the relation: domain, values unit, calculation rule, explicit supplier or IntegrityCheck. An optional `SupplierVisitFlag` limits the search to some of them ([#1452](https://github.com/ObjectVision/GeoDMS/issues/1452), [Python bindings](https://github.com/ObjectVision/GeoDMS/wiki/Python-bindings)).
 
 ## Changes that can affect an existing configuration
 

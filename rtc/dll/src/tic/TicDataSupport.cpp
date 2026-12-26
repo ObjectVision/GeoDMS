@@ -102,6 +102,7 @@ bool MustStorePersistent(const TreeItem* ti)
 #include "set/VectorFunc.h"
 
 #include <algorithm>
+#include <set>
 
 #include "AbstrCalculator.h"
 
@@ -328,6 +329,91 @@ TIC_CALL supplier_level TreeItem_GetSupplierLevel(const TreeItem * ti)
 	if (iter != s_SupplierLevels.end() && iter->second.item.lock().get() == ti)
 		return iter->second.level;
 	return supplier_level::none;
+}
+
+// ==== code analysis support: TreeItem_GetDirectSuppliers (#1452)
+
+namespace {
+
+	struct DirectSupplierCollector
+	{
+		DirectSupplierCollector(const TreeItem* item, SupplierVisitFlag svf)
+			: m_Item(item)
+			, m_Svf(svf)
+			, m_ConfigRoot(SessionData::Curr()->GetConfigRoot())
+			, m_Prelude(m_ConfigRoot->GetConstSubTreeItemByID(GetTokenID_mt("prelude"))) // see CreateTreeFromConfiguration in StxInterface.cpp
+		{
+			if (m_Prelude && !m_Prelude->IsEndogenous())
+				m_Prelude = {}; // a container of the configuration that has that name
+		}
+
+		bool MustVisit(SupplierVisitFlag relations) const { return flags(m_Svf & relations); }
+
+		void Add(SupplierVisitFlag kind, const TreeItem* supplier)
+		{
+			if (!supplier || supplier == m_Item || supplier->IsCacheItem())
+				return;
+			if (!m_ConfigRoot->DoesContain(supplier))
+				return; // a default unit
+			if (m_Prelude && m_Prelude->DoesContain(supplier))
+				return; // comes with GeoDMS, as an operator does
+			if (m_Known.emplace(kind, supplier).second)
+				m_Result.push_back(DirectSupplier{ kind, make_shared_tree(supplier, existing_obj{}) });
+		}
+
+		void AddReferredItems(SupplierVisitFlag kind, const AbstrCalculator* rule, WeakStr ruleText)
+		{
+			auto visitor = MakeDerivedProcVisitor([this, kind](const Actor* a) { Add(kind, dynamic_cast<const TreeItem*>(a)); });
+			if (MustVisit(SupplierVisitFlag::ImplSuppliers))
+				AbstrCalculator::VisitItemsReferredByIndirections(m_Item, ruleText, CalcRole::Other, visitor);
+			if (rule && MustVisit(kind))
+				rule->VisitReferredItems(visitor);
+		}
+
+		const TreeItem*                                         m_Item;
+		SupplierVisitFlag                                       m_Svf;
+		SharedTreeItem                                          m_ConfigRoot, m_Prelude;
+		std::set<std::pair<SupplierVisitFlag, const TreeItem*>> m_Known;
+		std::vector<DirectSupplier>                             m_Result;
+	};
+
+} // anonymous namespace
+
+TIC_CALL auto TreeItem_GetDirectSuppliers(const TreeItem* item, SupplierVisitFlag svf) -> std::vector<DirectSupplier>
+{
+	assert(IsMetaThread());
+	assert(item);
+
+	item->UpdateMetaInfo();
+	if (item->WasFailed(FailType::MetaInfo))
+		item->ThrowFail();
+	if (item->InTemplate())
+		return {};
+
+	DirectSupplierCollector collector(item, svf);
+
+	if (auto adi = AsDynamicDataItem(item))
+	{
+		if (collector.MustVisit(SupplierVisitFlag::Domain))
+			collector.Add(SupplierVisitFlag::Domain, adi->GetAbstrDomainUnit());
+		if (collector.MustVisit(SupplierVisitFlag::Values))
+			collector.Add(SupplierVisitFlag::Values, adi->GetAbstrValuesUnit());
+	}
+
+	if (collector.MustVisit(SupplierVisitFlag::NamedSuppliers | SupplierVisitFlag::ImplSuppliers) && item->HasConfiguredCalcRule())
+		collector.AddReferredItems(SupplierVisitFlag::NamedSuppliers, item->GetCalculator().get(), item->GetExpr());
+
+	if (collector.MustVisit(SupplierVisitFlag::ExplicitSuppliers) && item->HasSupplCache())
+	{
+		auto supplCache = item->GetSupplCache();
+		for (UInt32 i = 0, n = supplCache->GetNrConfigured(item); i != n; ++i)
+			collector.Add(SupplierVisitFlag::ExplicitSuppliers, supplCache->GetSupplier(i));
+	}
+
+	if (collector.MustVisit(SupplierVisitFlag::Checker) && item->HasIntegrityChecker())
+		collector.AddReferredItems(SupplierVisitFlag::Checker, item->GetIntegrityChecker().get(), integrityCheckPropDefPtr->GetValue(item));
+
+	return std::move(collector.m_Result);
 }
 
 
