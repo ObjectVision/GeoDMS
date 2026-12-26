@@ -121,8 +121,10 @@
 //     dms_polygon_connectivity through the geometry_library::dms branch of
 //     PolygonOverlayOperator.
 //   - DmsMinkowski.h, for BoostGeometryImpl.h and BoostGeometry_dms.cpp: dms_minkowski_sum,
-//     dms_minkowski_difference and dms_buffer_multi_polygon, which put the pieces of an element
+//     dms_minkowski_difference and the dms_buffer operators, which put the pieces of an element
 //     along its edges and at its corners in one bag and sweep it once (ThresholdBag).
+//   - DmsSimplify.h, for BoostGeometry_dms.cpp: dms_simplify_multi_polygon, which sweeps the
+//     simplified rings of an element once when they may cross (ThresholdBag).
 
 #include "dbg/Diagnostics.h"    // throwErrorF and MG_CHECK2
 #include "geom/Area.h"         // Area: the sign that tells a shell from a hole when splitting
@@ -2086,28 +2088,38 @@ public:
 		template <typename R>
 		void Add(const R& range)
 		{
-			for (auto pi = range.begin(), pe = range.end(); pi != pe; ++pi)
+			for (auto pi = range.begin(), pe = range.end(); usable && pi != pe; ++pi)
+				AddPoint(*pi);
+		}
+		// The same without the undefined points: in an arc they separate its lines, and in a
+		// multipoint they are no point at all.
+		template <typename R>
+		void AddDefined(const R& range)
+		{
+			for (auto pi = range.begin(), pe = range.end(); usable && pi != pe; ++pi)
+				if (IsDefined(*pi))
+					AddPoint(*pi);
+		}
+		void AddPoint(const P& p)
+		{
+			if (!IsDefined(p))
 			{
-				const P& p = *pi;
-				if (!IsDefined(p))
+				usable = false;
+				return;
+			}
+			Float64 x = Float64(p.X()), y = Float64(p.Y());
+			if constexpr (is_float)
+			{
+				if (!std::isfinite(x) || !std::isfinite(y))
 				{
 					usable = false;
 					return;
 				}
-				Float64 x = Float64(p.X()), y = Float64(p.Y());
-				if constexpr (is_float)
-				{
-					if (!std::isfinite(x) || !std::isfinite(y))
-					{
-						usable = false;
-						return;
-					}
-				}
-				MakeMin(minX, x); MakeMin(minY, y);
-				MakeMax(maxX, x); MakeMax(maxY, y);
-				MakeMax(maxAbs, std::fabs(x)); MakeMax(maxAbs, std::fabs(y));
-				any = true;
 			}
+			MakeMin(minX, x); MakeMin(minY, y);
+			MakeMax(maxX, x); MakeMax(maxY, y);
+			MakeMax(maxAbs, std::fabs(x)); MakeMax(maxAbs, std::fabs(y));
+			any = true;
 		}
 		// the box of another element's usable statistics joined into this one
 		void Merge(const CoordStats& other)
@@ -2225,6 +2237,8 @@ private:
 		}
 	}
 
+public:
+	// World coordinates to the lattice of the current frame and back.
 	GPoint Quantize(const P& p) const
 	{
 		if constexpr (is_float)
@@ -2250,6 +2264,7 @@ private:
 			return shp2dms_order<Scalar>(Scalar(m_IOriginX + g.X() * m_ICell), Scalar(m_IOriginY + g.Y() * m_ICell));
 	}
 
+private:
 	// The closed walk of one operand: consecutive distinct grid points are segments, and the last
 	// point connects back to the first. Rings, corridors and orientation are not looked at; the
 	// corridors cancel in the merge modulo 2 and the even-odd rule does the rest.

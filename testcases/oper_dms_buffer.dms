@@ -9,7 +9,10 @@
 // - The vertex count of that square equals GEOS's: four corners of 8 steps.
 // - Agreement with geos_buffer_multi_polygon on a square, an L, a square with a hole that the
 //   buffer fills and one with a hole it shrinks; for a negative distance; for a distance and a
-//   number of segments per element; for 0 segments, GEOS's bevel join.
+//   number of segments per element; for 0 segments, which GEOS takes as 1, also at a corner that is
+//   so sharp that it gets two steps (#1344).
+// - Integer coordinates: a corner so sharp that its two edges point the same way after rounding keeps
+//   its round tip, as the same element has it in dpoint. Up to 21.0.0 the tip was missing.
 // - Distance 0 gives the cleaned element; an erosion past every element gives nothing.
 // - A thousand elements at RD coordinates with the 0.2 m of BAG-Tools, in parallel blocks.
 //
@@ -74,6 +77,32 @@ container oper_dms_buffer
 		parameter<float64> d_bevel := sum(area(geos_xor(bevel_dms, bevel_geos)));
 		parameter<bool> bevel_ok := d_bevel < 0.001, IntegrityCheck = "bevel_ok == true";
 
+		unit<uint32> SharpPt : nrofrows = 4
+		{
+			attribute<dpoint> pt := point_xy(union_data(., 0.0, 0.0, 100.0, 0.0), union_data(., 0.0, 10.0, 5.0, 0.0), dpoint);
+			attribute<Solo>   s  := const(0, ., Solo);
+		}
+		attribute<dpoint> sharp      (Solo, polygon) := points2polygon(SharpPt/pt, SharpPt/s, id(SharpPt));
+		attribute<dpoint> sharp_dms  (Solo, polygon) := dms_buffer_multi_polygon (sharp, 10.0, 0b);
+		attribute<dpoint> sharp_geos (Solo, polygon) := geos_buffer_multi_polygon(sharp, 10.0, 0b);
+		parameter<float64> d_sharp := sum(area(geos_xor(sharp_dms, sharp_geos)));
+		parameter<bool> sharp_ok := d_sharp < 0.001 && sum(area(sharp_dms)) > 0.0, IntegrityCheck = "sharp_ok == true";
+
+		// ---- integer coordinates: triangles of 1000 long, and 1, 40 and 300 high ------------
+		unit<uint32> Tri   : nrofrows = 3;
+		unit<uint32> TriPt : nrofrows = 12
+		{
+			attribute<int32> x   : [ 0, 0, 1000, 0,   0, 0, 1000, 0,   0, 0, 1000, 0 ];
+			attribute<int32> y   : [ 0, 1, 0, 0,      0, 40, 0, 0,     0, 300, 0, 0 ];
+			attribute<Tri>   seq := value(id(.) / 4, Tri);
+		}
+		attribute<ipoint> tri_i (Tri, polygon) := points2polygon(point_xy(TriPt/x, TriPt/y, ipoint), TriPt/seq);
+		attribute<dpoint> tri_d (Tri, polygon) := points2polygon(point_xy(float64(TriPt/x), float64(TriPt/y), dpoint), TriPt/seq);
+		attribute<float64> tri_a_i (Tri) := float64(area(dms_buffer_multi_polygon (tri_i, 10.0, 8b)));
+		attribute<float64> tri_a_d (Tri) := area(geos_buffer_multi_polygon(tri_d, 10.0, 8b));
+		// a missing tip costs 155; rounding the outline of 2000 long costs up to half a unit beside it
+		parameter<bool> tri_ok := abs(tri_a_i[0] - tri_a_d[0]) < 50.0 && abs(tri_a_i[1] - tri_a_d[1]) < 50.0 && abs(tri_a_i[2] - tri_a_d[2]) < 1000.0, IntegrityCheck = "tri_ok == true";
+
 		// ---- 3. distance zero, and an erosion past everything -------------------------------
 		attribute<dpoint> zero (G, polygon) := dms_buffer_multi_polygon(geom, 0.0, 8b);
 		parameter<bool> zero_ok := sum(area(dms_xor(zero, dms_polygon(geom)))) == 0.0 && sum(area(zero)) > 0.0, IntegrityCheck = "zero_ok == true";
@@ -112,7 +141,7 @@ container oper_dms_buffer
 	container all_checks
 	{
 		parameter<bool> ok := checks/sq_area_ok && checks/sq_count_ok && checks/buf_ok && checks/hole_filled_ok && checks/ero_ok
-			&& checks/per_elem_ok && checks/bevel_ok && checks/zero_ok && checks/gone_ok
+			&& checks/per_elem_ok && checks/bevel_ok && checks/sharp_ok && checks/tri_ok && checks/zero_ok && checks/gone_ok
 			&& many_checks/rd_ok && many_checks/rd_ero_ok
 			, IntegrityCheck = "ok == true";
 	}

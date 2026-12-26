@@ -10,9 +10,9 @@
 #define __GEO_DMS_MINKOWSKI_H
 
 /*
- *  dms_minkowski_sum, dms_minkowski_difference and dms_buffer_multi_polygon on the lattice of the
- *  dms_ sweep (issues #1301 and #1302): per element one clean, then one noding and one sweep, or
- *  for a convex element none at all.
+ *  dms_minkowski_sum, dms_minkowski_difference and the buffers of the dms_ family on the lattice of
+ *  the dms_ sweep (issues #1301, #1302 and #1344): per element one clean of a polygon, then one
+ *  noding and one sweep, or for a convex result none at all.
  */
 
 // ==== The pieces ========================================================================
@@ -70,10 +70,24 @@
 // between geos_buffer_multi_polygon and dms_buffer_multi_polygon with the same arguments gives
 // comparable results: every edge is shifted by exactly the distance along its unit normal, and a
 // convex corner gets an arc of round(turn / quantum) equal steps, the quantum being a quarter turn
-// divided by the third argument, GEOS's quadrant segments (0: a straight cut, GEOS's bevel join).
+// divided by the third argument, GEOS's quadrant segments, of which GEOS takes 0 as 1.
 // The pieces are then the rectangles of the edges and the fans of the corners, and the same
 // argument, with the disc and the nearest point, makes their union the buffer. A negative
 // distance erodes, through the complement as above.
+//
+// ==== Points and arcs ===================================================================
+//
+// The buffer of a line is that same union for a polygon without area: the closed walk along the line
+// and back (#1344). On the way out the pieces of its edges lie on the right of the line, on the way
+// back on the left; a corner gets its fan on the outside, once, because it is convex in one of the
+// two directions; and at either end the walk turns by half a turn, a convex corner whose fan is the
+// round cap, as is a point where the line itself turns back. The winding number of the walk's offset
+// curve is then the number of pieces that cover a point, since the walk itself encloses nothing, and
+// the sweep dissolves what is covered more than once, where a line crosses itself or another line
+// of the same arc: every line of an arc goes into one bag. A closed line has no ends, and gets no
+// caps: out and back are two closed walks, as in GEOS.
+//
+// The buffer of a multipoint is the union of the circle polygons of its points, one bag as well.
 //
 // ==== The lattice =======================================================================
 //
@@ -240,14 +254,16 @@ struct DmsPolygonSupport
 
 // The support of a buffer, GEOS's placement: an edge is shifted by the distance along its unit
 // outward normal, and a convex corner gets round(turn / quantum) equal steps of the circle between
-// the two normals, the quantum being a quarter turn divided by the quadrant segments. Every point
-// is snapped to the lattice; a point that snapping would put out of angular order is left out, so
-// that every fan stays a simple counter-clockwise polygon.
+// the two normals, the quantum being a quarter turn divided by the quadrant segments, where 0
+// segments count as 1 (OffsetSegmentGenerator). Every point is snapped to the lattice; a point that
+// snapping would put out of angular order is left out, so that every fan stays a simple
+// counter-clockwise polygon.
 struct DmsRoundSupport
 {
 	DmsRoundSupport(Float64 radiusInCells, UInt8 quadrantSegments)
 		: m_Radius(radiusInCells)
-		, m_Quantum(quadrantSegments ? (std::numbers::pi / 2.0) / quadrantSegments : 0.0)
+		, m_QuadrantSegments(quadrantSegments ? quadrantSegments : 1)
+		, m_Quantum((std::numbers::pi / 2.0) / m_QuadrantSegments)
 	{}
 
 	struct Edge
@@ -266,33 +282,66 @@ struct DmsRoundSupport
 		return Edge{ s, s, std::atan2(ny, nx) };
 	}
 
+	// The arc of a convex corner, or of a half turn, which is the cap at the end of a line. After
+	// snapping, s1 need not lie counter-clockwise of s0 any more. In a corner that is nearly straight
+	// there is no room for a fan then, and none is made. In one that turns by nearly half a turn the
+	// arc passes through the points between, and the fan is as simple as any: a star around the origin.
 	void FanChain(const Edge& in, const Edge& out, std::vector<GPoint>& chain) const
 	{
 		chain.clear();
 		const GPoint& s0 = in.last;
 		const GPoint& s1 = out.first;
 		GPoint o = Origin();
-		if (s0 == o || s1 == o || Orient(o, s0, s1) <= 0)
-			return; // no fan at this resolution: the corner is left with its chord
+		if (s0 == o || s1 == o)
+			return; // an edge without a piece: the corner is left with its chord
 
 		Float64 turn = out.angle - in.angle;
 		if (turn <= 0)
-			turn += 2.0 * std::numbers::pi; // a convex corner turns the normal counter-clockwise, by less than half a turn
-		SizeT nrSteps = m_Quantum > 0 ? SizeT(turn / m_Quantum + 0.5) : 1; // GEOS: (int)(totalAngle / filletAngleQuantum + 0.5)
+			turn += 2.0 * std::numbers::pi; // the normal turns counter-clockwise, by at most half a turn
+		if (turn > 1.5 * std::numbers::pi)
+			turn = 0; // a turn too small for atan2, whose two angles came out equal or the wrong way round
+		SizeT nrSteps = SizeT(turn / m_Quantum + 0.5); // GEOS: (int)(totalAngle / filletAngleQuantum + 0.5)
 
 		chain.push_back(s0);
 		for (SizeT i = 1; i < nrSteps; ++i)
 		{
-			Float64 a = in.angle + turn * Float64(i) / Float64(nrSteps);
-			GPoint p = MakeGPoint(std::llround(m_Radius * std::cos(a)), std::llround(m_Radius * std::sin(a)));
+			GPoint p = OnCircle(in.angle + turn * Float64(i) / Float64(nrSteps));
 			if (Orient(o, chain.back(), p) > 0 && Orient(o, p, s1) > 0)
 				chain.push_back(p);
 		}
-		chain.push_back(s1);
+		if (chain.size() == 1 && Orient(o, s0, s1) <= 0)
+			chain.clear(); // no fan at this resolution: the corner is left with its chord
+		else
+			chain.push_back(s1);
+	}
+
+	// The circle polygon around the origin, counter-clockwise from the positive x axis: four times the
+	// quadrant segments, as createCircle of GEOS makes it. Empty when the distance is below the
+	// lattice's resolution.
+	void Circle(std::vector<GPoint>& circle) const
+	{
+		circle.clear();
+		GPoint o = Origin();
+		for (SizeT i = 0, n = 4 * SizeT(m_QuadrantSegments); i != n; ++i)
+		{
+			GPoint p = OnCircle(m_Quantum * Float64(i));
+			if (circle.empty() ? p != o : Orient(o, circle.back(), p) > 0)
+				circle.push_back(p);
+		}
+		while (circle.size() >= 3 && Orient(o, circle.back(), circle.front()) <= 0)
+			circle.pop_back();
+		if (circle.size() < 3)
+			circle.clear();
 	}
 
 private:
+	GPoint OnCircle(Float64 angle) const
+	{
+		return MakeGPoint(std::llround(m_Radius * std::cos(angle)), std::llround(m_Radius * std::sin(angle)));
+	}
+
 	Float64 m_Radius;
+	UInt32  m_QuadrantSegments;
 	Float64 m_Quantum;
 };
 
@@ -342,12 +391,16 @@ inline void dms_shifted_ring(const std::vector<GPoint>& pts, const GPoint& shift
 // would drop anyway, so leaving them out changes no result, only the work. The winding number of
 // this curve is therefore 1_ring + (the number of pieces covering the point): exactly the coverage
 // count of the sum, and for an erosion, generated on the complement, minus what the pieces take.
+//
+// The ring may also be the walk along a line and back, which encloses nothing: two vertices are enough,
+// and where it reverses, at the ends of the line, the turn is half a turn and counts as convex. A
+// polygon's ring has no such corner, being simple.
 template <typename Support>
 void dms_append_offset_curve(std::vector<Segment>& bag, const std::vector<GPoint>& ring, const Support& support, Int32 weight
 	, std::vector<typename Support::Edge>& edges, std::vector<GPoint>& chain)
 {
 	SizeT n = ring.size();
-	if (n < 3)
+	if (n < 2)
 		return;
 	auto next = [n](SizeT i) { return i + 1 == n ? 0 : i + 1; };
 
@@ -375,7 +428,10 @@ void dms_append_offset_curve(std::vector<Segment>& bag, const std::vector<GPoint
 
 		emit(Add(a, e.first), Add(b, e.last));
 
-		if (CrossSign(b.X() - a.X(), b.Y() - a.Y(), c.X() - b.X(), c.Y() - b.Y()) > 0)
+		Int64 dx = b.X() - a.X(), dy = b.Y() - a.Y(), dx1 = c.X() - b.X(), dy1 = c.Y() - b.Y();
+		int turn = CrossSign(dx, dy, dx1, dy1);
+		bool halfTurn = turn == 0 && HalfPlane(dx, dy) != HalfPlane(dx1, dy1); // collinear and reversing
+		if (turn > 0 || halfTurn)
 		{
 			support.FanChain(e, e1, chain); // from e.last to e1.first
 			if (chain.size() >= 2)
@@ -423,7 +479,8 @@ inline bool dms_convex_ccw(const std::vector<GPoint>& cwShell, const GPoint& shi
 
 // The boundary of the sum of a strictly convex counter-clockwise ring and a convex support: the
 // edges shifted by their supports, joined at every corner by the fan's arc. That is the boundary
-// of the union of the pieces, which for a convex ring do not overlap.
+// of the union of the pieces, which for a convex ring do not overlap. The ring may be the two ends of
+// one segment, walked there and back.
 template <typename Support>
 bool dms_convex_sum(const std::vector<GPoint>& ring, const Support& support
 	, std::vector<typename Support::Edge>& edges, std::vector<GPoint>& chain, std::vector<GPoint>& out)
@@ -463,8 +520,8 @@ bool dms_convex_sum(const std::vector<GPoint>& ring, const Support& support
 //	the input of a buffer: the simplification of GEOS
 // *****************************************************************************
 
-// dms_buffer_multi_polygon simplifies the rings of an element before it builds their pieces, the
-// way geos_buffer_multi_polygon does (#1352): when it grows an element it fills the dents of the
+// The buffers simplify the rings of a polygon and the lines of an arc before they build their
+// pieces, the way the geos_ buffers do (#1352): when it grows an element it fills the dents of the
 // material that are less deep than a hundredth of the distance, and when it erodes one it cuts off
 // the bumps of that size, which moves the result outward (inward) by less than that. Without this
 // step a detailed outline with a distance of hundreds of metres gave every edge's rectangle
@@ -492,25 +549,20 @@ inline Float64 dms_point_to_segment(const GPoint& p, const GPoint& a, const GPoi
 	return std::fabs((ay - py) * dx - (ax - px) * dy) / std::sqrt(len2);
 }
 
-// BufferInputLineSimplifier of GEOS 3.14.1 on one ring of the engine (open, in its stored
-// orientation, material on the right), with the tolerance in lattice units. `turn` is the
-// orientation of the corners it may remove: +1, a left turn, for a buffer, where that is a reflex
-// corner of the material; -1 for an erosion. As in GEOS, on the ring closed by repeating its first
-// vertex: repeat a pass until it removes nothing; a pass moves a window of three kept vertices p0,
-// p1, p2 along the ring and removes p1 when it turns that way, lies within the tolerance of the
-// segment p0 - p2, and lies within the tolerance of the segment from p0 to every sampled vertex
-// from p0 up to p2. GEOS passes p1 to that last test where its parameter says p2 (isDeletable calls
-// isShallowSampled(p0, p1, ...)), and so does this port: its first sample is p0 itself, so p1 is
-// removed only when it also lies within the tolerance of p0. The first two vertices are never
-// removed. False when nothing was removed, or when fewer than three vertices would be left, in
-// which case pts stays as it was.
-inline bool dms_simplify_shallow_turns(std::vector<GPoint>& pts, Float64 tol, int turn, std::vector<char>& removed, std::vector<GPoint>& out)
+// BufferInputLineSimplifier of GEOS 3.14.1 on the n vertices at(0) .. at(n - 1) of a line or of a
+// ring closed by its first vertex, on the lattice, with the tolerance in lattice units: marks in
+// `removed` the vertices to leave out, and returns whether there are any. `turn` is the orientation of
+// the corners it may remove, +1 a left turn and -1 a right one: the corners that are concave on the
+// side where the pieces come. As in GEOS: repeat a pass until it removes nothing; a pass moves a
+// window of three kept vertices p0, p1, p2 along the line and removes p1 when it turns that way, lies
+// within the tolerance of the segment p0 - p2, and lies within the tolerance of the segment from p0
+// to every sampled vertex from p0 up to p2. GEOS passes p1 to that last test where its parameter says
+// p2 (isDeletable calls isShallowSampled(p0, p1, ...)), and so does this port: its first sample is p0
+// itself, so p1 is removed only when it also lies within the tolerance of p0. The first two vertices
+// and the last one are never removed.
+template <typename At>
+bool dms_mark_shallow_turns(At&& at, SizeT n, Float64 tol, int turn, std::vector<char>& removed)
 {
-	SizeT m = pts.size();
-	if (m < 4)
-		return false;
-	SizeT n = m + 1; // with the closing vertex, pts[0], at index m
-	auto at = [&pts, m](SizeT i) -> const GPoint& { return pts[i == m ? 0 : i]; };
 	removed.assign(n, 0);
 	auto nextKept = [&removed, n](SizeT i) { ++i; while (i < n && removed[i]) ++i; return i; };
 	auto shallowSampled = [&](const GPoint& p0, const GPoint& p1, SizeT i0, SizeT i2)
@@ -545,7 +597,20 @@ inline bool dms_simplify_shallow_turns(std::vector<GPoint>& pts, Float64 tol, in
 			i2 = nextKept(i1);
 		}
 	} while (changed);
-	if (!anyRemoved)
+	return anyRemoved;
+}
+
+// The same on one ring of the engine (open, in its stored orientation, material on the right), where
+// a left turn is a reflex corner of the material: `turn` is +1 for a buffer and -1 for an erosion.
+// False when nothing was removed, or when fewer than three vertices would be left, in which case pts
+// stays as it was.
+inline bool dms_simplify_shallow_turns(std::vector<GPoint>& pts, Float64 tol, int turn, std::vector<char>& removed, std::vector<GPoint>& out)
+{
+	SizeT m = pts.size();
+	if (m < 4)
+		return false;
+	auto at = [&pts, m](SizeT i) -> const GPoint& { return pts[i == m ? 0 : i]; }; // the closing vertex is at index m
+	if (!dms_mark_shallow_turns(at, m + 1, tol, turn, removed))
 		return false;
 	out.clear();
 	for (SizeT i = 0; i != m; ++i)
@@ -574,7 +639,8 @@ struct DmsMinkowskiWorker
 	DmsOverlayEngine<P>  engine;
 	std::vector<Segment> bag;
 	std::vector<GPoint>  ring, chain, outline, kernelScratch;
-	std::vector<char>    removed; // dms_simplify_shallow_turns
+	std::vector<GPoint>  line;    // the points of a multipoint, or of one line of an arc
+	std::vector<char>    removed; // dms_mark_shallow_turns
 	std::vector<DmsPolygonSupport::Edge> polygonEdges;
 	std::vector<DmsRoundSupport::Edge>   roundEdges;
 
@@ -598,14 +664,12 @@ private:
 	bool             m_KernelReflected = false;
 };
 
-// Frames the element on its own extent grown by `grow` world units, and cleans it into the
-// engine's rings. False when it cannot be framed or encloses no area: its result stays empty, as
-// for every dms_ operator that reads an element it cannot use.
-template <typename P, typename R>
-bool dms_frame_and_clean(DmsOverlayEngine<P>& engine, const R& geometry, Float64 grow, Float64& cell)
+// Frames an element on its own extent grown by `grow` world units, on a lattice of `cell` world
+// units. False when it cannot be framed: its result stays empty, as for every dms_ operator that reads
+// an element it cannot use.
+template <typename P>
+bool dms_set_frame(DmsOverlayEngine<P>& engine, const typename DmsOverlayEngine<P>::CoordStats& stats, Float64 grow, Float64& cell)
 {
-	typename DmsOverlayEngine<P>::CoordStats stats;
-	stats.Add(geometry);
 	if (!stats.usable || !stats.any || !std::isfinite(grow))
 		return false;
 	DmsFrame frame = DmsFrameFor<P>(stats.minX - grow, stats.minY - grow, stats.maxX + grow, stats.maxY + grow);
@@ -613,6 +677,18 @@ bool dms_frame_and_clean(DmsOverlayEngine<P>& engine, const R& geometry, Float64
 		return false;
 	engine.SetFixedFrame(frame.cell, frame.originX, frame.originY);
 	cell = frame.cell;
+	return true;
+}
+
+// Frames a polygon and cleans it into the engine's rings. False when it cannot be framed or encloses
+// no area.
+template <typename P, typename R>
+bool dms_frame_and_clean(DmsOverlayEngine<P>& engine, const R& geometry, Float64 grow, Float64& cell)
+{
+	typename DmsOverlayEngine<P>::CoordStats stats;
+	stats.Add(geometry);
+	if (!dms_set_frame(engine, stats, grow, cell))
+		return false;
 	if (!engine.SingleRingToRings(geometry))
 		engine.CleanToRings(geometry);
 	return !engine.CurrRings().empty();
@@ -740,6 +816,140 @@ void dms_buffer(DmsMinkowskiWorker<P>& w, E&& res, const R& geometry, Float64 di
 }
 
 // *****************************************************************************
+//	one element: the buffer of a multipoint or an arc
+// *****************************************************************************
+
+// Frames the defined points of a multipoint or an arc for a buffer by `distance`. False when there is
+// nothing to buffer: no point, or a distance that is not a positive number, since a point and a line
+// have no inside to erode (isLineOffsetEmpty in GEOS).
+template <typename P, typename R>
+bool dms_frame_points(DmsOverlayEngine<P>& engine, const R& points, Float64 distance, Float64& cell)
+{
+	if (!(distance > 0))
+		return false;
+	typename DmsOverlayEngine<P>::CoordStats stats;
+	stats.AddDefined(points);
+	return dms_set_frame(engine, stats, distance, cell);
+}
+
+// An outline that the caller knows to be simple and counter-clockwise, shifted, as the whole result.
+template <typename P, typename E>
+void dms_store_outline(DmsMinkowskiWorker<P>& w, E&& res, const std::vector<GPoint>& outline, const GPoint& shift)
+{
+	dms_shifted_ring(outline, shift, false, w.ring);
+	w.engine.SetSingleShell(w.ring);
+	w.engine.Store(std::forward<E>(res));
+}
+
+// The circle polygons of the defined points, dissolved; for one point its circle, without a sweep.
+template <typename P, typename E, typename R>
+void dms_buffer_multi_point(DmsMinkowskiWorker<P>& w, E&& res, const R& points, Float64 distance, UInt8 quadrantSegments)
+{
+	Float64 cell;
+	if (!dms_frame_points(w.engine, points, distance, cell))
+		return;
+	DmsRoundSupport(distance / cell, quadrantSegments).Circle(w.outline);
+	if (w.outline.empty())
+		return;
+
+	w.line.clear();
+	for (auto pi = points.begin(), pe = points.end(); pi != pe; ++pi)
+		if (IsDefined(*pi))
+			w.line.push_back(w.engine.Quantize(*pi));
+	SortUnique(w.line);
+	if (w.line.size() == 1)
+	{
+		dms_store_outline(w, std::forward<E>(res), w.outline, w.line[0]);
+		return;
+	}
+
+	w.bag.clear();
+	for (const auto& p : w.line)
+		dms_append_ring(w.bag, w.outline, p, -1); // counter-clockwise, its material on the left
+	if (w.engine.ThresholdBag(w.bag, 1))
+		w.engine.Store(std::forward<E>(res));
+}
+
+// The offset curve of the walk along w.line and back, into the bag. w.line has at least one point and
+// no two equal ones in a row; a line of one point, or whose points are all equal, gets a circle, as in
+// GEOS. Either way has its own simplification of the line, which removes the corners that are concave
+// on the side of its pieces: right turns on the way out, left turns of the line on the way back.
+// Leaving such a corner out moves the walk outward, so between the way out and the way back it then
+// encloses the triangles that were cut off, each once and in the direction of the pieces: the winding
+// number stays a count of what covers a point.
+template <typename P>
+void dms_append_line(DmsMinkowskiWorker<P>& w, const DmsRoundSupport& support, Float64 tol)
+{
+	const auto& line = w.line;
+	SizeT n = line.size();
+	if (n == 1)
+	{
+		support.Circle(w.outline);
+		dms_append_ring(w.bag, w.outline, line[0], -1); // counter-clockwise, its material on the left
+		return;
+	}
+	auto at = [&line](SizeT i) -> const GPoint& { return line[i]; };
+	bool closed = n >= 4 && line.front() == line.back(); // CoordinateSequence::isRing
+	auto& walk = w.ring;
+
+	walk.clear();
+	dms_mark_shallow_turns(at, n, tol, -1, w.removed);
+	for (SizeT i = 0, e = closed ? n - 1 : n; i != e; ++i)
+		if (!w.removed[i])
+			walk.push_back(line[i]);
+	if (closed)
+	{
+		dms_append_offset_curve(w.bag, walk, support, +1, w.roundEdges, w.chain);
+		walk.clear();
+	}
+
+	dms_mark_shallow_turns(at, n, tol, +1, w.removed);
+	for (SizeT i = n - 1, e = closed ? 0 : 1; i-- > e; )
+		if (!w.removed[i])
+			walk.push_back(line[i]);
+	dms_append_offset_curve(w.bag, walk, support, +1, w.roundEdges, w.chain);
+}
+
+// The buffer of an arc: of all its lines, which undefined points separate, dissolved into one polygon
+// value. An arc of one line with one or two points needs no sweep: a circle, or a segment with a cap at
+// either end.
+template <typename P, typename E, typename R>
+void dms_buffer_linestring(DmsMinkowskiWorker<P>& w, E&& res, const R& lines, Float64 distance, UInt8 quadrantSegments)
+{
+	Float64 cell;
+	if (!dms_frame_points(w.engine, lines, distance, cell))
+		return;
+	DmsRoundSupport support(distance / cell, quadrantSegments);
+	Float64 tol = distance / DmsBufferSimplifyFactor / cell;
+
+	w.bag.clear();
+	for (auto pi = lines.begin(), pe = lines.end(); pi != pe; )
+	{
+		w.line.clear();
+		for (; pi != pe && IsDefined(*pi); ++pi)
+		{
+			GPoint g = w.engine.Quantize(*pi);
+			if (w.line.empty() || g != w.line.back())
+				w.line.push_back(g);
+		}
+		if (pi != pe)
+			++pi; // the separator
+		if (w.line.empty())
+			continue;
+
+		if (w.line.size() == 2 && pi == pe && w.bag.empty()
+			&& dms_convex_sum(w.line, support, w.roundEdges, w.chain, w.outline) && w.engine.IsSimpleRing(w.outline))
+		{
+			dms_store_outline(w, std::forward<E>(res), w.outline, Origin());
+			return;
+		}
+		dms_append_line(w, support, tol);
+	}
+	if (w.engine.ThresholdBag(w.bag, 1))
+		w.engine.Store(std::forward<E>(res));
+}
+
+// *****************************************************************************
 //	the elements of a tile
 // *****************************************************************************
 
@@ -747,12 +957,13 @@ void dms_buffer(DmsMinkowskiWorker<P>& w, E&& res, const R& geometry, Float64 di
 // the pool, each block with its thread's worker, into a buffer per element; then copies the
 // buffers into the tile in element order. The elements of a polygon tile share one value store,
 // which two threads cannot write at once. onProgress(nrDone) follows every block, from whichever
-// thread ran it, for the caller's progress report.
-template <typename P, typename ResTile, typename PerElement, typename OnProgress>
+// thread ran it, for the caller's progress report. Worker is the scratch of a thread, a
+// DmsMinkowskiWorker or a type derived from it.
+template <typename P, typename Worker = DmsMinkowskiWorker<P>, typename ResTile, typename PerElement, typename OnProgress>
 void dms_minkowski_tile(ResTile&& resData, SizeT n, CharPtr operName, PerElement&& perElement, OnProgress&& onProgress)
 {
 	std::vector<dms_polygon_t<P>> results(n);
-	thread_scratch<DmsMinkowskiWorker<P>> workers([operName] { return std::make_unique<DmsMinkowskiWorker<P>>(operName); });
+	thread_scratch<Worker> workers([operName] { return std::make_unique<Worker>(operName); });
 	std::atomic<SizeT> nrDone = 0;
 
 	const SizeT blockSize = element_block_size(n, 64); // fewer elements per block when the tile has few (#1205)

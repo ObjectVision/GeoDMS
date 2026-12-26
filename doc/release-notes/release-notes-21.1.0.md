@@ -1,9 +1,11 @@
-*Draft: covers the fixes of 23 December 2026 from the code audit, #1446 and #1452. Still to be added: the other changes since 21.0.0, the status of the release and the table of setups.*
+*Draft: covers the fixes of 23 December 2026 from the code audit, #1344, #1446 and #1452. Still to be added: the other changes since 21.0.0, the status of the release and the table of setups.*
 
 GeoDms 21.1.0 contains the changes since 21.0.0. Please read the last section before upgrading. The linked wiki pages give the details.
 
 ## Main changes
 
+- The `dms_` family buffers points and arcs with `dms_buffer_point`, `dms_buffer_multi_point` and `dms_buffer_linestring`, and `dms_buffer` picks the buffer that fits its argument. They take the arguments of the `geos_` buffers and put the points where GEOS puts them ([#1344](https://github.com/ObjectVision/GeoDMS/issues/1344), [dms_buffer](https://github.com/ObjectVision/GeoDMS/wiki/dms_buffer)).
+- `dms_simplify_linestring` and `dms_simplify_multi_polygon` remove vertices within a tolerance and keep the same ones as their `geos_` counterparts; the polygon variant also accepts polygons that are not valid ([#1344](https://github.com/ObjectVision/GeoDMS/issues/1344), [dms_simplify_multi_polygon](https://github.com/ObjectVision/GeoDMS/wiki/dms_simplify_multi_polygon)).
 - `gdal.vect` closes a polygon ring that a file gives without its last point, and skips an empty ring; until now one such ring stopped the read ([Gdal.vect](https://github.com/ObjectVision/GeoDMS/wiki/Gdal.vect)).
 - `gdal.vect` with a SqlString on an OSM file gives the values of the result; they were all null.
 - `gdalwrite.vect` writes uint32 values from 2^31 on, such as hashes and OSM ids; such a value stopped the export ([Gdalwrite.vect](https://github.com/ObjectVision/GeoDMS/wiki/Gdalwrite.vect)).
@@ -23,6 +25,7 @@ These results were wrong and change:
 
 - `mod` of floating point values with a quotient of 2^24 or more (float32) or 2^53 or more (float64) gave a meaningless remainder and now gives the right one ([Mod](https://github.com/ObjectVision/GeoDMS/wiki/Mod)).
 - `unique_with_null` of a sorted floating point attribute gave a row for each null and now gives one row for all nulls.
+- `dms_buffer_multi_polygon` with 0 segments per quarter circle cut every corner off straight and now takes 0 as 1, as GEOS does; that only changes corners that turn by 135 degrees or more. With integer coordinates, a very sharp corner lacked its round tip and now has it ([dms_buffer_multi_polygon](https://github.com/ObjectVision/GeoDMS/wiki/dms_buffer_multi_polygon)).
 - `nth_element_weighted` with a null target weight gave a value and now gives null ([Nth_element_weighted](https://github.com/ObjectVision/GeoDMS/wiki/Nth_element_weighted)).
 
 These arguments gave a meaningless result and are now an error:

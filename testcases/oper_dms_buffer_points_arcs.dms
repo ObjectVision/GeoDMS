@@ -1,0 +1,302 @@
+// Pins dms_buffer_point, dms_buffer_multi_point, dms_buffer_linestring and dms_buffer (#1344), the
+// dms_ counterparts of the geos_ operators of those names, with the same arguments: a distance and a
+// uint8 that counts the points of a full circle, of which GEOS gets a quarter, rounded up.
+//
+// What this guards:
+// - The areas of a circle and of a capsule, independently of GEOS: an inscribed regular 32-gon of
+//   radius 10, and that 32-gon plus 100 * 20 for a line of 100.
+// - Agreement with the geos_ operator, in area, on lines that turn, cross themselves, turn back on
+//   themselves or nearly so, on a closed line with and without a hole left in it, on an arc of two
+//   lines and on one whose two points are equal; for a distance and a number of points per element;
+//   and for 0 points, which GEOS takes as four.
+// - The simplification of the line before the buffer, which is GEOS's: a zigzag of 2001 vertices. It
+//   can change the last segment on one side only. The caps have to fit on either side then: the area
+//   is checked without GEOS, whose buffer lacks a wedge of 3500 m2 beside the last cap there. With
+//   straight ends the two agree.
+// - Nothing for an arc without points, a multipoint without points, a null point and a distance of 0
+//   or less; a null point in a multipoint is no point.
+// - dms_buffer gives what the operator for the composition of its argument gives.
+// - Integer coordinates, whose caps are as round as the grid allows, also at a turn of almost 180
+//   degrees.
+// - A thousand lines at RD coordinates.
+// - All six point types, for the buffers of this file and for the two simplify operators.
+//
+// Offline and cheap by design (testcases/ rule). Expected: exit 0 on /checks and its subcontainers.
+container oper_dms_buffer_points_arcs
+{
+	unit<dpoint> rdc;
+	parameter<float64> pi := 3.141592653589793;
+	parameter<float64> area_32gon := 16.0 * 100.0 * sin(pi / 16.0); // radius 10
+
+	// the total area of what only one of two polygon attributes covers
+	function DiffArea(unit<uint32> E; attribute<rdc> a (E, polygon); attribute<rdc> b (E, polygon)) -> parameter<float64> := d
+	{
+		attribute<rdc>     x (E, polygon) := dms_xor(a, b);
+		parameter<float64> d := sum(area(x, float64));
+	}
+
+	// ---- the lines ---------------------------------------------------------------------------
+	//  0 two corners                       1 crosses itself
+	//  2 a closed square, a hole is left   3 a closed triangle, no hole is left
+	//  4 turns back on itself              5 a corner of almost 180 degrees
+	//  6 two lines with a null between     7 a single segment
+	//  8 two equal points                  9 no points
+	unit<uint32> Line : nrofrows = 10;
+	unit<uint32> LinePt : nrofrows = 33
+	{
+		attribute<float64> x   : [ 0, 100, 100, 160,      0, 100, 100, 0,          200, 300, 300, 200, 200,   400, 408, 404, 400,
+		                           500, 600, 550, 550,    700, 800, 700,           900, 950, null, 900, 950,  0, 60,     200, 200 ];
+		attribute<float64> y   : [ 0, 0, 50, 90,          200, 300, 200, 300,      0, 0, 100, 100, 0,         0, 0, 7, 0,
+		                           0, 0, 0, 60,           0, 0, 5,                 0, 0, null, 5, 40,         400, 480,  400, 400 ];
+		attribute<Line>    seq : [ 0, 0, 0, 0,            1, 1, 1, 1,              2, 2, 2, 2, 2,             3, 3, 3, 3,
+		                           4, 4, 4, 4,            5, 5, 5,                 6, 6, 6, 6, 6,             7, 7,      8, 8 ];
+		attribute<rdc>     pt  := point_xy(x, y, rdc);
+	}
+	attribute<rdc> arcs (Line, arc) := points2sequence(LinePt/pt, LinePt/seq);
+
+	attribute<float64> dist_per_line (Line) : [ 10, 5, 20, 3, 10, 7, 4, 10, 12, 10 ];
+	attribute<uint8>   ppc_per_line  (Line) : [ 32, 16, 8, 64, 12, 5, 32, 3, 100, 32 ];
+
+	// ---- the points --------------------------------------------------------------------------
+	unit<uint32> Dot : nrofrows = 7
+	{
+		attribute<float64> x   : [ 0, 15, 30, 100, 100, null, 7 ];
+		attribute<float64> y   : [ 0, 5, 0, 100, 100, null, 200 ];
+		attribute<rdc>     pt  := point_xy(x, y, rdc);
+	}
+	// 0 three discs that overlap, 1 the same point twice, 2 a point and a null, 3 no points
+	unit<uint32> Group : nrofrows = 4;
+	attribute<Group> group_rel (Dot) : [ 0, 0, 0, 1, 1, 2, 2 ];
+	attribute<rdc>   mpoint (Group, multipoint) := points2multi_point(Dot/pt, group_rel);
+
+	container checks
+	{
+		container points
+		{
+			attribute<rdc>     dms  (Dot, polygon) := dms_buffer_point (Dot/pt, 10.0, 32b);
+			attribute<rdc>     geos (Dot, polygon) := geos_buffer_point(Dot/pt, 10.0, 32b);
+			attribute<float64> a    (Dot) := area(dms, float64);
+			parameter<bool> area_ok := all(IsDefined(Dot/pt) ? abs(a - area_32gon) < 1e-6 : a == 0.0), IntegrityCheck = "area_ok == true";
+			parameter<float64> d := DiffArea(Dot, dms, geos);
+			parameter<bool> geos_ok := d < 1e-6, IntegrityCheck = "geos_ok == true";
+
+			// 0 points: GEOS's 0 quadrant segments, a square on its corner of 2 * 10 * 10
+			attribute<rdc>  zero_ppc (Dot, polygon) := dms_buffer_point (Dot/pt, 10.0, 0b);
+			parameter<bool> zero_ppc_ok := abs(sum(area(zero_ppc, float64)) - 6.0 * 200.0) < 1e-6, IntegrityCheck = "zero_ppc_ok == true";
+
+			attribute<rdc>  zero_dist (Dot, polygon) := dms_buffer_point (Dot/pt, 0.0, 32b);
+			attribute<rdc>  neg_dist  (Dot, polygon) := dms_buffer_point (Dot/pt, -1.0, 32b);
+			parameter<bool> empty_ok := #sequence2points(zero_dist) == 0 && #sequence2points(neg_dist) == 0, IntegrityCheck = "empty_ok == true";
+		}
+		container multi_points
+		{
+			attribute<rdc>     dms  (Group, polygon) := dms_buffer_multi_point (mpoint, 10.0, 32b);
+			attribute<rdc>     geos (Group, polygon) := geos_buffer_multi_point(mpoint, 10.0, 32b);
+			attribute<float64> a    (Group) := area(dms, float64);
+			parameter<bool> area_ok := a[1] < area_32gon + 1e-6 && a[1] > area_32gon - 1e-6
+				&& a[2] < area_32gon + 1e-6 && a[2] > area_32gon - 1e-6
+				&& a[3] == 0.0
+				&& a[0] < 3.0 * area_32gon && a[0] > 2.0 * area_32gon, IntegrityCheck = "area_ok == true";
+			parameter<float64> d := DiffArea(Group, dms, geos);
+			parameter<bool> geos_ok := d < 1e-6, IntegrityCheck = "geos_ok == true";
+		}
+		container lines
+		{
+			attribute<rdc>     dms  (Line, polygon) := dms_buffer_linestring (arcs, 10.0, 32b);
+			attribute<rdc>     geos (Line, polygon) := geos_buffer_linestring(arcs, 10.0, 32b);
+			attribute<float64> a    (Line) := area(dms, float64);
+			parameter<bool> capsule_ok := abs(a[7] - (2000.0 + area_32gon)) < 1e-6, IntegrityCheck = "capsule_ok == true";
+			parameter<bool> disc_ok    := abs(a[8] - area_32gon) < 1e-6, IntegrityCheck = "disc_ok == true";
+			parameter<bool> empty_ok   := a[9] == 0.0, IntegrityCheck = "empty_ok == true";
+			// the square of 100 grows to one of 120 with round corners and keeps a hole of 80
+			parameter<bool> ring_ok    := abs(a[2] - (100.0 * 100.0 + 4.0 * 1000.0 + area_32gon - 6400.0)) < 1e-6, IntegrityCheck = "ring_ok == true";
+			parameter<float64> d := DiffArea(Line, dms, geos);
+			parameter<bool> geos_ok := d < 1e-3, IntegrityCheck = "geos_ok == true";
+
+			attribute<rdc>     dms_pe  (Line, polygon) := dms_buffer_linestring (arcs, dist_per_line, ppc_per_line);
+			attribute<rdc>     geos_pe (Line, polygon) := geos_buffer_linestring(arcs, dist_per_line, ppc_per_line);
+			parameter<float64> d_pe := DiffArea(Line, dms_pe, geos_pe);
+			parameter<bool> per_element_ok := d_pe < 1e-3, IntegrityCheck = "per_element_ok == true";
+
+			attribute<rdc>     dms_0  (Line, polygon) := dms_buffer_linestring (arcs, 10.0, 0b);
+			attribute<rdc>     geos_0 (Line, polygon) := geos_buffer_linestring(arcs, 10.0, 0b);
+			parameter<float64> d_0 := DiffArea(Line, dms_0, geos_0);
+			parameter<bool> zero_ppc_ok := d_0 < 1e-3, IntegrityCheck = "zero_ppc_ok == true";
+
+			attribute<rdc>  zero_dist (Line, polygon) := dms_buffer_linestring(arcs, 0.0, 32b);
+			attribute<rdc>  neg_dist  (Line, polygon) := dms_buffer_linestring(arcs, -1.0, 32b);
+			parameter<bool> no_dist_ok := #sequence2points(zero_dist) == 0 && #sequence2points(neg_dist) == 0, IntegrityCheck = "no_dist_ok == true";
+		}
+		container dispatch
+		{
+			unit<uint32> Sq   : nrofrows = 1;
+			unit<uint32> SqPt : nrofrows = 5
+			{
+				attribute<float64> x : [ 0, 0, 100, 100, 0 ];
+				attribute<float64> y : [ 0, 100, 100, 0, 0 ];
+				attribute<Sq>      s := const(0[Sq], .);
+			}
+			attribute<rdc> square (Sq, polygon) := points2polygon(point_xy(SqPt/x, SqPt/y, rdc), SqPt/s);
+
+			attribute<rdc> of_line   (Line,  polygon) := dms_buffer(arcs,   10.0, 32b);
+			attribute<rdc> of_mpoint (Group, polygon) := dms_buffer(mpoint, 10.0, 32b);
+			attribute<rdc> of_point  (Dot,    polygon) := dms_buffer(Dot/pt,  10.0, 32b);
+			attribute<rdc> of_square (Sq,    polygon) := dms_buffer(square, 10.0, 8b);
+			attribute<rdc> shrunk    (Sq,    polygon) := dms_buffer(square, -10.0, 8b);
+			attribute<rdc> square_mp (Sq,    polygon) := dms_buffer_multi_polygon(square, 10.0, 8b);
+
+			parameter<bool> line_ok   := DiffArea(Line,  of_line,   lines/dms)        == 0.0, IntegrityCheck = "line_ok == true";
+			parameter<bool> mpoint_ok := DiffArea(Group, of_mpoint, multi_points/dms) == 0.0, IntegrityCheck = "mpoint_ok == true";
+			parameter<bool> point_ok  := DiffArea(Dot,    of_point,  points/dms)       == 0.0, IntegrityCheck = "point_ok == true";
+			parameter<bool> square_ok := DiffArea(Sq,    of_square, square_mp)        == 0.0, IntegrityCheck = "square_ok == true";
+			parameter<bool> shrunk_ok := abs(sum(area(shrunk, float64)) - 6400.0) < 1e-6, IntegrityCheck = "shrunk_ok == true";
+		}
+		container zigzag
+		{
+			// a line of 1000 m with a depth of 0.2 m, buffered by 100 m: the tolerance is 1 m, and what goes
+			// on either side is not the same
+			unit<uint32> Zig   : nrofrows = 2; // 0 a zigzag to its ends, 1 with straight ends
+			unit<uint32> ZigPt : nrofrows = 4002
+			{
+				attribute<Zig>    s  := value(id(.) / 2001, Zig);
+				attribute<uint32> i  := id(.) % 2001;
+				attribute<bool>   up := i % 2 == 1 && (s == 0[Zig] || i > 3 && i < 1997);
+				attribute<rdc>    pt := point_xy(float64(i) * 0.5, up ? 0.2 : 0.0, rdc);
+			}
+			attribute<rdc>     arcs (Zig, arc)     := points2sequence(ZigPt/pt, ZigPt/s);
+			attribute<rdc>     dms  (Zig, polygon) := dms_buffer_linestring (arcs, 100.0, 32b);
+			attribute<rdc>     geos (Zig, polygon) := geos_buffer_linestring(arcs, 100.0, 32b);
+			attribute<float64> a    (Zig) := area(dms, float64);
+			attribute<float64> diff (Zig) := area(dms_xor(dms, geos), float64);
+			// two half 32-gons of radius 100 at the ends of a band of 1000 by 200, plus the depth of the zigzag
+			parameter<float64> expected := 1000.0 * 200.2 + 100.0 * area_32gon;
+			parameter<bool> area_ok := all(abs(a - expected) < 50.0), IntegrityCheck = "area_ok == true";
+			parameter<bool> geos_ok := diff[1] < 0.1, IntegrityCheck = "geos_ok == true";
+		}
+		container integers
+		{
+			unit<ipoint> cm;
+			unit<uint32> L   : nrofrows = 2;
+			unit<uint32> LPt : nrofrows = 5
+			{
+				attribute<int32> x : [ 0, 1000, 0, 0, 1000 ];
+				attribute<int32> y : [ 0, 0, 1, 500, 500 ];
+				attribute<L>     s : [ 0, 0, 0, 1, 1 ];
+			}
+			attribute<cm>      arcs (L, arc) := points2sequence(point_xy(LPt/x, LPt/y, cm), LPt/s);
+			attribute<cm>      b (L, polygon) := dms_buffer_linestring(arcs, 10.0, 32b);
+			attribute<float64> a (L) := float64(area(b));
+			// both are a capsule around 1000, the first a unit wider at its open end; the caps are snapped to
+			// whole coordinates, and a cap that were missing would cost 157
+			parameter<bool> capsule_ok := abs(a[1] - (20000.0 + area_32gon)) < 15.0, IntegrityCheck = "capsule_ok == true";
+			parameter<bool> sharp_ok   := a[0] > a[1] && a[0] < a[1] + 1100.0, IntegrityCheck = "sharp_ok == true";
+		}
+		container types
+		{
+			// a square of 1000 with a dent of 3 in one side, which the simplification removes: as a closed
+			// line, as a polygon, and its vertices as points. The areas are measured in dpoint: those of the
+			// unsigned and the 16-bit types do not hold them.
+			unit<uint32> E : nrofrows = 1;
+			unit<uint32> V : nrofrows = 6
+			{
+				attribute<uint32> x : [ 100, 100, 1100, 1100, 600, 100 ];
+				attribute<uint32> y : [ 100, 1100, 1100, 100, 103, 100 ];
+				attribute<E>      s := const(0[E], .);
+			}
+			// the band along the square: grown by 10 minus shrunk by 10, corners of a quarter 32-gon
+			parameter<float64> a_line := 1000.0 * 1000.0 + 4.0 * 10000.0 + area_32gon - 980.0 * 980.0;
+
+			container spoint_ok
+			{
+				attribute<spoint> pt (V)          := point_xy(int16(V/x), int16(V/y), spoint);
+				attribute<spoint> line (E, arc)   := points2sequence(pt, V/s);
+				attribute<spoint> dots (E, multipoint) := points2multi_point(pt, V/s);
+				attribute<spoint> square (E, polygon) := points2polygon(pt, V/s);
+				attribute<float64> a (E) := area(dpolygon(dms_buffer(line, 10.0, 32b)), float64);
+				attribute<float64> m (E) := area(dpolygon(dms_buffer(dots, 10.0, 32b)), float64);
+				attribute<float64> b (V) := area(dpolygon(dms_buffer(pt, 10.0, 32b)), float64);
+				parameter<bool> buffer_ok   := all(abs(a - a_line) < 60.0) && all(abs(m - 5.0 * area_32gon) < 60.0) && all(abs(b - area_32gon) < 12.0), IntegrityCheck = "buffer_ok == true";
+				parameter<bool> simplify_ok := #sequence2points(dms_simplify_linestring(line, 5.0)) == 5 && sum(area(dpolygon(dms_simplify_multi_polygon(square, 5.0)), float64)) == 1000000.0, IntegrityCheck = "simplify_ok == true";
+			}
+			container ipoint_ok
+			{
+				attribute<ipoint> pt (V)          := point_xy(int32(V/x), int32(V/y), ipoint);
+				attribute<ipoint> line (E, arc)   := points2sequence(pt, V/s);
+				attribute<ipoint> dots (E, multipoint) := points2multi_point(pt, V/s);
+				attribute<ipoint> square (E, polygon) := points2polygon(pt, V/s);
+				attribute<float64> a (E) := area(dpolygon(dms_buffer(line, 10.0, 32b)), float64);
+				attribute<float64> m (E) := area(dpolygon(dms_buffer(dots, 10.0, 32b)), float64);
+				attribute<float64> b (V) := area(dpolygon(dms_buffer(pt, 10.0, 32b)), float64);
+				parameter<bool> buffer_ok   := all(abs(a - a_line) < 60.0) && all(abs(m - 5.0 * area_32gon) < 60.0) && all(abs(b - area_32gon) < 12.0), IntegrityCheck = "buffer_ok == true";
+				parameter<bool> simplify_ok := #sequence2points(dms_simplify_linestring(line, 5.0)) == 5 && sum(area(dpolygon(dms_simplify_multi_polygon(square, 5.0)), float64)) == 1000000.0, IntegrityCheck = "simplify_ok == true";
+			}
+			container wpoint_ok
+			{
+				attribute<wpoint> pt (V)          := point_xy(uint16(V/x), uint16(V/y), wpoint);
+				attribute<wpoint> line (E, arc)   := points2sequence(pt, V/s);
+				attribute<wpoint> dots (E, multipoint) := points2multi_point(pt, V/s);
+				attribute<wpoint> square (E, polygon) := points2polygon(pt, V/s);
+				attribute<float64> a (E) := area(dpolygon(dms_buffer(line, 10.0, 32b)), float64);
+				attribute<float64> m (E) := area(dpolygon(dms_buffer(dots, 10.0, 32b)), float64);
+				attribute<float64> b (V) := area(dpolygon(dms_buffer(pt, 10.0, 32b)), float64);
+				parameter<bool> buffer_ok   := all(abs(a - a_line) < 60.0) && all(abs(m - 5.0 * area_32gon) < 60.0) && all(abs(b - area_32gon) < 12.0), IntegrityCheck = "buffer_ok == true";
+				parameter<bool> simplify_ok := #sequence2points(dms_simplify_linestring(line, 5.0)) == 5 && sum(area(dpolygon(dms_simplify_multi_polygon(square, 5.0)), float64)) == 1000000.0, IntegrityCheck = "simplify_ok == true";
+			}
+			container upoint_ok
+			{
+				attribute<upoint> pt (V)          := point_xy(uint32(V/x), uint32(V/y), upoint);
+				attribute<upoint> line (E, arc)   := points2sequence(pt, V/s);
+				attribute<upoint> dots (E, multipoint) := points2multi_point(pt, V/s);
+				attribute<upoint> square (E, polygon) := points2polygon(pt, V/s);
+				attribute<float64> a (E) := area(dpolygon(dms_buffer(line, 10.0, 32b)), float64);
+				attribute<float64> m (E) := area(dpolygon(dms_buffer(dots, 10.0, 32b)), float64);
+				attribute<float64> b (V) := area(dpolygon(dms_buffer(pt, 10.0, 32b)), float64);
+				parameter<bool> buffer_ok   := all(abs(a - a_line) < 60.0) && all(abs(m - 5.0 * area_32gon) < 60.0) && all(abs(b - area_32gon) < 12.0), IntegrityCheck = "buffer_ok == true";
+				parameter<bool> simplify_ok := #sequence2points(dms_simplify_linestring(line, 5.0)) == 5 && sum(area(dpolygon(dms_simplify_multi_polygon(square, 5.0)), float64)) == 1000000.0, IntegrityCheck = "simplify_ok == true";
+			}
+			container fpoint_ok
+			{
+				attribute<fpoint> pt (V)          := point_xy(float32(V/x), float32(V/y), fpoint);
+				attribute<fpoint> line (E, arc)   := points2sequence(pt, V/s);
+				attribute<fpoint> dots (E, multipoint) := points2multi_point(pt, V/s);
+				attribute<fpoint> square (E, polygon) := points2polygon(pt, V/s);
+				attribute<float64> a (E) := area(dpolygon(dms_buffer(line, 10.0, 32b)), float64);
+				attribute<float64> m (E) := area(dpolygon(dms_buffer(dots, 10.0, 32b)), float64);
+				attribute<float64> b (V) := area(dpolygon(dms_buffer(pt, 10.0, 32b)), float64);
+				parameter<bool> buffer_ok   := all(abs(a - a_line) < 60.0) && all(abs(m - 5.0 * area_32gon) < 60.0) && all(abs(b - area_32gon) < 12.0), IntegrityCheck = "buffer_ok == true";
+				parameter<bool> simplify_ok := #sequence2points(dms_simplify_linestring(line, 5.0)) == 5 && sum(area(dpolygon(dms_simplify_multi_polygon(square, 5.0)), float64)) == 1000000.0, IntegrityCheck = "simplify_ok == true";
+			}
+			container dpoint_ok
+			{
+				attribute<dpoint> pt (V)          := point_xy(float64(V/x), float64(V/y), dpoint);
+				attribute<dpoint> line (E, arc)   := points2sequence(pt, V/s);
+				attribute<dpoint> dots (E, multipoint) := points2multi_point(pt, V/s);
+				attribute<dpoint> square (E, polygon) := points2polygon(pt, V/s);
+				attribute<float64> a (E) := area(dpolygon(dms_buffer(line, 10.0, 32b)), float64);
+				attribute<float64> m (E) := area(dpolygon(dms_buffer(dots, 10.0, 32b)), float64);
+				attribute<float64> b (V) := area(dpolygon(dms_buffer(pt, 10.0, 32b)), float64);
+				parameter<bool> buffer_ok   := all(abs(a - a_line) < 60.0) && all(abs(m - 5.0 * area_32gon) < 60.0) && all(abs(b - area_32gon) < 12.0), IntegrityCheck = "buffer_ok == true";
+				parameter<bool> simplify_ok := #sequence2points(dms_simplify_linestring(line, 5.0)) == 5 && sum(area(dpolygon(dms_simplify_multi_polygon(square, 5.0)), float64)) == 1000000.0, IntegrityCheck = "simplify_ok == true";
+			}
+		}
+		container rd_lines
+		{
+			// a thousand lines of 40 points that wander and cross themselves
+			unit<uint32> Road   : nrofrows = 1000;
+			unit<uint32> RoadPt : nrofrows = 40000
+			{
+				attribute<Road>    s := value(id(.) / 40, Road);
+				attribute<float64> i := float64(id(.) % 40);
+				attribute<float64> r := float64(id(.) / 40);
+				attribute<rdc>     pt := point_xy(
+					  155000.0 + (r % 40.0) * 100.0 + 2.0 * i + 25.0 * sin(0.37 * i + r)
+					, 463000.0 + r * 2.0 + 25.0 * cos(0.61 * i + 1.7 * r) + 3.0 * sin(2.3 * i * r), rdc);
+			}
+			attribute<rdc>     arcs (Road, arc)     := points2sequence(RoadPt/pt, RoadPt/s);
+			attribute<rdc>     dms  (Road, polygon) := dms_buffer_linestring (arcs, 5.0, 32b);
+			attribute<rdc>     geos (Road, polygon) := geos_buffer_linestring(arcs, 5.0, 32b);
+			parameter<float64> rel := DiffArea(Road, dms, geos) / sum(area(geos, float64));
+			parameter<bool> ok := rel < 1e-5, IntegrityCheck = "ok == true";
+		}
+	}
+}

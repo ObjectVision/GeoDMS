@@ -1,0 +1,202 @@
+// Pins dms_simplify_linestring and dms_simplify_multi_polygon (#1344), the dms_ counterparts of the
+// geos_ operators of those names: the simplification of Douglas and Peucker with the arithmetic of
+// GEOS, so that the same vertices stay.
+//
+// What this guards:
+// - A line keeps exactly the points that geos_simplify_linestring keeps, in order: on an arc of 5000
+//   points at RD coordinates, on a closed line and on an arc of two lines, whose separating null stays.
+//   An arc without points stays empty.
+// - A polygon with a hole and an element of two polygons come out as geos_simplify_multi_polygon gives
+//   them, area and number of points; also where vertices are equally far from the segment, as in the
+//   circle polygons of a buffer.
+// - Winding bands, most of which cross themselves after the simplification, come out of the repair as
+//   they come out of that of GEOS.
+// - A hole within the tolerance goes; a shell within the tolerance goes with its hole.
+// - A ring that the simplification makes cross its own hole gives a valid polygon.
+// - The argument need not be valid: two squares that share an edge, written as two polygons in one
+//   element, are simplified as the one rectangle they cover.
+// - Tolerance 0 removes collinear points only. Integer coordinates.
+//
+// Offline and cheap by design (testcases/ rule). Expected: exit 0 on /checks and its subcontainers.
+container oper_dms_simplify
+{
+	unit<dpoint> rdc;
+	parameter<float64> pi := 3.141592653589793;
+
+	function DiffArea(unit<uint32> E; attribute<rdc> a (E, polygon); attribute<rdc> b (E, polygon)) -> parameter<float64> := d
+	{
+		attribute<rdc>     x (E, polygon) := dms_xor(a, b);
+		parameter<float64> d := sum(area(x, float64));
+	}
+
+	container checks
+	{
+		container lines
+		{
+			// 0 a long wandering line, 1 a closed line, 2 two lines with a null between, 3 no points
+			unit<uint32> Line   : nrofrows = 4;
+			unit<uint32> LongPt : nrofrows = 5000
+			{
+				attribute<float64> i   := float64(id(.));
+				attribute<rdc>     pt  := point_xy(155000.0 + i + 7.0 * sin(0.9 * i), 463000.0 + 40.0 * sin(0.013 * i) + 9.0 * sin(i * i), rdc);
+				attribute<Line>    seq := const(0[Line], .);
+			}
+			unit<uint32> ShortPt : nrofrows = 14
+			{
+				attribute<float64> x   : [ 0, 10, 20, 20, 10, 0, 0,   0, 5, 10, null, 20, 25, 40 ];
+				attribute<float64> y   : [ 0, 1, 0, 20, 19, 20, 0,    0, 1, 0, null, 0, 9, 0 ];
+				attribute<Line>    seq : [ 1, 1, 1, 1, 1, 1, 1,       2, 2, 2, 2, 2, 2, 2 ];
+				attribute<rdc>     pt  := point_xy(x, y, rdc);
+			}
+			unit<uint32> LinePt := union_unit(LongPt, ShortPt)
+			{
+				attribute<rdc>  pt  := union_data(., LongPt/pt, ShortPt/pt);
+				attribute<Line> seq := union_data(., LongPt/seq, ShortPt/seq);
+			}
+			attribute<rdc> arcs (Line, arc) := points2sequence(LinePt/pt, LinePt/seq);
+
+			attribute<rdc> dms  (Line, arc) := dms_simplify_linestring (arcs, 2.0);
+			attribute<rdc> geos (Line, arc) := geos_simplify_linestring(arcs, 2.0);
+			unit<uint32> DmsPt  := sequence2points(dms);
+			unit<uint32> GeosPt := sequence2points(geos)
+			{
+				attribute<rdc>  other := DmsPt/point[value(id(.), DmsPt)];
+				attribute<bool> same  := IsDefined(point) ? other == point : !IsDefined(other);
+			}
+			attribute<uint32> n (Line) := sequence_element_count(dms);
+
+			parameter<bool> count_ok := #DmsPt == #GeosPt, IntegrityCheck = "count_ok == true";
+			parameter<bool> same_ok  := all(GeosPt/same), IntegrityCheck = "same_ok == true";
+			parameter<bool> long_ok  := n[0] > 100 && n[0] < 5000, IntegrityCheck = "long_ok == true";
+			// the closed line keeps its four corners and its closing point; the two lines keep 2 and 3 points
+			parameter<bool> short_ok := n[1] == 5 && n[2] == 6 && n[3] == 0, IntegrityCheck = "short_ok == true";
+		}
+		container polygons
+		{
+			// a shell of 1000 vertices with a hole of 500, and a second polygon beside them, in one element
+			unit<uint32> E       : nrofrows = 1;
+			unit<uint32> ShellPt : nrofrows = 1001
+			{
+				attribute<float64> i   := float64(id(.) % 1000);
+				attribute<float64> rad := 500.0 + 8.0 * sin(i * i);
+				attribute<rdc>     pt  := point_xy(155000.0 + rad * cos(-2.0 * pi * i / 1000.0), 463000.0 + rad * sin(-2.0 * pi * i / 1000.0), rdc);
+			}
+			unit<uint32> HolePt : nrofrows = 501
+			{
+				attribute<float64> i   := float64(id(.) % 500);
+				attribute<float64> rad := 200.0 + 6.0 * sin(i * i);
+				attribute<rdc>     pt  := point_xy(155000.0 + rad * cos(2.0 * pi * i / 500.0), 463000.0 + rad * sin(2.0 * pi * i / 500.0), rdc);
+			}
+			unit<uint32> BackPt : nrofrows = 2 // the way back, over the start of the hole
+			{
+				attribute<rdc> pt := id(.) == 0 ? HolePt/pt[0] : ShellPt/pt[0];
+			}
+			unit<uint32> SecondPt : nrofrows = 301
+			{
+				attribute<float64> i   := float64(id(.) % 300);
+				attribute<float64> rad := 100.0 + 5.0 * sin(i * i);
+				attribute<rdc>     pt  := point_xy(156000.0 + rad * cos(-2.0 * pi * i / 300.0), 463000.0 + rad * sin(-2.0 * pi * i / 300.0), rdc);
+			}
+			unit<uint32> AllPt := union_unit(ShellPt, HolePt, SecondPt, BackPt)
+			{
+				attribute<rdc> pt := union_data(., ShellPt/pt, HolePt/pt, SecondPt/pt, BackPt/pt);
+				attribute<E>   s  := const(0[E], .);
+			}
+			attribute<rdc> geom (E, polygon) := points2polygon(AllPt/pt, AllPt/s);
+
+			attribute<rdc> dms  (E, polygon) := dms_simplify_multi_polygon (geom, 10.0);
+			attribute<rdc> geos (E, polygon) := geos_simplify_multi_polygon(geom, 10.0);
+			parameter<float64> d := DiffArea(E, dms, geos);
+			parameter<uint32>  n_dms  := #sequence2points(dms);
+			parameter<uint32>  n_geos := #sequence2points(geos);
+			parameter<bool> area_ok  := d < 1e-3, IntegrityCheck = "area_ok == true";
+			parameter<bool> count_ok := n_dms == n_geos && n_dms > 20 && n_dms < 900, IntegrityCheck = "count_ok == true";
+		}
+		container circles
+		{
+			// the circle polygons of a buffer, full of vertices that are equally far from a segment
+			unit<uint32> C : nrofrows = 200
+			{
+				attribute<rdc> centre := point_xy(155000.0 + 61.7 * float64(id(.)), 463000.0 + 13.3 * float64(id(.)), rdc);
+			}
+			attribute<rdc> circle (C, polygon) := geos_buffer_point(C/centre, 20.0, 64b);
+			attribute<rdc> dms    (C, polygon) := dms_simplify_multi_polygon (circle, 1.0);
+			attribute<rdc> geos   (C, polygon) := geos_simplify_multi_polygon(circle, 1.0);
+			parameter<float64> d := DiffArea(C, dms, geos);
+			parameter<bool> ok := d < 1e-3 && #sequence2points(dms) == #sequence2points(geos), IntegrityCheck = "ok == true";
+		}
+		container bands
+		{
+			// 200 lines of 40 points that wander and cross themselves, as bands of 0.6 wide
+			unit<uint32> Road   : nrofrows = 200;
+			unit<uint32> RoadPt : nrofrows = 8000
+			{
+				attribute<Road>    s := value(id(.) / 40, Road);
+				attribute<float64> i := float64(id(.) % 40);
+				attribute<float64> r := float64(id(.) / 40);
+				attribute<rdc>     pt := point_xy(
+					  155000.0 + r * 100.0 + 0.4 * i + 5.0 * sin(0.37 * i + r)
+					, 463000.0 + r * 0.4 + 5.0 * cos(0.61 * i + 1.7 * r) + 0.5 * sin(2.3 * i * r), rdc);
+			}
+			attribute<rdc> band (Road, polygon) := geos_buffer_linestring(points2sequence(RoadPt/pt, RoadPt/s), 0.3, 8b);
+			attribute<rdc> dms  (Road, polygon) := dms_simplify_multi_polygon (band, 1.0);
+			attribute<rdc> geos (Road, polygon) := geos_simplify_multi_polygon(band, 1.0);
+			unit<uint32> BandPt := sequence2points(band);
+			unit<uint32> GeosPt := sequence2points(geos)
+			{
+				attribute<bool> is_crossing := IsNull(rlookup(point, BandPt/point));
+			}
+			parameter<bool> repaired_ok := any(GeosPt/is_crossing), IntegrityCheck = "repaired_ok == true";
+			parameter<float64> d := DiffArea(Road, dms, geos);
+			parameter<bool> ok := d < 1e-3, IntegrityCheck = "ok == true";
+		}
+		container small_parts
+		{
+			// 0 a square of 100 with a hole of 2; 1 a sliver of 100 by 2 with a hole of 1; 2 a square of 100
+			// with a dent in its top edge that reaches past a hole below it; 3 two squares that share an edge
+			unit<uint32> E : nrofrows = 4;
+			unit<uint32> Vertex : nrofrows = 46
+			{
+				attribute<float64> x : [ 0, 0, 100, 100, 0,   50, 52, 52, 50, 50,   0
+				                       , 200, 200, 300, 300, 200,   250, 251, 251, 250, 250,   200
+				                       , 400, 400, 450, 500, 500, 400,   440, 460, 460, 440, 440,   400
+				                       , 600, 600, 700, 700, 600,   700, 700, 800, 800, 700,   600, 600 ];
+				attribute<float64> y : [ 0, 100, 100, 0, 0,   50, 50, 52, 52, 50,   0
+				                       , 0, 2, 2, 0, 0,   0.5, 0.5, 1.5, 1.5, 0.5,   0
+				                       , 0, 100, 109, 100, 0, 0,   80, 80, 104, 104, 80,   0
+				                       , 0, 100, 100, 0, 0,   0, 100, 100, 0, 0,   0, 0 ];
+				attribute<E>   s := value(id(.) < 11 ? 0 : id(.) < 22 ? 1 : id(.) < 34 ? 2 : 3, E);
+				attribute<rdc> pt := point_xy(x, y, rdc);
+			}
+			attribute<rdc>     geom (E, polygon) := points2polygon(Vertex/pt, Vertex/s);
+			attribute<rdc>     dms  (E, polygon) := dms_simplify_multi_polygon(geom, 10.0);
+			attribute<rdc>     zero (E, polygon) := dms_simplify_multi_polygon(geom, 0.0);
+			attribute<float64> a    (E) := area(dms, float64);
+			attribute<float64> a0   (E) := area(zero, float64);
+
+			parameter<bool> hole_gone_ok  := a[0] == 10000.0, IntegrityCheck = "hole_gone_ok == true";
+			parameter<bool> shell_gone_ok := a[1] == 0.0, IntegrityCheck = "shell_gone_ok == true";
+			// without its peak of 9 the top edge cuts the hole at 100: what is left is an open notch of 20 by 20
+			parameter<bool> crossing_ok   := a[2] == 9600.0, IntegrityCheck = "crossing_ok == true";
+			parameter<bool> shared_ok     := a[3] == 20000.0 && a0[3] == 20000.0, IntegrityCheck = "shared_ok == true";
+			parameter<bool> zero_ok       := a0[0] == 9996.0 && a0[1] == 199.0 && a0[2] == 10450.0 - 480.0, IntegrityCheck = "zero_ok == true";
+		}
+		container integers
+		{
+			unit<ipoint> cm;
+			unit<uint32> E  : nrofrows = 1;
+			unit<uint32> Vertex : nrofrows = 8
+			{
+				attribute<int32> x : [ 0, 0, 3, 0, 100, 100, 50, 0 ];
+				attribute<int32> y : [ 0, 40, 50, 100, 100, 0, 2, 0 ];
+				attribute<E>     s := const(0[E], .);
+			}
+			attribute<cm> geom (E, polygon) := points2polygon(point_xy(Vertex/x, Vertex/y, cm), Vertex/s);
+			attribute<cm> dms  (E, polygon) := dms_simplify_multi_polygon(geom, 5.0);
+			attribute<cm> l    (E, arc)     := points2sequence(point_xy(Vertex/x, Vertex/y, cm), Vertex/s);
+			attribute<cm> dms_l (E, arc)    := dms_simplify_linestring(l, 5.0);
+			parameter<bool> polygon_ok := sum(float64(area(dms))) == 10000.0 && #sequence2points(dms) == 5, IntegrityCheck = "polygon_ok == true";
+			parameter<bool> line_ok    := #sequence2points(dms_l) == 5, IntegrityCheck = "line_ok == true";
+		}
+	}
+}
