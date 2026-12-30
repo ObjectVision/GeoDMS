@@ -49,20 +49,28 @@ TIC_CALL UInt32 CheckAllFunctionDefinitions(const TreeItem* root, FunctionCheckR
 // the item itself refers to, each once per kind of relation, in the order of the
 // kinds below and within a kind in the order in which the configuration names
 // them. Determines the meta info of the item and does not calculate the item.
-// Throws when the meta info failed. Meta-thread only.
+// Throws when the meta info failed, and with ImplSuppliers also when one of the
+// texts that start with '=' cannot be evaluated. Meta-thread only.
 // The bits of svf say which relations are looked up, so that a caller does not
 // wait for the others; a bit that is not in DirectSupplierRelations is ignored.
-// The kind of a supplier is one of the first five bits:
+// The kind of a supplier is one of these bits:
 //   Domain, Values:    the units of a data item
 //   NamedSuppliers:    the items that the calculation rule refers to, see
 //                      AbstrCalculator::VisitReferredItems; of a rule that starts
 //                      with '=' those of the rule that it results in
-//   ExplicitSuppliers: the configured ones, without their sub-items
+//   ExplicitSuppliers: the configured ones, without their sub-items; of a property that
+//                      starts with '=' those of the list that it results in
 //   Checker:           the items that the IntegrityCheck of the item itself refers
 //                      to; the check of a container belongs to the container
 //   ImplSuppliers:     also the items that the calculation rule reads by starting
 //                      with '=', which evaluates it once more; they get the kind
-//                      NamedSuppliers. With Checker, the same for the check.
+//                      NamedSuppliers. With Checker, the same for the check, and with
+//                      ExplicitSuppliers for that property. The items that another
+//                      property reads by starting with '=' (TreeItem_GetIndirectProps),
+//                      such as StorageName, get the kind ImplSuppliers and that
+//                      property as propDef, which is null for the other kinds (#1458);
+//                      they belong to the item that has the property, not to its
+//                      sub-items.
 // Not given: the item itself, what comes with GeoDMS, such as the default unit
 // float64 and the functions of prelude.dms, and an item of a template, which has
 // no suppliers of its own until the template is instantiated.
@@ -73,8 +81,9 @@ inline constexpr SupplierVisitFlag DirectSupplierRelations
 
 struct DirectSupplier
 {
-	SupplierVisitFlag kind;
-	SharedTreeItem    item;
+	SupplierVisitFlag   kind;
+	SharedTreeItem      item;
+	const AbstrPropDef* propDef = nullptr;
 };
 TIC_CALL auto TreeItem_GetDirectSuppliers(const TreeItem* item, SupplierVisitFlag svf = DirectSupplierRelations) -> std::vector<DirectSupplier>;
 

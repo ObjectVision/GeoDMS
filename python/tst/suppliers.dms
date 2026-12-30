@@ -1,4 +1,4 @@
-// Configuration of the test of #1452 in UnitTests.py: suppliers() gives the items that an item refers to directly.
+// Configuration of the tests of #1452 and #1458 in UnitTests.py: suppliers() gives the items that an item refers to directly.
 container suppliers
 {
 	container Geography
@@ -23,6 +23,7 @@ container suppliers
 		parameter<float64> Factor   := 2.0;
 		parameter<float64> Offset   := 1.0;
 		parameter<string>  RuleItem := 'Settings/Factor';
+		parameter<string>  RuleOfRule := '= Settings/RuleItem';
 		parameter<string>  CheckRule := 'checked > Settings/Offset';
 	}
 	container Analysis
@@ -37,6 +38,7 @@ container suppliers
 
 	parameter<float64> scoped   := scope(Settings, Factor + Offset);
 	parameter<float64> indirect := = Settings/RuleItem + ' * 3.0';
+	parameter<float64> indirect_twice := = Settings/RuleOfRule;
 	parameter<float64> checked  := 2.0
 	,	IntegrityCheck = "= Settings/CheckRule";
 	parameter<float64> by_name  := SubItem(Settings, 'Offset');
@@ -91,6 +93,54 @@ container suppliers
 	}
 
 	parameter<float64> broken := no_such_item + 1.0;
+
+	// #1458: the items that a property other than the calculation rule reads by starting with '='
+	container Texts
+	{
+		parameter<string> Place    := 'utrecht';
+		parameter<string> Year     := '2030';
+		parameter<string> Listed   := 'Analysis/Export;Settings/Offset';
+		parameter<string> NameRule := '= Texts/Place + ''.txt''';
+		parameter<string> SizeRule := '#Geography/Region';
+	}
+	container Properties
+	{
+		parameter<string>  stored := string(Settings/Factor)
+		,	StorageName = "= '%LocalDataProjDir%/total_' + Texts/Place + '_' + Texts/Year + '_' + Texts/Place + '.txt'"
+		,	StorageType = "str";
+		parameter<string>  stored_by_rule := string(Settings/Factor)
+		,	StorageName = "= Texts/NameRule"
+		,	StorageType = "str";
+		parameter<string>  stored_by_fixed_name := string(Settings/Factor)
+		,	StorageName = "%LocalDataProjDir%/total.txt"
+		,	StorageType = "str";
+		parameter<float64> after_listed := Settings/Factor
+		,	ExplicitSuppliers = "= Texts/Listed";
+		unit<uint32> sized := select(Analysis/Export > Settings/Offset)
+		,	SizeExpectation = "= Texts/SizeRule"
+		,	SizeUpperbound  = "= Texts/SizeRule";
+		parameter<float64> described := Settings/Factor
+		,	Descr = "= Texts/Place";
+		parameter<string>  stored_by_broken_name := string(Settings/Factor)
+		,	StorageName = "= no_such_name + '.txt'"
+		,	StorageType = "str";
+		// the properties of a container belong to the container and not to the items below it
+		container store
+		:	StorageName = "= '%LocalDataProjDir%/' + Texts/Place + '.mmd'"
+		,	SqlString   = "= 'select * from ' + Texts/Year + Texts/Place"
+		{
+			parameter<float64> below := Settings/Factor * 2.0;
+		}
+		template Store_T
+		{
+			parameter<string> file_name;
+			// end of the parameters
+			parameter<string> result := string(Settings/Factor)
+			,	StorageName = "= '%LocalDataProjDir%/' + file_name + '.txt'"
+			,	StorageType = "str";
+		}
+		container store_instance := Store_T(Texts/Year);
+	}
 
 	// fails only when its data is calculated: union_data gets 2 values for a domain of 3 elements
 	container fails_in_data

@@ -538,7 +538,8 @@ try:
                   f"after {name} fails, the parameter and its failing supplier give the reason (got {d.fail_reason()!r}, {z.fail_reason()!r})")
 
     # #1452: suppliers() gives the items that an item refers to directly, each with the kind of the relation, in
-    # the order domain, values, calculation, explicit, integrity_check, without calculating the item.
+    # the order domain, values, calculation, explicit, integrity_check, without calculating the item. #1458: after
+    # them the items that another property reads by starting with '=', with the name of that property as kind.
     with engine.load_config(os.path.join(script_dir, 'suppliers.dms')) as config:
         root = config.const_root()
 
@@ -562,6 +563,7 @@ try:
             '/Geography/Cell/region_rel': [('domain', '/Geography/Cell'), ('values', '/Geography/Region')],
             '/scoped': calculation('/Settings/Factor', '/Settings/Offset'),
             '/indirect': calculation('/Settings/RuleItem', '/Settings/Factor'),
+            '/indirect_twice': calculation('/Settings/RuleOfRule', '/Settings/RuleItem', '/Settings/Factor'),
             '/checked': [('integrity_check', '/Settings/CheckRule'), ('integrity_check', '/Settings/Offset')],
             '/by_name': calculation('/Settings', '/Settings/Offset'),
             '/alias': calculation('/Settings/Factor'),
@@ -590,11 +592,26 @@ try:
             '/reference': calculation('/origin'),
             '/reference/extra': calculation('/origin/calculated'),
             '/fails_in_data/d': calculation('/fails_in_data/z'),
+            # an item that a StorageName names twice, a StorageName that results in another one, and one that reads nothing
+            '/Properties/stored': calculation('/Settings/Factor') + [('storage_name', '/Texts/Place'), ('storage_name', '/Texts/Year')],
+            '/Properties/stored_by_rule': calculation('/Settings/Factor') + [('storage_name', '/Texts/NameRule'), ('storage_name', '/Texts/Place')],
+            '/Properties/stored_by_fixed_name': calculation('/Settings/Factor'),
+            '/Properties/after_listed': calculation('/Settings/Factor')
+                + [('explicit', '/Texts/Listed'), ('explicit', '/Analysis/Export'), ('explicit', '/Settings/Offset')],
+            '/Properties/sized': calculation('/Analysis/Export', '/Settings/Offset')
+                + [('size_expectation', '/Texts/SizeRule'), ('size_upperbound', '/Texts/SizeRule')],
+            # a Descr is text to read, not something that the item is made from
+            '/Properties/described': calculation('/Settings/Factor'),
+            # in the order of the names of the properties; the items below the container do not have them
+            '/Properties/store': [('sql_string', '/Texts/Year'), ('sql_string', '/Texts/Place'), ('storage_name', '/Texts/Place')],
+            '/Properties/store/below': calculation('/Settings/Factor'),
+            '/Properties/Store_T/result': [],
+            '/Properties/store_instance/result': calculation('/Settings/Factor') + [('storage_name', '/Properties/store_instance/file_name')],
         }
         for path, expected in expected_suppliers.items():
             found = suppliers(path)
             check(found == lower_case(expected), f"suppliers() of {path} (got {found})")
-        # limited to some of the relations; ImplSuppliers is what an indirect rule reads, which evaluates it once more
+        # limited to some of the relations; ImplSuppliers is what an indirect rule or property reads, which evaluates it once more
         svf = SupplierVisitFlag
         limited_suppliers = [
             ('/Analysis/Total', svf.Domain, region_values),
@@ -612,6 +629,12 @@ try:
             ('/checked', svf.ImplSuppliers, []),
             ('/checked', svf.Checker | svf.ImplSuppliers, expected_suppliers['/checked']),
             ('/Analysis/Total', None, expected_suppliers['/Analysis/Total']),
+            ('/Properties/stored', svf.ImplSuppliers, [('storage_name', '/Texts/Place'), ('storage_name', '/Texts/Year')]),
+            ('/Properties/stored', svf.NamedSuppliers, calculation('/Settings/Factor')),
+            ('/Properties/after_listed', svf.ExplicitSuppliers, [('explicit', '/Analysis/Export'), ('explicit', '/Settings/Offset')]),
+            ('/Properties/after_listed', svf.ImplSuppliers, []),
+            ('/Properties/after_listed', svf.ExplicitSuppliers | svf.ImplSuppliers,
+                [('explicit', '/Texts/Listed'), ('explicit', '/Analysis/Export'), ('explicit', '/Settings/Offset')]),
         ]
         for path, relations, expected in limited_suppliers:
             found = suppliers(path, relations)
@@ -624,6 +647,8 @@ try:
             check(False, "suppliers(1) must raise a TypeError")
         check(root.find('/fails_in_data/d').fail_reason() == '', "suppliers() does not calculate the item")
         check(raises(lambda: suppliers('/broken'), 'no_such_item'), "suppliers() of an item whose meta info failed raises with the reason")
+        check(raises(lambda: suppliers('/Properties/stored_by_broken_name'), 'no_such_name'),
+              "suppliers() of an item with a StorageName that names an item that does not exist raises with the reason")
         mutable = config.root().find('/scoped').suppliers()
         check(mutable[0][0].asConst().full_name().lower() == '/settings/factor', "suppliers() of a mutable item gives mutable items")
 

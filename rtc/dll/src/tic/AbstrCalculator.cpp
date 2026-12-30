@@ -813,10 +813,13 @@ static void KeepDataOfDirectlyReferredItems(const AbstrCalculator* calculator)
 }
 
 // Evaluates the rules of the leading '='s of expr one after the other, and hands each of them to visitRule, with the
-// DataController of its result.
+// DataController of its result. The result of the last one can start with '=' again, and EvaluateExpr then goes on with
+// it. To see that, the result has to be calculated completely; this walk does so only with mustReadLastResult (#1458). A
+// walk that is part of each update does not ask for it, or everything that an indirect expression reads would be
+// calculated once more.
 using indirection_visitor = std::function<ActorVisitState (const AbstrCalculator* calculator, const DataController* res)>;
 
-static ActorVisitState VisitIndirections(const TreeItem* context, WeakStr expr, CalcRole cr, const indirection_visitor& visitRule)
+static ActorVisitState VisitIndirections(const TreeItem* context, WeakStr expr, CalcRole cr, bool mustReadLastResult, const indirection_visitor& visitRule)
 {
 	if (expr.empty())
 		return AVS_Ready;
@@ -860,7 +863,7 @@ static ActorVisitState VisitIndirections(const TreeItem* context, WeakStr expr, 
 		const AbstrDataItem* resDataItem = AsDataItem(resItem.get());
 		assert(resDataItem);
 
-		if (!--nrEvals)
+		if (!--nrEvals && !mustReadLastResult)
 			break;
 
 		resultStr = GetValue<SharedStr>(resDataItem, 0);
@@ -869,13 +872,15 @@ static ActorVisitState VisitIndirections(const TreeItem* context, WeakStr expr, 
 		if (nrNewEvals)
 			resultStr.erase(0, nrNewEvals);
 		nrEvals += nrNewEvals;
+		if (!nrEvals)
+			break;
 	}
 	return AVS_Ready;
 }
 
 ActorVisitState AbstrCalculator::VisitImplSuppl(SupplierVisitFlag svf, const ActorVisitor& visitor, const TreeItem* context, WeakStr expr, CalcRole cr)
 {
-	return VisitIndirections(context, expr, cr,
+	return VisitIndirections(context, expr, cr, false,
 		[svf, &visitor](const AbstrCalculator* calculator, const DataController* res) -> ActorVisitState
 		{
 			if (calculator->VisitSuppliers(svf, visitor) == AVS_SuspendedOrFailed)
@@ -888,7 +893,7 @@ ActorVisitState AbstrCalculator::VisitImplSuppl(SupplierVisitFlag svf, const Act
 
 void AbstrCalculator::VisitItemsReferredByIndirections(const TreeItem* context, WeakStr expr, CalcRole cr, const ActorVisitor& visitor)
 {
-	VisitIndirections(context, expr, cr,
+	VisitIndirections(context, expr, cr, true,
 		[&visitor](const AbstrCalculator* calculator, const DataController*) -> ActorVisitState
 		{
 			calculator->VisitReferredItems(visitor);

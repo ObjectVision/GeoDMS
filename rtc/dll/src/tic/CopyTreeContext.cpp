@@ -5,6 +5,7 @@
 #include "TicPCH.h"
 #pragma hdrstop
 
+#include <algorithm>
 #include <set>
 
 #include "mci/PropDef.h"
@@ -300,30 +301,51 @@ void CopyPropsContext::CopyExternalProps(const Class* cls)
 // struct CopyPropsContext
 //----------------------------------------------------------------------
 #include "AbstrCalculator.h"
+#include "SupplCache.h"
+#include "TreeItemProps.h"
 #include "act/ActorVisitor.h"
 
+
+auto TreeItem_GetIndirectProps(const TreeItem* item) -> std::vector<IndirectProp>
+{
+	assert(IsMetaThread());
+	std::vector<IndirectProp> result;
+
+	auto addIfIndirect = [item, &result](const AbstrPropDef* propDef)
+		{
+			if (!propDef->AddImplicitSuppl())
+				return;
+			SharedStr value = propDef->GetValueAsSharedStr(item);
+			if (AbstrCalculator::MustEvaluate(value.c_str()))
+				result.push_back(IndirectProp{ propDef, value });
+		};
+
+	if (item->GetTSF(TSF_HasStoredProps))
+	{
+		RemoveRequestSet::iterator iSrc = g_RemoveRequestSet->lower_bound(RemoveRequestSet::value_type(item, nullptr));
+		RemoveRequestSet::iterator e = g_RemoveRequestSet->end();
+
+		for (; iSrc != e && iSrc->first == item; ++iSrc)
+			addIfIndirect(iSrc->second);
+	}
+	if (item->HasSupplCache()) // #1458: ExplicitSuppliers is kept there and not as a stored property
+		addIfIndirect(explicitSupplPropDefPtr);
+
+	// g_RemoveRequestSet is in the order of the addresses of the properties, which differs per build
+	if (result.size() > 1)
+		std::sort(result.begin(), result.end()
+		,	[](const IndirectProp& lhs, const IndirectProp& rhs) { return stricmp(lhs.propDef->GetName().c_str(), rhs.propDef->GetName().c_str()) < 0; }
+		);
+	return result;
+}
 
 ActorVisitState VisitImplSupplFromIndirectProps(SupplierVisitFlag svf, const ActorVisitor& visitor, const TreeItem* curr)
 {
 	if (AbstrCalculator::VisitImplSuppl(svf, visitor, curr, curr->GetExpr(), CalcRole::Other) == AVS_SuspendedOrFailed)
 		return AVS_SuspendedOrFailed;
 
-	if (curr->GetTSF(TSF_HasStoredProps))
-	{
-		RemoveRequestSet::iterator iSrc = g_RemoveRequestSet->lower_bound(RemoveRequestSet::value_type(curr, nullptr));
-		RemoveRequestSet::iterator e = g_RemoveRequestSet->end();
-
-		while (iSrc != e && iSrc->first == curr)
-		{
-			AbstrPropDef* propDef = iSrc->second;
-			if (propDef->AddImplicitSuppl())
-			{
-				SharedStr value = propDef->GetValueAsSharedStr(curr);
-				if (AbstrCalculator::VisitImplSuppl(svf, visitor, curr, value, CalcRole::Other) == AVS_SuspendedOrFailed)
-					return AVS_SuspendedOrFailed;
-			}
-			++iSrc;
-		}
-	}
+	for (const auto& indirectProp : TreeItem_GetIndirectProps(curr))
+		if (AbstrCalculator::VisitImplSuppl(svf, visitor, curr, indirectProp.value, CalcRole::Other) == AVS_SuspendedOrFailed)
+			return AVS_SuspendedOrFailed;
 	return AVS_Ready;
 }

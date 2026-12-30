@@ -20,6 +20,8 @@
 
 #include "TreeItem.h"
 
+#include <vector>
+
 struct DcRefListElem;
 
 enum class DataCopyMode
@@ -140,6 +142,17 @@ private:
 // VisitImplSupplFromIndirectProps
 //----------------------------------------------------------------------
 
+struct IndirectProp
+{
+	const AbstrPropDef* propDef;
+	SharedStr           value;
+};
+
+// The properties of item with a value that starts with '=' and that reads suppliers of the item (AbstrPropDef::AddImplicitSuppl),
+// such as StorageName and ExplicitSuppliers, in the order of their names; the calculation rule is not one of them. Meta-thread only.
+auto TreeItem_GetIndirectProps(const TreeItem* item) -> std::vector<IndirectProp>;
+
+// The suppliers that the calculation rule and these properties read when they start with '='.
 ActorVisitState VisitImplSupplFromIndirectProps(SupplierVisitFlag svf, const ActorVisitor& visitor, const TreeItem* curr);
 
 #endif //!defined(__COPYTREECONTEXT_H)

@@ -241,7 +241,10 @@ void CancelIfOutOfInterest(const TreeItem* item)
 // ===================================================== usage of m_SupplierLevels;
 
 #include "act/ActorVisitor.h"
+#include "CopyTreeContext.h"
 #include "StateChangeNotification.h"
+
+#include <tuple>
 
  // ==== code analysis support: TreeItem_SetAnalysisSource
 #include "TicInterface.h"
@@ -349,7 +352,7 @@ namespace {
 
 		bool MustVisit(SupplierVisitFlag relations) const { return flags(m_Svf & relations); }
 
-		void Add(SupplierVisitFlag kind, const TreeItem* supplier)
+		void Add(SupplierVisitFlag kind, const TreeItem* supplier, const AbstrPropDef* propDef = nullptr)
 		{
 			if (!supplier || supplier == m_Item || supplier->IsCacheItem())
 				return;
@@ -357,23 +360,30 @@ namespace {
 				return; // a default unit
 			if (m_Prelude && m_Prelude->DoesContain(supplier))
 				return; // comes with GeoDMS, as an operator does
-			if (m_Known.emplace(kind, supplier).second)
-				m_Result.push_back(DirectSupplier{ kind, make_shared_tree(supplier, existing_obj{}) });
+			if (m_Known.emplace(kind, propDef, supplier).second)
+				m_Result.push_back(DirectSupplier{ kind, make_shared_tree(supplier, existing_obj{}), propDef });
+		}
+
+		// the items that text reads by starting with '='
+		void AddItemsReferredByIndirections(SupplierVisitFlag kind, WeakStr text, const AbstrPropDef* propDef = nullptr)
+		{
+			if (MustVisit(SupplierVisitFlag::ImplSuppliers))
+				AbstrCalculator::VisitItemsReferredByIndirections(m_Item, text, CalcRole::Other
+				,	MakeDerivedProcVisitor([this, kind, propDef](const Actor* a) { Add(kind, dynamic_cast<const TreeItem*>(a), propDef); })
+				);
 		}
 
 		void AddReferredItems(SupplierVisitFlag kind, const AbstrCalculator* rule, WeakStr ruleText)
 		{
-			auto visitor = MakeDerivedProcVisitor([this, kind](const Actor* a) { Add(kind, dynamic_cast<const TreeItem*>(a)); });
-			if (MustVisit(SupplierVisitFlag::ImplSuppliers))
-				AbstrCalculator::VisitItemsReferredByIndirections(m_Item, ruleText, CalcRole::Other, visitor);
+			AddItemsReferredByIndirections(kind, ruleText);
 			if (rule && MustVisit(kind))
-				rule->VisitReferredItems(visitor);
+				rule->VisitReferredItems(MakeDerivedProcVisitor([this, kind](const Actor* a) { Add(kind, dynamic_cast<const TreeItem*>(a)); }));
 		}
 
 		const TreeItem*                                         m_Item;
 		SupplierVisitFlag                                       m_Svf;
 		SharedTreeItem                                          m_ConfigRoot, m_Prelude;
-		std::set<std::pair<SupplierVisitFlag, const TreeItem*>> m_Known;
+		std::set<std::tuple<SupplierVisitFlag, const AbstrPropDef*, const TreeItem*>> m_Known;
 		std::vector<DirectSupplier>                             m_Result;
 	};
 
@@ -406,12 +416,19 @@ TIC_CALL auto TreeItem_GetDirectSuppliers(const TreeItem* item, SupplierVisitFla
 	if (collector.MustVisit(SupplierVisitFlag::ExplicitSuppliers) && item->HasSupplCache())
 	{
 		auto supplCache = item->GetSupplCache();
+		collector.AddItemsReferredByIndirections(SupplierVisitFlag::ExplicitSuppliers, supplCache->GetSupplString());
 		for (UInt32 i = 0, n = supplCache->GetNrConfigured(item); i != n; ++i)
 			collector.Add(SupplierVisitFlag::ExplicitSuppliers, supplCache->GetSupplier(i));
 	}
 
 	if (collector.MustVisit(SupplierVisitFlag::Checker) && item->HasIntegrityChecker())
 		collector.AddReferredItems(SupplierVisitFlag::Checker, item->GetIntegrityChecker().get(), integrityCheckPropDefPtr->GetValue(item));
+
+	// #1458: the other properties that are read as an indirect expression, such as StorageName
+	if (collector.MustVisit(SupplierVisitFlag::ImplSuppliers))
+		for (const auto& [propDef, value] : TreeItem_GetIndirectProps(item))
+			if (propDef != integrityCheckPropDefPtr && propDef != explicitSupplPropDefPtr) // these two have a kind of their own, above
+				collector.AddItemsReferredByIndirections(SupplierVisitFlag::ImplSuppliers, value, propDef);
 
 	return std::move(collector.m_Result);
 }

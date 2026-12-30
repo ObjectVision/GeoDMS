@@ -1563,19 +1563,34 @@ auto treeitem_source_descr(const Wrapper& self, const std::string& mode) -> std:
 	return as_std_string(TreeItem_GetSourceDescr(item.get(), source_descr_mode(mode), true));
 }
 
-// The direct suppliers of an item, each with the kind of the relation (#1452); TreeItem_GetDirectSuppliers
-// in TicInterface.h says which they are. With ImplSuppliers, the strings of an indirect rule are read again
-// for it, which the blocking action of the call makes part of a data request; the warning about
-// meta-scripting (#1413) was given when the meta info was determined.
-CharPtr supplier_kind_name(SupplierVisitFlag kind)
+// The name of a property as a kind of supplier: storage_name for StorageName
+auto snake_case(CharPtr propName) -> std::string
 {
-	switch (kind)
+	std::string result;
+	for (; *propName; ++propName)
+	{
+		bool isUpper = *propName >= 'A' && *propName <= 'Z';
+		if (isUpper && !result.empty())
+			result += '_';
+		result += isUpper ? char(*propName - 'A' + 'a') : *propName;
+	}
+	return result;
+}
+
+// The direct suppliers of an item, each with the kind of the relation (#1452); TreeItem_GetDirectSuppliers
+// in TicInterface.h says which they are. With ImplSuppliers, the strings of an indirect rule or property are
+// read again for it, which the blocking action of the call makes part of a data request; the warning about
+// meta-scripting (#1413) was given when the meta info was determined.
+auto supplier_kind_name(const DirectSupplier& supplier) -> std::string
+{
+	switch (supplier.kind)
 	{
 		case SupplierVisitFlag::Domain:            return "domain";
 		case SupplierVisitFlag::Values:            return "values";
 		case SupplierVisitFlag::NamedSuppliers:    return "calculation";
 		case SupplierVisitFlag::ExplicitSuppliers: return "explicit";
 		case SupplierVisitFlag::Checker:           return "integrity_check";
+		case SupplierVisitFlag::ImplSuppliers:     return snake_case(supplier.propDef->GetName().c_str()); // #1458
 		default: break; // the other bits are no kind of a DirectSupplier
 	}
 	throwErrorD("suppliers", "unknown kind of supplier");
@@ -1589,7 +1604,7 @@ auto treeitem_suppliers(const Wrapper& self, std::optional<SupplierVisitFlag> re
 	SuspendTrigger::FencedBlocker dataRequest("@geodms::suppliers");
 	std::vector<std::pair<Wrapper, std::string>> result;
 	for (const auto& supplier : TreeItem_GetDirectSuppliers(item.get(), relations.value_or(DirectSupplierRelations)))
-		result.emplace_back(Wrapper(self.Owner(), const_cast<TreeItem*>(supplier.item.get())), supplier_kind_name(supplier.kind));
+		result.emplace_back(Wrapper(self.Owner(), const_cast<TreeItem*>(supplier.item.get())), supplier_kind_name(supplier));
 	return result;
 }
 
@@ -1782,8 +1797,10 @@ PYBIND11_MODULE(geodms, m) {
 	const char* sourceDescrDoc = "The storages that the value of this item is read from or written to, as the Source Description page lists them; "
 		"mode 'configured', 'read_only', 'write_only' or 'all'";
 	const char* suppliersDoc = "The items that this item refers to directly, as a list of (item, kind) tuples, without calculating this item; kind is 'domain', 'values', "
-		"'calculation' (named in the calculation rule), 'explicit' (an ExplicitSupplier) or 'integrity_check' (named in the IntegrityCheck). "
-		"An item with more than one kind of relation is given once for each; raises when the meta info of this item failed. "
+		"'calculation' (named in the calculation rule), 'explicit' (an ExplicitSupplier), 'integrity_check' (named in the IntegrityCheck) or, for an item "
+		"that another property reads by starting with '=', the name of that property, such as 'storage_name' or 'sql_string'. "
+		"An item with more than one kind of relation is given once for each; raises when the meta info of this item failed, "
+		"and when a rule or property that starts with '=' cannot be evaluated. "
 		"relations, a member of SupplierVisitFlag or a combination of members with |, limits the search to those relations; None is all of them";
 	const char* valueTypeDoc = "The value type of this unit as a configuration writes it, such as 'uint32' or 'fpoint'";
 	const char* statisticsDoc = "Calculate this data item and return its statistics as a dict of names and values, both text, as the Statistics page shows them: "
@@ -1829,7 +1846,8 @@ PYBIND11_MODULE(geodms, m) {
 		.value("Values", SupplierVisitFlag::Values, "the values unit")
 		.value("DomainValues", SupplierVisitFlag::DomainValues, "the domain unit and the values unit")
 		.value("NamedSuppliers", SupplierVisitFlag::NamedSuppliers, "the items that the calculation rule names; of a rule that starts with '=', the rule that it results in")
-		.value("ImplSuppliers", SupplierVisitFlag::ImplSuppliers, "the items that a calculation rule that starts with '=' reads, which evaluates it once more; with Checker, those of the IntegrityCheck as well")
+		.value("ImplSuppliers", SupplierVisitFlag::ImplSuppliers, "the items that a calculation rule or a property such as StorageName reads when it starts with '=', which evaluates it once more; "
+			"those of the IntegrityCheck with Checker, and those of ExplicitSuppliers with ExplicitSuppliers")
 		.value("ExplicitSuppliers", SupplierVisitFlag::ExplicitSuppliers, "the ExplicitSuppliers")
 		.value("Checker", SupplierVisitFlag::Checker, "the items that the IntegrityCheck names")
 		.finalize();
